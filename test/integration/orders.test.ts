@@ -1,0 +1,456 @@
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../../src/app.js';
+import { cache } from '../../src/common/cache.js';
+import { money } from '../../src/common/money.js';
+import { fixedClock, setClock } from '../../src/common/time.js';
+import { env } from '../../src/config/env.js';
+import { db, pingDatabase } from '../../src/db/knex.js';
+import { issueTokens } from '../../src/modules/auth/tokens.service.js';
+
+/**
+ * Purchases against the imported dump with temporary customers.
+ *  - Dear lottery (sub-category 7), draw 1722, booking 08:00-12:55 on 2026-10-30.
+ *    Admin prices: 1D 13, 2D 13, 3D tier 9 = 70, tier 10 = 35, 4D tier 8 = 25.
+ *  - Agent 3 has no own price table, commission rules 1D 5, 2D 10, 3D(9/10) 5, 4D(8) 5, Kubera 2.00.
+ *  - Kubera draw 4518 (2026-10-30 10:20, booking closes 10:17), admin price 13.
+ * Everything created is removed afterwards; admin earnings and agent 3 totals are restored.
+ */
+
+const app = createApp();
+const database = await pingDatabase();
+const L = env.LEGACY_PREFIX;
+const MOBILES = { plain: '6100000001', agent: '6100000002', race: '6100000003', poor: '6100000004' };
+const ids: Record<keyof typeof MOBILES, number> = { plain: 0, agent: 0, race: 0, poor: 0 };
+const tokens: Partial<Record<keyof typeof MOBILES, string>> = {};
+let adminEarnedBefore = '0';
+let agent3TotalsBefore: Record<string, unknown> | undefined;
+
+const at = (time: string) => {
+  setClock(fixedClock(time));
+  cache.clear();
+};
+const wallet = async (id: number) => (await db('users').select('wallet').where('id', id).first()).wallet as string;
+const setWallet = (id: number, value: string) => db('users').where('id', id).update({ wallet: value });
+const adminEarned = async () =>
+  (await db('admin').select('Earned_amount').where('id', 1).first()).Earned_amount as string;
+const v1 = (path: string, user: keyof typeof MOBILES, body: object, key: string | null = randomUUID()) => {
+  const req = request(app).post(`/api/v1${path}`).set('Authorization', `Bearer ${tokens[user]}`);
+  if (key) req.set('Idempotency-Key', key);
+  return req.send(body);
+};
+const legacyDigits = (body: object) => request(app).post(`${L}/submitdigitsPrizeSelection_new`).send(body);
+const legacyKubera = (body: object) => request(app).post(`${L}/add_kubera_tickets`).send(body);
+
+async function cleanup() {
+  const users = await db('users').select('id').whereIn('mobileNo', Object.values(MOBILES));
+  const userIds = users.map((u: { id: number }) => u.id);
+  if (userIds.length) {
+    await db('digits_prizeselection').whereIn('user_id', userIds).delete();
+    await db('kubera_prizeselection').whereIn('user_id', userIds).delete();
+    await db('agent_commission_earned').whereIn('user_id', userIds).delete();
+    await db('transactions').whereIn('user_name', userIds.map(String)).delete();
+    await db('api_idempotency_keys')
+      .where('subject_type', 'customer')
+      .whereIn('subject_id', userIds.map(String))
+      .delete();
+    await db('api_refresh_tokens')
+      .where('subject_type', 'customer')
+      .whereIn('subject_id', userIds.map(String))
+      .delete();
+    await db('users').whereIn('id', userIds).delete();
+  }
+}
+
+describe.skipIf(!database.ok)('purchases', () => {
+  beforeAll(async () => {
+    await cleanup();
+    adminEarnedBefore = await adminEarned();
+    agent3TotalsBefore = await db('commission_earned').where('agent_id', 3).first();
+    for (const [key, mobile] of Object.entries(MOBILES) as [keyof typeof MOBILES, string][]) {
+      const [id] = await db('users').insert({
+        user_name: `Order Test ${key}`,
+        mobileNo: mobile,
+        amount: 0,
+        wallet: '1000.00',
+        agent_id: key === 'agent' ? 3 : null,
+        profileImage: '',
+        updated_at: '',
+      });
+      ids[key] = Number(id);
+      tokens[key] = (await issueTokens({ type: 'customer', id: Number(id), role: 'customer' })).accessToken;
+    }
+  });
+
+  beforeEach(async () => {
+    for (const id of Object.values(ids)) await setWallet(id, '1000.00');
+  });
+  afterEach(() => setClock(null));
+
+  afterAll(async () => {
+    await cleanup();
+    await db('admin').where('id', 1).update({ Earned_amount: adminEarnedBefore });
+    if (agent3TotalsBefore) {
+      await db('commission_earned').where('id', agent3TotalsBefore.id).update(agent3TotalsBefore);
+    }
+    await db.destroy();
+  });
+
+  // -------------------------------------------------------------------------
+  describe('legacy submitdigitsPrizeSelection_new', () => {
+    const payload = (userId: number, total: string, numbers: object) => ({
+      userId,
+      drawnNo: '1722301020260800',
+      ticket_id: '1722',
+      total_amount: total,
+      prizeSelections: { Numbers: numbers },
+    });
+    const basket = {
+      '1D': { A: [{ number: '5', count: 2, amount: 13 }] },
+      '3D': { ABC: [{ number: '123', count: 1, amount: 70, '3d_id': '9' }] },
+      '4D': { ABCD: [{ number: '4321', count: 1, amount: 25, '4d_id': '8' }] },
+    };
+
+    it('validates like PHP', async () => {
+      at('2026-10-30 11:00:00');
+      expect((await legacyDigits({})).body).toEqual({ status: false, message: 'Invalid input' });
+      expect((await legacyDigits(payload(999999, '13', basket))).body).toEqual({
+        status: false,
+        message: 'User not found',
+      });
+      expect((await legacyDigits({ ...payload(ids.plain, '13', basket), ticket_id: '99999999' })).body).toEqual({
+        status: false,
+        message: 'Ticket not found',
+      });
+    });
+
+    it('buys tickets: debits the wallet, stores lines, ledger row and admin earnings', async () => {
+      at('2026-10-30 11:00:00');
+      const earned = await adminEarned();
+      const res = await legacyDigits(payload(ids.plain, '121', basket));
+      expect(res.body).toEqual({ status: true, message: 'Ticket purchased successfully' });
+
+      expect(await wallet(ids.plain)).toBe('879.00');
+      const lines = await db('digits_prizeselection').where('user_id', ids.plain).orderBy('id');
+      expect(
+        lines.map((l) => [l.game_type, l.selected_position, l.number, l.count, l.amount, l['3d_id'], l['4d_id']]),
+      ).toEqual([
+        ['1D', 'A', '5', 2, '13.00', null, null],
+        ['3D', 'ABC', '123', 1, '70.00', 9, null],
+        ['4D', 'ABCD', '4321', 1, '25.00', null, 8],
+      ]);
+      expect(lines[0].draw_no).toBe('1722301020260800');
+      const txn = await db('transactions').where('user_name', String(ids.plain)).first();
+      expect(txn).toMatchObject({ transaction_type: 'Ticket Purchase', amount: '121.00', status: 'Completed' });
+      expect(
+        money(await adminEarned())
+          .minus(earned)
+          .toFixed(2),
+      ).toBe('121.00');
+    });
+
+    it('records agent commission exactly like PHP', async () => {
+      at('2026-10-30 11:00:00');
+      const before = await db('commission_earned').where('agent_id', 3).first();
+      expect((await legacyDigits(payload(ids.agent, '121', basket))).body.status).toBe(true);
+
+      const rows = await db('agent_commission_earned').where('user_id', ids.agent).orderBy('id');
+      expect(rows.map((r) => [r.game_type, r.ticket_commission, r.category, r.sub_category])).toEqual([
+        ['1D', '10.00', 1, 7], // 2 x 1d_com 5
+        ['3D', '5.00', 1, 7], // tier 9 rule: 3d_com 5
+        ['4D', '5.00', 1, 7], // tier 8 rule: 4d_com 5
+      ]);
+      const after = await db('commission_earned').where('agent_id', 3).first();
+      expect(money(after.commission_earned).minus(before.commission_earned).toFixed(2)).toBe('20.00');
+      expect(money(after.total_sales).minus(before.total_sales).toFixed(2)).toBe('121.00');
+    });
+
+    it('charges the client total, as PHP does (D3 kept for the current app)', async () => {
+      at('2026-10-30 11:00:00');
+      expect((await legacyDigits(payload(ids.plain, '50', basket))).body.status).toBe(true);
+      expect(await wallet(ids.plain)).toBe('950.00');
+    });
+
+    it('sells after booking closed, as PHP does (D5 kept for the current app)', async () => {
+      at('2026-10-30 13:00:00');
+      expect(
+        (await legacyDigits(payload(ids.plain, '13', { '1D': { B: [{ number: '1', count: 1, amount: 13 }] } }))).body
+          .status,
+      ).toBe(true);
+    });
+
+    it('refuses an insufficient balance without touching anything', async () => {
+      at('2026-10-30 11:00:00');
+      await setWallet(ids.poor, '100.00');
+      const res = await legacyDigits(payload(ids.poor, '121', basket));
+      expect(res.body).toEqual({ status: false, message: 'Insufficient wallet amount' });
+      expect(await wallet(ids.poor)).toBe('100.00');
+      expect(await db('digits_prizeselection').where('user_id', ids.poor)).toHaveLength(0);
+    });
+
+    it('refuses a basket without lines instead of charging for nothing (D13)', async () => {
+      at('2026-10-30 11:00:00');
+      const res = await legacyDigits(payload(ids.plain, '13', { '1D': { A: [{ number: '', count: 1, amount: 13 }] } }));
+      expect(res.body).toEqual({ status: false, message: 'Invalid input' });
+      expect(await wallet(ids.plain)).toBe('1000.00');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('legacy add_kubera_tickets', () => {
+    const body = (userId: number, extra: object = {}) => ({
+      userId,
+      game_id: 4518,
+      selected_position: 'C',
+      number: '4',
+      count: 3,
+      amount: 13,
+      ...extra,
+    });
+
+    it('buys one position: line stores the line total', async () => {
+      at('2026-10-30 10:05:00');
+      expect((await legacyKubera(body(ids.plain))).body).toEqual({
+        status: true,
+        message: 'Ticket purchased successfully!',
+      });
+      expect(await wallet(ids.plain)).toBe('961.00');
+      const line = await db('kubera_prizeselection').where('user_id', ids.plain).first();
+      expect(line).toMatchObject({
+        game_id: '4518',
+        game_type: 'kubera',
+        selected_position: 'C',
+        number: '4',
+        count: 3,
+        amount: '39.00',
+      });
+    });
+
+    it('records Kubera agent commission (count x ticket_commission)', async () => {
+      at('2026-10-30 10:05:00');
+      expect((await legacyKubera(body(ids.agent))).body.status).toBe(true);
+      const row = await db('agent_commission_earned').where({ user_id: ids.agent, game_type: 'kubera' }).first();
+      expect(row).toMatchObject({ agent_id: 3, ticket_id: 4518, category: 3, ticket_commission: '6.00' });
+    });
+
+    it('validates like PHP', async () => {
+      at('2026-10-30 10:05:00');
+      expect((await legacyKubera(body(ids.plain, { number: 'x' }))).body).toEqual({
+        status: 0,
+        message: 'Number must contain only digits',
+      });
+      expect((await legacyKubera(body(ids.plain, { game_id: 99999999 }))).body).toEqual({
+        status: false,
+        message: 'No Game Found',
+      });
+      expect((await legacyKubera(body(999999))).body).toEqual({ status: false, message: 'User not found' });
+      await setWallet(ids.poor, '10.00');
+      expect((await legacyKubera(body(ids.poor))).body).toEqual({
+        status: false,
+        message: 'Insufficient wallet balance',
+      });
+    });
+
+    it('closes at end_time and keeps the PHP time-of-day comparison', async () => {
+      at('2026-10-30 10:18:00');
+      expect((await legacyKubera(body(ids.plain))).body.message).toBe('The game has ended/Not Started.');
+      // PHP quirk: after 19:40 tomorrow's first draw (ends 09:57) is judged by time of day only -> refused.
+      at('2026-10-29 19:45:00');
+      expect((await legacyKubera(body(ids.plain, { game_id: 4517 }))).body.message).toBe(
+        'The game has ended/Not Started.',
+      );
+    });
+  });
+
+  it('legacy state lottery purchase is refused (PHP took money and stored nothing)', async () => {
+    const res = await request(app)
+      .post(`${L}/submitstatePrizeSelection`)
+      .send({ userId: ids.plain, drawnNo: '1', ticket_id: '1712', totalAmount: 30, prizeSelections: { x: {} } });
+    expect(res.body).toEqual({ status: false, message: 'State lottery is not available' });
+    expect(await wallet(ids.plain)).toBe('1000.00');
+  });
+
+  // -------------------------------------------------------------------------
+  describe('v1 /orders/digits', () => {
+    const order = {
+      drawId: 1722,
+      lines: [
+        { type: '1D', position: 'A', number: '5', count: 2 },
+        { type: '2D', position: 'BC', number: '12', count: 1 },
+        { type: '3D', position: 'ABC', number: '123', count: 1, priceId: 10 },
+        { type: '4D', position: 'ABCD', number: '4321', count: 2, priceId: 8 },
+      ],
+    };
+    // 2x13 + 1x13 + 1x35 + 2x25 = 124
+
+    it('requires a customer token and an Idempotency-Key', async () => {
+      expect((await request(app).post('/api/v1/orders/digits').send(order)).status).toBe(401);
+      const res = await v1('/orders/digits', 'plain', order, null);
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    });
+
+    it('prices on the server and returns a receipt', async () => {
+      at('2026-10-30 11:00:00');
+      const res = await v1('/orders/digits', 'plain', { ...order, expectedTotal: '124' });
+      expect(res.status).toBe(201);
+      expect(res.body.data).toMatchObject({
+        drawId: 1722,
+        drawNo: '1722301020260800',
+        total: '124.00',
+        ticketCount: 6,
+        wallet: { before: '1000.00', after: '876.00' },
+      });
+      expect(res.body.data.lines[2]).toEqual({
+        type: '3D',
+        position: 'ABC',
+        number: '123',
+        count: 1,
+        priceId: 10,
+        unitPrice: '35.00',
+        lineTotal: '35.00',
+      });
+      expect(await wallet(ids.plain)).toBe('876.00');
+    });
+
+    it('replays a retried request instead of charging twice', async () => {
+      at('2026-10-30 11:00:00');
+      const key = randomUUID();
+      const first = await v1('/orders/digits', 'plain', order, key);
+      const retry = await v1('/orders/digits', 'plain', order, key);
+      expect(retry.status).toBe(201);
+      expect(retry.headers['idempotent-replayed']).toBe('true');
+      expect(retry.body).toEqual(first.body);
+      expect(await wallet(ids.plain)).toBe('876.00');
+
+      const reused = await v1('/orders/digits', 'plain', { ...order, lines: order.lines.slice(0, 1) }, key);
+      expect(reused.status).toBe(422);
+      expect(reused.body.error.code).toBe('IDEMPOTENCY_KEY_REUSED');
+    });
+
+    it('refuses a changed price, a closed draw and an insufficient balance', async () => {
+      at('2026-10-30 11:00:00');
+      const changed = await v1('/orders/digits', 'plain', { ...order, expectedTotal: '100' });
+      expect(changed.status).toBe(409);
+      expect(changed.body.error).toMatchObject({
+        code: 'PRICE_CHANGED',
+        details: { expected: '100.00', actual: '124.00' },
+      });
+
+      await setWallet(ids.poor, '50.00');
+      const poor = await v1('/orders/digits', 'poor', order);
+      expect(poor.body.error).toMatchObject({
+        code: 'INSUFFICIENT_BALANCE',
+        details: { required: '124.00', available: '50.00' },
+      });
+
+      at('2026-10-30 13:00:00');
+      const closed = await v1('/orders/digits', 'plain', order);
+      expect(closed.status).toBe(409);
+      expect(closed.body.error.code).toBe('BOOKING_CLOSED');
+      expect(await wallet(ids.plain)).toBe('1000.00');
+    });
+
+    it('validates positions, digit counts and price tiers', async () => {
+      at('2026-10-30 11:00:00');
+      const bad = async (line: object) =>
+        (await v1('/orders/digits', 'plain', { drawId: 1722, lines: [line] })).body.error;
+      expect((await bad({ type: '2D', position: 'AD', number: '12', count: 1 })).code).toBe('VALIDATION_FAILED');
+      expect((await bad({ type: '1D', position: 'A', number: '12', count: 1 })).code).toBe('VALIDATION_FAILED');
+      expect((await bad({ type: '3D', position: 'ABC', number: '123', count: 1 })).code).toBe('VALIDATION_FAILED');
+      // tier 7 belongs to Kerala (sub-category 6), not to this Dear draw
+      const wrongTier = await bad({ type: '3D', position: 'ABC', number: '123', count: 1, priceId: 7 });
+      expect(wrongTier.details).toEqual([
+        { path: 'lines.0.priceId', message: 'This price tier is not available for this draw' },
+      ]);
+      expect((await v1('/orders/digits', 'plain', { drawId: 99999999, lines: order.lines })).status).toBe(404);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('v1 /orders/kubera', () => {
+    it('buys several positions atomically in one transaction', async () => {
+      at('2026-10-30 10:05:00');
+      // Start from a clean slate for this customer (earlier tests bought tickets too).
+      await db('kubera_prizeselection').where('user_id', ids.agent).delete();
+      await db('digits_prizeselection').where('user_id', ids.agent).delete();
+      await db('agent_commission_earned').where('user_id', ids.agent).delete();
+      await db('transactions').where('user_name', String(ids.agent)).delete();
+      const res = await v1('/orders/kubera', 'agent', {
+        drawId: 4518,
+        lines: [
+          { position: 'A', number: '1', count: 2 },
+          { position: 'B', number: '2', count: 1 },
+          { position: 'J', number: '0', count: 1 },
+        ],
+        expectedTotal: '52.00',
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.data).toMatchObject({ total: '52.00', ticketCount: 4, wallet: { after: '948.00' } });
+      expect(await db('kubera_prizeselection').where('user_id', ids.agent)).toHaveLength(3);
+      expect(await db('transactions').where('user_name', String(ids.agent))).toHaveLength(1);
+      const commission = await db('agent_commission_earned')
+        .where({ user_id: ids.agent })
+        .sum({ total: 'ticket_commission' })
+        .first();
+      expect(commission?.total).toBe('8.00'); // 4 tickets x 2.00
+    });
+
+    it("sells tomorrow's draw from 19:40 (fixes the PHP evening gap) and closes at end_time", async () => {
+      at('2026-10-29 19:45:00');
+      const evening = await v1('/orders/kubera', 'plain', {
+        drawId: 4517,
+        lines: [{ position: 'A', number: '7', count: 1 }],
+      });
+      expect(evening.status).toBe(201);
+
+      at('2026-10-30 10:18:00');
+      const late = await v1('/orders/kubera', 'plain', {
+        drawId: 4518,
+        lines: [{ position: 'A', number: '7', count: 1 }],
+      });
+      expect(late.body.error.code).toBe('BOOKING_CLOSED');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('concurrency (PERF-03/04/05)', () => {
+    it('never overspends a wallet under parallel purchases', async () => {
+      at('2026-10-30 10:05:00');
+      await setWallet(ids.race, '65.00'); // exactly 5 tickets at 13.00
+      const earned = await adminEarned();
+      const results = await Promise.all(
+        Array.from({ length: 20 }, () =>
+          v1('/orders/kubera', 'race', { drawId: 4518, lines: [{ position: 'E', number: '3', count: 1 }] }),
+        ),
+      );
+      const statuses = results.map((r) => r.status);
+      expect(statuses.filter((s) => s === 201)).toHaveLength(5);
+      expect(results.filter((r) => r.body.error?.code === 'INSUFFICIENT_BALANCE')).toHaveLength(15);
+      expect(await wallet(ids.race)).toBe('0.00');
+      expect(await db('kubera_prizeselection').where('user_id', ids.race)).toHaveLength(5);
+      expect(
+        money(await adminEarned())
+          .minus(earned)
+          .toFixed(2),
+      ).toBe('65.00');
+    });
+
+    it('charges once when the same request is sent in parallel with one Idempotency-Key', async () => {
+      at('2026-10-30 10:05:00');
+      await db('kubera_prizeselection').where('user_id', ids.race).delete();
+      const key = randomUUID();
+      const results = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          v1('/orders/kubera', 'race', { drawId: 4518, lines: [{ position: 'F', number: '1', count: 1 }] }, key),
+        ),
+      );
+      const created = results.filter((r) => r.status === 201);
+      expect(created.length).toBeGreaterThanOrEqual(1);
+      expect(results.every((r) => r.status === 201 || r.body.error?.code === 'IDEMPOTENCY_IN_PROGRESS')).toBe(true);
+      expect(await wallet(ids.race)).toBe('987.00');
+      expect(await db('kubera_prizeselection').where('user_id', ids.race)).toHaveLength(1);
+    });
+  });
+});

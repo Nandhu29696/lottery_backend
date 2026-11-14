@@ -1,0 +1,634 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../../src/app.js';
+import { env } from '../../src/config/env.js';
+import { db, pingDatabase } from '../../src/db/knex.js';
+import { issueTokens } from '../../src/modules/auth/tokens.service.js';
+
+/**
+ * Phase 9 management API: role matrix, catalogue, schedule, customers, agents
+ * (commission rules, payouts), engagement and agent self-service. Everything is
+ * created under a temporary sub-category / agent / customer and removed afterwards.
+ */
+
+const app = createApp();
+const database = await pingDatabase();
+
+const CATEGORY_NAME = 'Node Phase9 Test Lottery';
+const AGENT_USERNAME = 'nodephase9agent';
+const CUSTOMER_MOBILES = ['6300000091', '6300000092'];
+const KUBERA_DATE = '2099-01-01';
+const NOTE_TITLE = `phase9-test-${randomUUID().slice(0, 8)}`;
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
+
+const tokens = { superAdmin: '', admin: '', agent: '', otherAgent: '', customer: '' };
+const ids = {
+  category: 0,
+  type3d: 0,
+  type3dB: 0,
+  type4d: 0,
+  adminTable: 0,
+  agent: 0,
+  customer: 0,
+  customer2: 0,
+  banner: 0,
+  upi: 0,
+};
+const files: string[] = [];
+
+const api = (method: 'get' | 'post' | 'put' | 'patch' | 'delete', url: string, token = tokens.superAdmin) =>
+  request(app)[method](`/api/v1${url}`).set('Authorization', `Bearer ${token}`);
+
+async function cleanup() {
+  const category = await db('ticket_category').where({ category: '1', sub_category: CATEGORY_NAME }).first();
+  // the test deletes its agent through the API; its leftover rows are found through ids.agent
+  const agents = [
+    ...new Set([
+      ...(await db('agents').select('id').where('username', AGENT_USERNAME)).map((a: { id: number }) => a.id),
+      ...(ids.agent ? [ids.agent] : []),
+    ]),
+  ];
+  if (agents.length) {
+    const tables = (await db('3d_lottery').select('id').whereIn('agent_id', agents)).map((t: { id: number }) => t.id);
+    await db('3d_price_selections').whereIn('lottery_id', tables.map(String)).delete();
+    await db('4d_price_selections').whereIn('lottery_id', tables).delete();
+    await db('3d_lottery').whereIn('id', tables).delete();
+    await db('agent_commision').whereIn('agent_id', agents).delete();
+    await db('agent_commission_kubera').whereIn('agent_id', agents).delete();
+    await db('commission_earned').whereIn('agent_id', agents).delete();
+    await db('agent_payouts').whereIn('agent_id', agents).delete();
+    await db('kubera_tickets').whereIn('agent_id', agents).delete();
+    await db('api_refresh_tokens').where('subject_type', 'agent').whereIn('subject_id', agents.map(String)).delete();
+    await db('agents').whereIn('id', agents).delete();
+  }
+  if (category) {
+    const tables = (await db('3d_lottery').select('id').where('category', String(category.id))).map(
+      (t: { id: number }) => t.id,
+    );
+    await db('3d_price_selections').whereIn('lottery_id', tables.map(String)).delete();
+    await db('4d_price_selections').whereIn('lottery_id', tables).delete();
+    await db('3d_lottery').whereIn('id', tables).delete();
+    const draws = (await db('lotterygames').select('id').where('sub_category', String(category.id))).map(
+      (d: { id: number }) => d.id,
+    );
+    await db('digits_prizeselection').whereIn('ticket_id', draws).delete();
+    await db('lotterygames').whereIn('id', draws).delete();
+    await db('lotterydigitgames').where('sub_category', String(category.id)).delete();
+    await db('3d_4d_types').where('category_id', category.id).delete();
+    await db('ticket_category').where('id', category.id).delete();
+  }
+  const users = (await db('users').select('id').whereIn('mobileNo', CUSTOMER_MOBILES)).map((u: { id: number }) => u.id);
+  if (users.length) {
+    await db('notifications').whereIn('user_id', users.map(String)).delete();
+    await db('users').whereIn('id', users).delete();
+  }
+  await db('kubera_lotterygames').where('draw_date', KUBERA_DATE).delete();
+  await db('notifications').where('title', NOTE_TITLE).delete();
+  await db('banners').where('title', 'like', 'Phase9 test%').delete();
+  await db('upi_details').where('name', 'like', 'Phase9 test%').delete();
+  await db('api_idempotency_keys').where('endpoint', 'like', 'admin.agents.%').delete();
+  for (const file of files) if (existsSync(file)) rmSync(file);
+}
+
+describe.skipIf(!database.ok)('Phase 9 management API', () => {
+  beforeAll(async () => {
+    await cleanup();
+    tokens.superAdmin = (await issueTokens({ type: 'admin', id: 1, role: 'super_admin' })).accessToken;
+    tokens.admin = (await issueTokens({ type: 'admin', id: 2, role: 'admin' })).accessToken;
+    tokens.otherAgent = (await issueTokens({ type: 'agent', id: 12, role: 'agent' })).accessToken;
+    for (const [i, mobile] of CUSTOMER_MOBILES.entries()) {
+      const [id] = await db('users').insert({
+        user_name: `Phase9 Customer ${i}`,
+        mobileNo: mobile,
+        amount: '0.00',
+        wallet: '0.00',
+        agent_id: null,
+        profileImage: '',
+        updated_at: '',
+      });
+      if (i === 0) ids.customer = Number(id);
+      else ids.customer2 = Number(id);
+    }
+    tokens.customer = (await issueTokens({ type: 'customer', id: ids.customer, role: 'customer' })).accessToken;
+  });
+
+  afterAll(async () => {
+    await cleanup();
+  });
+
+  it('role matrix: only the super admin manages; agents only reach /agent', async () => {
+    const adminPaths = [
+      '/admin/categories',
+      '/admin/price-tables',
+      '/admin/agents',
+      '/admin/users',
+      '/admin/banners',
+      '/admin/draws',
+    ];
+    for (const p of adminPaths) {
+      expect((await request(app).get(`/api/v1${p}`)).status).toBe(401);
+      expect((await api('get', p, tokens.admin)).status).toBe(403); // admin.role = 2: dashboard only in PHP
+      expect((await api('get', p, tokens.otherAgent)).status).toBe(403);
+      expect((await api('get', p, tokens.customer)).status).toBe(403);
+      expect((await api('get', p)).status).toBe(200);
+    }
+    expect((await api('get', '/agent/price-tables')).status).toBe(403);
+    expect((await api('get', '/agent/price-tables', tokens.otherAgent)).status).toBe(200);
+  });
+
+  it('categories and game types: PHP duplicate rules, in-use protection', async () => {
+    const created = await api('post', '/admin/categories').send({ kind: 'digits', name: CATEGORY_NAME });
+    expect(created.status).toBe(201);
+    ids.category = created.body.data.id;
+    const dup = await api('post', '/admin/categories').send({ kind: 'digits', name: CATEGORY_NAME });
+    expect(dup.status).toBe(409);
+    expect(dup.body.error.code).toBe('CATEGORY_EXISTS');
+
+    const t3 = await api('post', '/admin/game-types').send({
+      subCategoryId: ids.category,
+      gameType: '3D',
+      name: 'P9 Diamond',
+    });
+    const t3b = await api('post', '/admin/game-types').send({
+      subCategoryId: ids.category,
+      gameType: '3D',
+      name: 'P9 Silver',
+    });
+    const t4 = await api('post', '/admin/game-types').send({
+      subCategoryId: ids.category,
+      gameType: '4D',
+      name: 'P9 4D Gold',
+    });
+    expect([t3.status, t3b.status, t4.status]).toEqual([201, 201, 201]);
+    ids.type3d = t3.body.data.id;
+    ids.type3dB = t3b.body.data.id;
+    ids.type4d = t4.body.data.id;
+    // Kubera sub-category cannot hold 3D/4D types
+    const wrong = await api('post', '/admin/game-types').send({ subCategoryId: 2, gameType: '3D', name: 'x' });
+    expect(wrong.status).toBe(422);
+
+    const inUse = await api('delete', `/admin/categories/${ids.category}`);
+    expect(inUse.status).toBe(409);
+    expect(inUse.body.error.code).toBe('CATEGORY_IN_USE');
+    expect(inUse.body.error.details.gameTypes).toBe(3);
+  });
+
+  it('price tables: tiers validated, labels filled, duplicate refused', async () => {
+    const body = {
+      subCategoryId: ids.category,
+      agentId: 0,
+      price1d: '10',
+      win1d: '100',
+      price2d: 20,
+      win2d: '1000',
+      tiers3d: [
+        { typeId: ids.type3d, ticketPrice: '70', winAbc: '25000', winBc: '1000', winC: '100' },
+        { typeId: ids.type3dB, ticketPrice: '35', winAbc: '10000', winBc: '500', winC: '50' },
+      ],
+      tiers4d: [
+        { typeId: ids.type4d, ticketPrice: '100', winAbcd: '500000', winBcd: '5000', winCd: '500', winD: '50' },
+      ],
+    };
+    const wrongTier = await api('post', '/admin/price-tables').send({
+      ...body,
+      tiers3d: [{ typeId: ids.type4d, ticketPrice: '1' }],
+    });
+    expect(wrongTier.status).toBe(422);
+    expect(wrongTier.body.error.details[0].path).toBe('tiers3d.0.typeId');
+
+    const created = await api('post', '/admin/price-tables').send(body);
+    expect(created.status).toBe(201);
+    ids.adminTable = created.body.data.id;
+    expect(created.body.data.price2d).toBe('20');
+    expect(created.body.data.tiers3d.map((t: { label: string }) => t.label)).toEqual(['P9 Diamond', 'P9 Silver']);
+    expect(created.body.data.tiers4d[0].label).toBe('P9 4D Gold');
+
+    const dup = await api('post', '/admin/price-tables').send(body);
+    expect(dup.status).toBe(409);
+    expect(dup.body.error.code).toBe('PRICE_TABLE_EXISTS');
+
+    const list = await api('get', `/admin/price-tables?agentId=0&subCategoryId=${ids.category}`);
+    expect(list.body.data).toHaveLength(1);
+  });
+
+  it('removing a tier is refused while a draw without result has tickets on it', async () => {
+    const table = (await api('get', `/admin/price-tables/${ids.adminTable}`)).body.data;
+    const silver = table.tiers3d[1];
+    const [drawId] = await db('lotterygames').insert({
+      category: '1',
+      sub_category: String(ids.category),
+      draw_date: '2099-01-02',
+      draw_time: '13:00:00',
+      start_time: '08:00:00',
+      end_time: '12:55:00',
+      created_at: '2099-01-01 00:00:00',
+    });
+    await db('digits_prizeselection').insert({
+      user_id: ids.customer,
+      ticket_id: drawId,
+      draw_no: '',
+      game_type: '3D',
+      selected_position: 'ABC',
+      number: '123',
+      count: 1,
+      amount: '35',
+      winning_amount: '0',
+      '3d_id': silver.id,
+      '4d_id': 0,
+      created_at: '2099-01-01 00:00:00',
+    });
+    const keepFirstOnly = {
+      price1d: table.price1d,
+      win1d: table.win1d,
+      price2d: table.price2d,
+      win2d: table.win2d,
+      tiers3d: [{ ...table.tiers3d[0], label: undefined, typeName: undefined }],
+      tiers4d: table.tiers4d.map((t: Record<string, unknown>) => ({ ...t, label: undefined, typeName: undefined })),
+    };
+    const refused = await api('put', `/admin/price-tables/${ids.adminTable}`).send(keepFirstOnly);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe('TIER_IN_USE');
+
+    // the draw with tickets cannot be deleted either
+    const del = await api('delete', `/admin/draws/${drawId}`);
+    expect(del.status).toBe(409);
+    expect(del.body.error.code).toBe('DRAW_IN_USE');
+
+    await db('digits_prizeselection').where('ticket_id', drawId).delete();
+    const ok = await api('put', `/admin/price-tables/${ids.adminTable}`).send({
+      ...keepFirstOnly,
+      tiers3d: [
+        { ...keepFirstOnly.tiers3d[0], ticketPrice: '75' },
+        { typeId: ids.type3dB, ticketPrice: '40' },
+      ],
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.body.data.tiers3d.map((t: { ticketPrice: string }) => t.ticketPrice)).toEqual(['75', '40']);
+    expect(ok.body.data.tiers3d[0].id).toBe(table.tiers3d[0].id); // updated in place
+    expect((await api('delete', `/admin/draws/${drawId}`)).status).toBe(200);
+  });
+
+  it('agents: PHP validation, $2y$ password, admin price tables copied with labels, staff login', async () => {
+    const body = {
+      name: 'Phase9 Agent',
+      phone: '9990001112',
+      email: 'phase9.agent@example.com',
+      username: AGENT_USERNAME,
+      password: 'secret99',
+    };
+    const created = await api('post', '/admin/agents').send(body);
+    expect(created.status).toBe(201);
+    ids.agent = created.body.data.id;
+    expect(created.body.data.referralCode).toMatch(/^[0-9A-F]{8}$/);
+    const stored = await db('agents').where('id', ids.agent).first();
+    expect(stored.password).toMatch(/^\$2y\$10\$/);
+
+    const dup = await api('post', '/admin/agents').send({ ...body, phone: '9990001113', email: 'x@example.com' });
+    expect(dup.status).toBe(409);
+    expect(dup.body.error.details[0].path).toBe('username');
+
+    const adminTables = await db('3d_lottery').where('agent_id', 0);
+    const agentTables = await db('3d_lottery').where('agent_id', ids.agent);
+    expect(agentTables).toHaveLength(adminTables.length);
+    const copied = await db('3d_price_selections').whereIn(
+      'lottery_id',
+      agentTables.map((t: { id: number }) => String(t.id)),
+    );
+    const adminRows = await db('3d_price_selections').whereIn(
+      'lottery_id',
+      adminTables.map((t: { id: number }) => String(t.id)),
+    );
+    expect(copied.map((r: { type_name: string }) => r.type_name).sort()).toEqual(
+      adminRows.map((r: { type_name: string }) => r.type_name).sort(),
+    );
+
+    const login = await request(app)
+      .post('/api/v1/auth/staff/login')
+      .send({ username: AGENT_USERNAME, password: 'secret99' });
+    expect(login.status).toBe(200);
+    tokens.agent = login.body.data.accessToken;
+  });
+
+  it('agent self-service is limited to the agent own rows', async () => {
+    const own = await api('get', '/agent/price-tables', tokens.agent);
+    expect(own.status).toBe(200);
+    expect(own.body.data.every((t: { agentId: number }) => t.agentId === ids.agent)).toBe(true);
+    const mine = own.body.data.find((t: { subCategoryId: number }) => t.subCategoryId === ids.category);
+
+    // another owner's table: invisible
+    expect((await api('get', `/agent/price-tables/${ids.adminTable}`, tokens.agent)).status).toBe(404);
+    expect(
+      (
+        await api('put', `/agent/price-tables/${ids.adminTable}`, tokens.agent).send({
+          price1d: 1,
+          win1d: 1,
+          price2d: 1,
+          win2d: 1,
+        })
+      ).status,
+    ).toBe(404);
+
+    const edit = await api('put', `/agent/price-tables/${mine.id}`, tokens.agent).send({
+      price1d: '12',
+      win1d: mine.win1d,
+      price2d: mine.price2d,
+      win2d: mine.win2d,
+      tiers3d: mine.tiers3d.map((t: Record<string, unknown>) => ({ ...t, label: undefined, typeName: undefined })),
+      tiers4d: mine.tiers4d.map((t: Record<string, unknown>) => ({ ...t, label: undefined, typeName: undefined })),
+    });
+    expect(edit.status).toBe(200);
+    expect(edit.body.data.price1d).toBe('12');
+    expect(edit.body.data.agentId).toBe(ids.agent);
+    const audit = await db('api_audit_log')
+      .where({ action: 'agent.price_table.update', entity_id: String(mine.id) })
+      .first();
+    expect(audit.actor_type).toBe('agent');
+  });
+
+  it('commission rules: stored under the admin price-table id, tiers must be the agent own', async () => {
+    const agentTable = (await api('get', '/agent/price-tables', tokens.agent)).body.data.find(
+      (t: { subCategoryId: number }) => t.subCategoryId === ids.category,
+    );
+    const foreign = await api('put', `/admin/agents/${ids.agent}/commissions/digits/${ids.category}`).send({
+      com1d: '1',
+      tiers3d: [
+        {
+          priceSelectionId: (await api('get', `/admin/price-tables/${ids.adminTable}`)).body.data.tiers3d[0].id,
+          ticketCom: '5',
+        },
+      ],
+    });
+    expect(foreign.status).toBe(422);
+
+    const set = await api('put', `/admin/agents/${ids.agent}/commissions/digits/${ids.category}`).send({
+      com1d: '1',
+      com2d: '2',
+      winCom1d: '3',
+      winCom2d: '4',
+      tiers3d: [
+        { priceSelectionId: agentTable.tiers3d[0].id, ticketCom: '5', winAbcCom: 50, winBcCom: 10, winCCom: 1 },
+      ],
+      tiers4d: [{ priceSelectionId: agentTable.tiers4d[0].id, ticketCom: '6', winAbcdCom: 100 }],
+    });
+    expect(set.status).toBe(200);
+    const rows = await db('agent_commision').where('agent_id', ids.agent).orderBy('id');
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r: { lottery_id: number }) => r.lottery_id === ids.adminTable)).toBe(true);
+    expect(rows[0]['3d_price_selection_id']).toBe(agentTable.tiers3d[0].id);
+    expect(rows[1]['4d_com']).toBe('6');
+    expect(set.body.data.digits[0].subCategoryId).toBe(ids.category);
+
+    // replacing keeps one row set; 1D/2D only still stores a row
+    await api('put', `/admin/agents/${ids.agent}/commissions/digits/${ids.category}`).send({ com1d: '9' });
+    const replaced = await db('agent_commision').where('agent_id', ids.agent);
+    expect(replaced).toHaveLength(1);
+    expect(replaced[0]['1d_com']).toBe('9');
+
+    for (const ticketCommission of ['2', '3']) {
+      const k = await api('put', `/admin/agents/${ids.agent}/commissions/kubera/2`).send({
+        ticketCommission,
+        winCommission: '5',
+      });
+      expect(k.status).toBe(200);
+    }
+    const kubera = await db('agent_commission_kubera').where('agent_id', ids.agent);
+    expect(kubera).toHaveLength(1);
+    expect(kubera[0].ticket_commission).toBe('3.00');
+  });
+
+  it('payouts: locked balance, idempotent, never overdrawn under concurrency', async () => {
+    await db('commission_earned').insert({ agent_id: ids.agent, total_sales: '1000.00', commission_earned: '100.00' });
+    const key = `p9-${randomUUID()}`;
+    const pay = () =>
+      api('post', `/admin/agents/${ids.agent}/payouts`).set('Idempotency-Key', key).send({ amount: '30' });
+    const first = await pay();
+    expect(first.status).toBe(201);
+    expect(first.body.data.balanceAfter).toBe('70.00');
+    expect(first.body.data.time).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+    const replay = await pay();
+    expect(replay.headers['idempotent-replayed']).toBe('true');
+
+    const tooMuch = await api('post', `/admin/agents/${ids.agent}/payouts`)
+      .set('Idempotency-Key', `p9-${randomUUID()}`)
+      .send({ amount: '100' });
+    expect(tooMuch.status).toBe(409);
+    expect(tooMuch.body.error.code).toBe('INSUFFICIENT_BALANCE');
+    expect(
+      (
+        await api('post', `/admin/agents/${ids.agent}/payouts`)
+          .set('Idempotency-Key', `p9-${randomUUID()}`)
+          .send({ amount: '-5' })
+      ).status,
+    ).toBe(422);
+
+    const parallel = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        api('post', `/admin/agents/${ids.agent}/payouts`)
+          .set('Idempotency-Key', `p9-${randomUUID()}`)
+          .send({ amount: '20' }),
+      ),
+    );
+    expect(parallel.filter((r) => r.status === 201)).toHaveLength(3);
+    const row = await db('commission_earned').where('agent_id', ids.agent).first();
+    expect(row.commission_earned).toBe('10.00');
+    const history = await api('get', `/admin/agent-payouts?agentId=${ids.agent}`);
+    expect(history.body.data.total).toBe('90.00');
+    expect((await api('get', '/agent/payouts', tokens.agent)).body.data.payouts).toHaveLength(4);
+  });
+
+  it('agent deletion is refused while commission is unpaid; customers move to no agent', async () => {
+    await db('users').where('id', ids.customer2).update({ agent_id: ids.agent });
+    const refused = await api('delete', `/admin/agents/${ids.agent}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe('AGENT_HAS_BALANCE');
+    const agentUsers = await api('get', `/admin/agents/${ids.agent}/users`);
+    expect(agentUsers.body.data.map((u: { id: number }) => u.id)).toEqual([ids.customer2]);
+    expect((await api('get', '/agent/users', tokens.agent)).body.data).toHaveLength(1);
+  });
+
+  it('customers: wallet changes need a reason and are audited; unique mobile; delete protection', async () => {
+    expect((await api('patch', `/admin/users/${ids.customer}`).send({ wallet: '500' })).status).toBe(422);
+    const clash = await api('patch', `/admin/users/${ids.customer}`).send({ mobile: CUSTOMER_MOBILES[1] });
+    expect(clash.status).toBe(409);
+    expect(clash.body.error.code).toBe('MOBILE_IN_USE');
+
+    const set = await api('patch', `/admin/users/${ids.customer}`).send({
+      wallet: '500',
+      reason: 'manual correction test',
+    });
+    expect(set.status).toBe(200);
+    expect(set.body.data.wallet).toBe('500.00');
+    const audit = await db('api_audit_log')
+      .where({ action: 'admin.user.wallet_adjust', entity_id: String(ids.customer) })
+      .orderBy('id', 'desc')
+      .first();
+    const json = (v: unknown) => (typeof v === 'string' ? JSON.parse(v) : v);
+    expect(json(audit.before_json).wallet).toBe('0.00');
+    expect(json(audit.after_json)).toMatchObject({ wallet: '500', reason: 'manual correction test' });
+
+    const refused = await api('delete', `/admin/users/${ids.customer}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe('USER_HAS_BALANCE');
+
+    const search = await api('get', `/admin/users?search=${CUSTOMER_MOBILES[0]}`);
+    expect(search.body.data.map((u: { id: number }) => u.id)).toEqual([ids.customer]);
+    const csv = await api('get', '/admin/users.csv?search=Phase9');
+    expect(csv.headers['content-type']).toContain('text/csv');
+    expect(csv.text.split('\r\n')[0]).toBe('S. No,User,MobileNo,Wallet,Winnings,Referral Code,Agent');
+
+    await api('patch', `/admin/users/${ids.customer}`).send({ wallet: '0', reason: 'reset after test' });
+    expect((await api('delete', `/admin/users/${ids.customer}`)).status).toBe(200);
+    expect(await db('users').where('id', ids.customer).first()).toBeUndefined();
+  });
+
+  it('schedule: templates and draws with PHP duplicate rules; Kubera day generation', async () => {
+    const template = {
+      subCategoryId: ids.category,
+      startDate: '2099-01-01',
+      startTime: '08:00',
+      endTime: '12:55',
+      drawTime: '13:00',
+    };
+    const created = await api('post', '/admin/draw-templates').send(template);
+    expect(created.status).toBe(201);
+    expect((await api('post', '/admin/draw-templates').send(template)).status).toBe(409);
+    expect((await api('post', '/admin/draw-templates').send({ ...template, endTime: '13:30' })).status).toBe(422);
+    const patched = await api('patch', `/admin/draw-templates/${created.body.data.id}`).send({ endTime: '12:50' });
+    expect(patched.body.data.endTime).toBe('12:50:00');
+
+    const draw = {
+      subCategoryId: ids.category,
+      drawDate: '2099-01-03',
+      startTime: '08:00',
+      endTime: '12:55',
+      drawTime: '13:00',
+    };
+    const d = await api('post', '/admin/draws').send(draw);
+    expect(d.status).toBe(201);
+    expect((await api('post', '/admin/draws').send(draw)).status).toBe(409);
+    const list = await api('get', `/admin/draws?subCategoryId=${ids.category}&from=2099-01-01`);
+    expect(list.body.data[0]).toMatchObject({ id: d.body.data.id, resultDeclared: false, ticketsSold: 0 });
+    expect((await api('patch', `/admin/draws/${d.body.data.id}`).send({ drawTime: '13:05' })).body.data.drawTime).toBe(
+      '13:05:00',
+    );
+    expect((await api('delete', `/admin/draws/${d.body.data.id}`)).status).toBe(200);
+
+    const day = await api('post', '/admin/kubera-draws/generate').send({ date: KUBERA_DATE });
+    expect(day.status).toBe(201);
+    const generated = await db('kubera_lotterygames').where('draw_date', KUBERA_DATE).orderBy('draw_time');
+    expect(generated).toHaveLength(21 * day.body.data.results.length);
+    expect(generated[0]).toMatchObject({ start_time: '09:00:00', end_time: '09:57:00', draw_time: '10:00:00' });
+    const again = await api('post', '/admin/kubera-draws/generate').send({ date: KUBERA_DATE });
+    expect(again.status).toBe(409);
+    expect(
+      (await api('get', `/admin/kubera-draws?from=${KUBERA_DATE}&to=${KUBERA_DATE}&limit=100`)).body.meta.total,
+    ).toBe(generated.length);
+  });
+
+  it('banners and UPI accounts: PHP file names, content-checked uploads', async () => {
+    const banner = await api('post', '/admin/banners')
+      .field('title', 'Phase9 test banner')
+      .field('startDate', '2099-01-01')
+      .field('endDate', '2099-12-31')
+      .attach('image', PNG, 'promo one.png');
+    expect(banner.status).toBe(201);
+    expect(banner.body.data.imageUrl).toMatch(/\/banners\/\d{10}_promoone\.png$/);
+    ids.banner = banner.body.data.id;
+    files.push(path.resolve(env.UPLOAD_ROOT, env.UPLOAD_DIR_BANNERS, banner.body.data.imageUrl.split('/').pop()));
+
+    const fake = await api('post', '/admin/banners')
+      .field('title', 'Phase9 test fake')
+      .field('startDate', '2099-01-01')
+      .field('endDate', '2099-12-31')
+      .attach('image', Buffer.from('not an image'), 'x.png');
+    expect(fake.status).toBe(422);
+    expect((await api('patch', `/admin/banners/${ids.banner}`).field('status', 'inactive')).body.data.status).toBe(
+      'inactive',
+    );
+    expect((await api('delete', `/admin/banners/${ids.banner}`)).status).toBe(200);
+
+    const badSlot = await api('post', '/admin/payment-accounts')
+      .field('name', 'Phase9 test upi')
+      .field('upiId', 'phase9@okaxis')
+      .field('timeSlot', 'any time')
+      .attach('qrCode', PNG, 'qr.png');
+    expect(badSlot.status).toBe(422);
+    const upi = await api('post', '/admin/payment-accounts')
+      .field('name', 'Phase9 test upi')
+      .field('upiId', 'phase9@okaxis')
+      .field('timeSlot', '06:00 AM - 09:00 AM')
+      .attach('qrCode', PNG, 'qr.png');
+    expect(upi.status).toBe(201);
+    const qrName = upi.body.data.qrCodeUrl.split('/').pop();
+    expect(qrName).toMatch(/^[0-9a-f]{32}\.png$/);
+    files.push(path.resolve(env.UPLOAD_ROOT, env.UPLOAD_DIR_QR, qrName));
+    expect((await api('delete', `/admin/payment-accounts/${upi.body.data.id}`)).status).toBe(200);
+  });
+
+  it('notifications: one customer, or every customer in one statement', async () => {
+    const single = await api('post', '/admin/notifications').send({
+      title: NOTE_TITLE,
+      message: 'hello one',
+      userId: ids.customer2,
+    });
+    expect(single.body.data.recipients).toBe(1);
+    const customers = Number(((await db('users').count({ n: '*' }).first()) as { n: number }).n);
+    const broadcast = await api('post', '/admin/notifications').send({ title: NOTE_TITLE, message: 'hello all' });
+    expect(broadcast.status).toBe(201);
+    expect(broadcast.body.data.recipients).toBe(customers);
+
+    const list = await api('get', '/admin/notifications?limit=100');
+    const entry = list.body.data.find(
+      (n: { title: string; message: string }) => n.title === NOTE_TITLE && n.message === 'hello all',
+    );
+    expect(entry.recipients).toBe(customers);
+    const removed = await api('delete', `/admin/notifications/${entry.id}`);
+    expect(removed.body.data.deleted).toBe(customers);
+    expect(await db('notifications').where({ title: NOTE_TITLE, message: 'hello all' }).first()).toBeUndefined();
+
+    const support = await api('get', '/admin/support-requests?limit=5');
+    expect(support.status).toBe(200);
+  });
+
+  it('commission report keeps the PHP grouping and totals', async () => {
+    const report = await api(
+      'get',
+      '/admin/agent-commission-report?kind=digits&agentId=12&from=2000-01-01&to=2099-12-31',
+    );
+    expect(report.status).toBe(200);
+    const raw = (await db('agent_commission_earned')
+      .where({ agent_id: 12, category: 1 })
+      .sum({ tc: 'ticket_commission', n: 'count' })
+      .first()) as { tc: string; n: string };
+    expect(report.body.data.totals.ticketCommission).toBe(Number(raw.tc).toFixed(2));
+    expect(report.body.data.totals.tickets).toBe(Number(raw.n));
+    expect(
+      (await api('get', '/agent/commission-report?from=2000-01-01', tokens.otherAgent)).body.data.filter.agentId,
+    ).toBe(12);
+  });
+
+  it('a category is deleted once nothing uses it', async () => {
+    await db('commission_earned').where('agent_id', ids.agent).update({ commission_earned: '0.00' });
+    const del = await api('delete', `/admin/agents/${ids.agent}`);
+    expect(del.status).toBe(200);
+    expect(del.body.data.customersMoved).toBe(1);
+    expect((await db('users').where('id', ids.customer2).first()).agent_id).toBe(0);
+
+    expect((await api('delete', `/admin/price-tables/${ids.adminTable}`)).status).toBe(200);
+    expect(await db('3d_price_selections').where('lottery_id', String(ids.adminTable)).first()).toBeUndefined();
+    // the deleted agent's copy of the table stays behind, as in PHP; remove it so the category is free
+    const leftovers = (await db('3d_lottery').select('id').where('category', String(ids.category))).map(
+      (t: { id: number }) => t.id,
+    );
+    await db('3d_price_selections').whereIn('lottery_id', leftovers.map(String)).delete();
+    await db('4d_price_selections').whereIn('lottery_id', leftovers).delete();
+    await db('3d_lottery').whereIn('id', leftovers).delete();
+    await db('lotterydigitgames').where('sub_category', String(ids.category)).delete();
+    for (const id of [ids.type3d, ids.type3dB, ids.type4d])
+      expect((await api('delete', `/admin/game-types/${id}`)).status).toBe(200);
+    expect((await api('delete', `/admin/categories/${ids.category}`)).status).toBe(200);
+  });
+});

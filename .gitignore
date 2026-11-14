@@ -1,0 +1,20 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+
+# Environment files (keep only the template)
+.env
+.env.*
+!.env.example
+
+# Local uploads, logs, OS files
+storage/
+logs/
+*.log
+.DS_Store
+Thumbs.db
+
+# Load-test state (tokens of temporary customers)
+loadtest/.state.json
+loadtest/k6/tokens.json

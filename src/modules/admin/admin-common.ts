@@ -1,0 +1,152 @@
+import type { RequestHandler } from 'express';
+import type { Knex } from 'knex';
+import { DateTime } from 'luxon';
+import { z } from 'zod';
+import { cache } from '../../common/cache.js';
+import { AppError } from '../../common/errors.js';
+import { normalizeTime } from '../../common/time.js';
+import { auditRepository } from '../../db/repositories/system.repository.js';
+import { withTransaction } from '../../db/transaction.js';
+import { ErrorResponse, registry } from '../../docs/openapi.js';
+import { logActivity } from '../../logging/activity.js';
+import { authenticate, requireRole } from '../../middleware/auth.js';
+import type { Principal } from '../auth/tokens.service.js';
+
+/**
+ * Shared pieces of the Phase 9 management API (admin / agent / catalogue CRUD).
+ *
+ * Role matrix (PHP sidebar): every management screen is shown to the super admin
+ * (admin.role = 1) only; the second admin type (role = 2) sees the dashboard only.
+ */
+export const superAdminOnly: RequestHandler[] = [authenticate, requireRole('super_admin')];
+export const agentOnly: RequestHandler[] = [authenticate, requireRole('agent')];
+
+// ---------------------------------------------------------------------------
+// Validation building blocks (values are stored the way PHP stores them: text)
+// ---------------------------------------------------------------------------
+
+/** Non-negative amount with at most 2 decimals; accepts 70, "70", "70.50" → "70" / "70.50". */
+export const amountInput = z
+  .union([z.string(), z.number()])
+  .transform((v) => String(v).trim())
+  .pipe(z.string().regex(/^\d{1,8}(\.\d{1,2})?$/, 'Amount must be a non-negative number with at most 2 decimals'));
+
+/** Strictly positive amount. */
+export const positiveAmountInput = amountInput.refine((v) => Number(v) > 0, 'Amount must be greater than 0');
+
+export const dateInput = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD')
+  .refine((v) => DateTime.fromISO(v).isValid, 'Invalid date');
+
+/** "9:05", "09:05" or "09:05:00" → "09:05:00". */
+export const timeInput = z
+  .string()
+  .trim()
+  .regex(/^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, 'Time must be HH:MM or HH:MM:SS')
+  .transform(normalizeTime);
+
+export const idParam = z.object({ id: z.coerce.number().int().positive() });
+
+/** Optional id filter in a query string; `0` is a real value (admin rows / customers without agent). */
+export const optionalIdQuery = z.coerce.number().int().min(0).optional();
+
+// ---------------------------------------------------------------------------
+// Errors, audit, cache
+// ---------------------------------------------------------------------------
+
+export const inUse = (code: string, message: string, details?: unknown) => new AppError(409, code, message, details);
+export const duplicate = (code: string, message: string, field?: string) =>
+  new AppError(409, code, message, field ? [{ path: field, message }] : undefined);
+export const invalidField = (path: string, message: string) =>
+  new AppError(422, 'VALIDATION_FAILED', 'Request validation failed', [{ path, message }]);
+
+/**
+ * Writes the audit row (inside `trx` when given, so it commits with the change)
+ * and the activity log line. Every price-, money-, result- or account-affecting
+ * change goes through here.
+ */
+export async function audit(
+  actor: Principal,
+  action: string,
+  entity: { type: string; id?: number | string },
+  change: { before?: unknown; after?: unknown },
+  trx?: Knex.Transaction,
+): Promise<void> {
+  await auditRepository.record(
+    {
+      actorType: actor.type,
+      actorId: actor.id,
+      action,
+      entityType: entity.type,
+      entityId: entity.id,
+      before: change.before,
+      after: change.after,
+    },
+    trx,
+  );
+  logActivity({ action, entity, details: { after: change.after } });
+}
+
+/**
+ * Catalogue/schedule responses are cached per process (PERF-09, short TTL).
+ * Admin changes clear them at once on this instance; other cluster instances
+ * pick the change up when their entries expire (CACHE_DEFAULT_TTL_SECONDS).
+ */
+export function invalidateCatalogue(): void {
+  cache.invalidate('catalogue:');
+}
+
+/** Runs a catalogue/schedule change in one transaction and clears the caches after the commit. */
+export async function catalogueChange<T>(work: (trx: Knex.Transaction) => Promise<T>): Promise<T> {
+  const result = await withTransaction(work);
+  invalidateCatalogue();
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// OpenAPI
+// ---------------------------------------------------------------------------
+
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
+interface RouteDoc {
+  method: Method;
+  path: string;
+  summary: string;
+  params?: z.ZodObject;
+  query?: z.ZodObject;
+  body?: z.ZodType;
+  multipart?: z.ZodType;
+  created?: boolean;
+  csv?: boolean;
+}
+
+const errorContent = { content: { 'application/json': { schema: ErrorResponse } } };
+
+export function documentRoutes(tag: string, routes: RouteDoc[]): void {
+  for (const route of routes) {
+    const request: Record<string, unknown> = {};
+    if (route.params) request.params = route.params;
+    if (route.query) request.query = route.query;
+    if (route.body) request.body = { content: { 'application/json': { schema: route.body } } };
+    if (route.multipart) request.body = { content: { 'multipart/form-data': { schema: route.multipart } } };
+    registry.registerPath({
+      method: route.method,
+      path: route.path,
+      tags: [tag],
+      summary: route.summary,
+      security: [{ bearerAuth: [] }],
+      request,
+      responses: {
+        [route.created ? 201 : 200]: route.csv
+          ? { description: 'CSV file', content: { 'text/csv': { schema: z.string() } } }
+          : { description: 'OK' },
+        401: { description: 'Not signed in', ...errorContent },
+        403: { description: 'Role not allowed', ...errorContent },
+        404: { description: 'Not found', ...errorContent },
+        409: { description: 'Conflict (duplicate, in use, insufficient balance …)', ...errorContent },
+        422: { description: 'Validation failed', ...errorContent },
+      },
+    });
+  }
+}
