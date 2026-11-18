@@ -413,6 +413,26 @@ export interface DisputesRow {
   'resolution_status': 'Pending' | 'Resolved';
 }
 
+/** Row of `api_approval_requests` */
+export interface ApiApprovalRequestsRow {
+  'id': string;
+  'type': string;
+  'entity_type': string | null;
+  'entity_id': string | null;
+  'payload_json': string;
+  'reason': string | null;
+  'status': string;
+  'pending_key': string | null;
+  'requested_by_type': string;
+  'requested_by_id': string;
+  'requested_at': string;
+  'decided_by_type': string | null;
+  'decided_by_id': string | null;
+  'decided_at': string | null;
+  'decision_note': string | null;
+  'result_json': string | null;
+}
+
 /** Row of `api_audit_log` */
 export interface ApiAuditLogRow {
   'id': string;
@@ -421,8 +441,8 @@ export interface ApiAuditLogRow {
   'action': string;
   'entity_type': string | null;
   'entity_id': string | null;
-  'before_json': unknown | null;
-  'after_json': unknown | null;
+  'before_json': string | null;
+  'after_json': string | null;
   'request_id': string | null;
   'ip': string | null;
   'created_at': string;
@@ -451,7 +471,7 @@ export interface ApiJobRunsRow {
   'status': string;
   'started_at': string;
   'finished_at': string | null;
-  'details': unknown | null;
+  'details': string | null;
   'error': string | null;
 }
 
@@ -484,15 +504,21 @@ export interface ApiRefreshTokensRow {
   'created_at': string;
 }
 
-/** Row of `api_settlement_credits` */
-export interface ApiSettlementCreditsRow {
-  'id': string;
-  'settlement_id': string;
-  'user_id': number;
-  'agent_id': number | null;
-  'winnings': string;
-  'agent_commission': string;
-  'net_credit': string;
+/** Row of `api_roles` */
+export interface ApiRolesRow {
+  'id': number;
+  'role_key': string;
+  'name': string;
+  'description': string | null;
+  'is_system': number;
+  'created_at': string;
+  'updated_at': string;
+}
+
+/** Row of `api_role_permissions` */
+export interface ApiRolePermissionsRow {
+  'role_id': number;
+  'permission': string;
 }
 
 /** Row of `api_settlements` */
@@ -512,6 +538,44 @@ export interface ApiSettlementsRow {
   'reversed_by_type': string | null;
   'reversed_by_id': string | null;
   'reversed_at': string | null;
+}
+
+/** Row of `api_settlement_credits` */
+export interface ApiSettlementCreditsRow {
+  'id': string;
+  'settlement_id': string;
+  'user_id': number;
+  'agent_id': number | null;
+  'winnings': string;
+  'agent_commission': string;
+  'net_credit': string;
+}
+
+/** Row of `api_staff_roles` */
+export interface ApiStaffRolesRow {
+  'subject_type': string;
+  'subject_id': number;
+  'role_id': number;
+  'assigned_by_type': string | null;
+  'assigned_by_id': string | null;
+  'assigned_at': string;
+}
+
+/** Row of `api_staff_users` */
+export interface ApiStaffUsersRow {
+  'id': number;
+  'username': string;
+  'password_hash': string;
+  'name': string;
+  'mobile': string | null;
+  'email': string | null;
+  'status': string;
+  'must_change_password': number;
+  'last_login_at': string | null;
+  'created_by_type': string | null;
+  'created_by_id': string | null;
+  'created_at': string;
+  'updated_at': string;
 }
 
 /** Table name -> row type. */
@@ -550,13 +614,18 @@ export interface DbTables {
   'support_requests': SupportRequestsRow;
   'contact_messages': ContactMessagesRow;
   'disputes': DisputesRow;
+  'api_approval_requests': ApiApprovalRequestsRow;
   'api_audit_log': ApiAuditLogRow;
   'api_idempotency_keys': ApiIdempotencyKeysRow;
   'api_job_runs': ApiJobRunsRow;
   'api_otp_codes': ApiOtpCodesRow;
   'api_refresh_tokens': ApiRefreshTokensRow;
-  'api_settlement_credits': ApiSettlementCreditsRow;
+  'api_roles': ApiRolesRow;
+  'api_role_permissions': ApiRolePermissionsRow;
   'api_settlements': ApiSettlementsRow;
+  'api_settlement_credits': ApiSettlementCreditsRow;
+  'api_staff_roles': ApiStaffRolesRow;
+  'api_staff_users': ApiStaffUsersRow;
 }
 
 export type TableName = keyof DbTables;

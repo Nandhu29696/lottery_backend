@@ -15,8 +15,10 @@ import { getContext } from '../../logging/context.js';
  * sessions of that subject (stolen-token detection).
  */
 
-export type SubjectType = 'customer' | 'agent' | 'admin';
-export type Role = 'customer' | 'agent' | 'admin' | 'super_admin';
+/** `staff` = manager / finance accounts in api_staff_users (phase A1). */
+export type SubjectType = 'customer' | 'agent' | 'admin' | 'staff';
+/** Coarse role carried in the token. Admin panel access is decided by permissions (modules/access). */
+export type Role = 'customer' | 'agent' | 'admin' | 'super_admin' | 'staff';
 
 export interface Principal {
   type: SubjectType;
@@ -107,9 +109,12 @@ export async function issueTokens(principal: Principal, deviceId?: string | null
 export async function rotateRefreshToken(
   refreshToken: string,
   resolvePrincipal: (type: SubjectType, id: number) => Promise<Principal | null>,
+  /** Web panel (phase A9): a token not renewed for this long is refused, even before its expiry. */
+  maxIdleSeconds?: number,
 ): Promise<TokenPair> {
   const tokenHash = hashToken(refreshToken);
   const now = currentDateTime();
+  const idleSince = maxIdleSeconds ? dateTimeIn(-maxIdleSeconds) : null;
 
   const result = await withTransaction(
     async (trx) => {
@@ -121,6 +126,10 @@ export async function rotateRefreshToken(
         return { kind: 'reused' as const, row };
       }
       if (row.expires_at < now) return { kind: 'expired' as const };
+      if (idleSince && row.created_at < idleSince) {
+        await refreshTokensRepository.revoke(row.id, now, null, trx);
+        return { kind: 'expired' as const };
+      }
 
       const principal = await resolvePrincipal(row.subject_type as SubjectType, Number(row.subject_id));
       if (!principal) {

@@ -18,6 +18,7 @@ import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { db } from '../src/db/knex.js';
 import { buildOpenApiDocument } from '../src/docs/openapi.js';
+import { findPolicy } from '../src/modules/access/policy.js';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Schema = {
@@ -348,11 +349,8 @@ for (const [oaPath, ops] of Object.entries(openapi.paths)) {
     });
   }
 }
-// Super-admin-only routes (Phase 9/10) vs routes open to both admin types
-const SUPER_ONLY =
-  /^\/api\/v1\/admin\/(categories|game-types|price-tables|kubera-prices|draw-templates|draws$|draws\/:id$|kubera-draws$|kubera-draws\/:id$|kubera-draws\/generate|users|transactions|agents|agent-payouts|agent-commission-report|banners|payment-accounts|notifications|support-requests|jobs)/;
+// Phase A1: admin routes are allowed by permission (src/modules/access/policy.ts), not by admin type
 for (const e of endpoints) {
-  if (e.auth === 'admin' && SUPER_ONLY.test(e.path)) e.auth = 'superAdmin';
   e.idempotent =
     e.examples.some((x) => x.headers['idempotency-key']) ||
     (/\/orders\/|\/me\/withdrawals$|\/payouts$/.test(e.path) && e.method === 'POST');
@@ -443,10 +441,20 @@ const AUTH_TEXT: Record<Endpoint['auth'], string> = {
   none: 'None',
   customer: 'Bearer token of a **customer**',
   any: 'Bearer token (customer, agent or admin)',
-  admin: 'Bearer token of an **admin** (super admin or admin)',
+  admin: 'Bearer token of an **admin-panel user** (admin or staff)',
   superAdmin: 'Bearer token of the **super admin**',
   agent: 'Bearer token of an **agent**',
 };
+
+/** Auth line of an endpoint; admin routes name the permission(s) of their policy. */
+function authText(e: Endpoint): string {
+  if (e.auth !== 'admin' && e.auth !== 'superAdmin') return AUTH_TEXT[e.auth];
+  const policy = findPolicy(e.method, e.path.replace(/^\/api\/v1/, ''));
+  if (!policy) return `${AUTH_TEXT.admin} — super admin only (no policy)`;
+  if (policy.allow === 'any') return `${AUTH_TEXT.admin} — any admin-panel user (own data; approvers see all)`;
+  const list = policy.allow.map((p) => `\`${p}\``).join(' or ');
+  return `${AUTH_TEXT.admin} with permission ${list}`;
+}
 
 // ---------------------------------------------------------------------------
 // Path variables of READ requests -> collection variables with defaults taken
@@ -778,7 +786,7 @@ const collection = {
           auth: tokenVar
             ? { type: 'bearer', bearer: [{ key: 'token', value: `{{${tokenVar}}}`, type: 'string' }] }
             : { type: 'noauth' },
-          description: `${e.summary}${e.description ? `\n\n${e.description}` : ''}\n\n**Auth:** ${AUTH_TEXT[e.auth]}`,
+          description: `${e.summary}${e.description ? `\n\n${e.description}` : ''}\n\n**Auth:** ${authText(e)}`,
         };
         // Login requests use the collection variables instead of recorded test values
         if (e.path === '/api/v1/auth/staff/login') {
@@ -883,7 +891,7 @@ md.push(
   '| Base URL | `http://localhost:4000` locally; production URL set at deployment |',
   `| v1 API | \`/api/v1/…\` — JSON in, JSON out |`,
   `| Legacy API | \`${L}/…\` — the routes the current Android app calls, same request fields and response bodies as PHP; form fields (\`application/x-www-form-urlencoded\` or multipart); always HTTP 200 with \`status\` in the body (except 5xx) |`,
-  '| Authentication (v1) | `Authorization: Bearer <accessToken>`. Customers: `POST /api/v1/auth/customer/otp` → `POST /api/v1/auth/customer/otp/verify`. Admins and agents: `POST /api/v1/auth/staff/login`. Access tokens last 15 min; renew with `POST /api/v1/auth/refresh` (refresh tokens are single-use, 30 days) |',
+  '| Authentication (v1) | `Authorization: Bearer <accessToken>`. Customers: `POST /api/v1/auth/customer/otp` → `POST /api/v1/auth/customer/otp/verify`. Admins, staff (manager, finance) and agents: `POST /api/v1/auth/staff/login` — the response lists the `roles` and `permissions` of the caller. Access tokens last 15 min; renew with `POST /api/v1/auth/refresh` (refresh tokens are single-use, 30 days) |',
   '| Authentication (legacy) | None — the app sends `user_id` (PHP behaviour, see security review) |',
   '| Success (v1) | `{ "success": true, "data": …, "meta": { "page", "limit", "total", "totalPages" } }` (`meta` on paginated lists) |',
   '| Error (v1) | `{ "success": false, "error": { "code", "message", "details", "requestId" } }` with HTTP 400/401/403/404/409/422/429/503 |',
@@ -893,16 +901,18 @@ md.push(
   '| Busy | `503 SERVICE_BUSY` + `Retry-After` when the server is overloaded — safe to retry |',
   '| Money | Decimal strings with 2 decimals, e.g. `"1250.00"`; times are IST |',
   '| Request id | Every response has `X-Request-Id`; quote it when reporting a problem |',
+  '| Admin permissions | Each `/api/v1/admin` route needs one of the permissions shown under Auth; the permissions of a person are the sum of their roles (`GET /api/v1/auth/session`) |',
+  '| Approvals | A result declaration or wallet change by someone without `approvals.decide` is not done at once: HTTP `202` with `{ approvalRequired: true, approval }`; it runs when a super admin approves it (`/api/v1/admin/approvals`) |',
   '',
   '### Common error codes',
   '',
   '| HTTP | Code | Meaning |',
   '| --- | --- | --- |',
   '| 400 | `BAD_REQUEST`, `IDEMPOTENCY_KEY_REQUIRED` | Malformed request / missing Idempotency-Key |',
-  '| 401 | `UNAUTHORIZED`, `TOKEN_EXPIRED` | No or invalid token — log in or refresh |',
-  '| 403 | `FORBIDDEN` | Your role may not use this endpoint |',
+  '| 401 | `UNAUTHORIZED`, `TOKEN_EXPIRED`, `ACCOUNT_INACTIVE` | No or invalid token — log in or refresh; account disabled |',
+  '| 403 | `FORBIDDEN` | Your roles do not include the permission this endpoint needs |',
   '| 404 | `NOT_FOUND` | Unknown id |',
-  '| 409 | e.g. `INSUFFICIENT_BALANCE`, `BOOKING_CLOSED`, `RESULT_EXISTS`, `*_IN_USE`, `*_EXISTS` | Business rule refused the action |',
+  '| 409 | e.g. `INSUFFICIENT_BALANCE`, `BOOKING_CLOSED`, `RESULT_EXISTS`, `APPROVAL_PENDING`, `ALREADY_DECIDED`, `*_IN_USE`, `*_EXISTS` | Business rule refused the action |',
   '| 413 | `FILE_TOO_LARGE` | Upload above 5 MB |',
   '| 422 | `VALIDATION_FAILED` (`details`: field + message), `INVALID_FILE` | Input not valid |',
   '| 429 | `RATE_LIMITED`, `OTP_RATE_LIMITED`, `LOGIN_RATE_LIMITED`, `PURCHASE_RATE_LIMITED`, `WALLET_RATE_LIMITED` | Too many requests |',
@@ -930,12 +940,7 @@ for (const g of groups) {
       e.summary + (e.description ? `\n\n${e.description}` : ''),
       '',
     );
-    md.push(
-      '| | |',
-      '| --- | --- |',
-      `| Endpoint | \`${e.method} {baseUrl}${e.path}\` |`,
-      `| Auth | ${AUTH_TEXT[e.auth]} |`,
-    );
+    md.push('| | |', '| --- | --- |', `| Endpoint | \`${e.method} {baseUrl}${e.path}\` |`, `| Auth | ${authText(e)} |`);
     const headers = [
       ...(TOKEN_VAR[e.auth] ? ['`Authorization: Bearer <token>`'] : []),
       ...(e.bodyKind === 'json' ? ['`Content-Type: application/json`'] : []),

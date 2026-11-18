@@ -4,7 +4,7 @@ import { paginationQuery } from '../../common/pagination.js';
 import { sendCreated, sendOk } from '../../common/response.js';
 import { validate } from '../../common/validate.js';
 import { principalOf } from '../../middleware/auth.js';
-import { dateInput, documentRoutes, idParam, superAdminOnly, timeInput } from './admin-common.js';
+import { dateInput, documentRoutes, idParam, adminArea, timeInput } from './admin-common.js';
 import {
   createDigitDraw,
   createDrawTemplate,
@@ -110,11 +110,11 @@ export const scheduleAdminRouter = Router();
 
 // Only the management routes; /admin/draws/{id}/result and /bidding keep their own (Phase 6/8) rules.
 const guarded = ['/admin/draw-templates', '/admin/kubera-draws/generate'];
-scheduleAdminRouter.use(guarded, ...superAdminOnly);
-scheduleAdminRouter.get(['/admin/draws', '/admin/kubera-draws'], ...superAdminOnly);
-scheduleAdminRouter.post('/admin/draws', ...superAdminOnly);
-scheduleAdminRouter.patch(['/admin/draws/:id', '/admin/kubera-draws/:id'], ...superAdminOnly);
-scheduleAdminRouter.delete(['/admin/draws/:id', '/admin/kubera-draws/:id'], ...superAdminOnly);
+scheduleAdminRouter.use(guarded, ...adminArea);
+scheduleAdminRouter.get(['/admin/draws', '/admin/kubera-draws'], ...adminArea);
+scheduleAdminRouter.post('/admin/draws', ...adminArea);
+scheduleAdminRouter.patch(['/admin/draws/:id', '/admin/kubera-draws/:id'], ...adminArea);
+scheduleAdminRouter.delete(['/admin/draws/:id', '/admin/kubera-draws/:id'], ...adminArea);
 
 scheduleAdminRouter.get('/admin/draw-templates', async (req, res) => {
   sendOk(res, await listDrawTemplates(validate(templateQuery, req.query).subCategoryId));

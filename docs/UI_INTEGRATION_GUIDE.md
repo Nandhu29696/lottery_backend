@@ -96,7 +96,7 @@ Rules for the UI:
 
 ### Admin and agent (username + password)
 
-`POST /api/v1/auth/staff/login` `{ username, password }` returns the same tokens and `staff: { type, id, name, role }`. `role` is `super_admin`, `admin` or `agent` — use it to choose the panel and the menu (section 9).
+`POST /api/v1/auth/staff/login` `{ username, password }` returns the same tokens and `staff: { type, id, name, role, roles, permissions, mustChangePassword }`. `type` is `admin` or `staff` (admin panel) or `agent` (agent panel); inside the admin panel, build the menu from `permissions` (section 9).
 
 ### Using and renewing the token
 
@@ -107,7 +107,9 @@ Rules for the UI:
 - `401 UNAUTHORIZED` or `INVALID_TOKEN` (not expired): go to the login screen.
 - Logout: `POST /api/v1/auth/logout` `{ refreshToken }`, then delete both tokens.
 - `GET /api/v1/auth/session` tells who the current token belongs to (useful at app start).
-- Store tokens securely (Android Keystore / EncryptedSharedPreferences; on the web prefer memory plus a secure storage strategy agreed with the backend team). Never log them.
+- Store tokens securely (Android Keystore / EncryptedSharedPreferences). Never log them.
+- **Browser apps on the same domain as the API** (like the admin panel at `/`): send `X-Session-Mode: cookie` on login, refresh, logout and password change. The refresh token then comes as an HttpOnly cookie (scripts cannot read it) and is left out of the JSON; call `POST /api/v1/auth/refresh` with no body to renew. Keep the access token in memory only — never in `localStorage`.
+- Refresh calls have their own, generous rate limit (`RATE_LIMIT_REFRESH_MAX`, default 120 per minute per IP); login attempts stay at 10 per minute.
 
 ## 7. Buying tickets
 
@@ -204,23 +206,34 @@ Needs a bank account first: `GET` / `PUT /api/v1/me/bank-account`. Then `POST /a
 
 There is no push notification service; refresh the unread count when the app opens or returns to the foreground.
 
-### Admin panel — what each role may use
+### Admin panel — build menus from permissions
 
-| Menu | super_admin | admin |
+Admin-panel users are the super admin, managers, finance staff and any custom role the super admin creates. One person can have several roles. **Do not check role names in the UI** — use the `permissions` list from the login response or `GET /api/v1/auth/session`, and show a menu or button only when its permission is in the list:
+
+| Menu | Permission (any one) | Default roles |
 | --- | --- | --- |
-| Dashboard and reports (`/admin/dashboard`, bidding, holds) | yes | yes |
-| Results and payouts (`/admin/draws/{id}/result`, `/admin/kubera-draws/{id}/result`) | yes | yes |
-| Deposits and withdrawals (`/admin/deposits`, `/admin/withdrawals`) | yes | yes |
-| Customers (`/admin/users`, `/admin/transactions`) | yes | no |
-| Agents, commission, payouts (`/admin/agents…`, `/admin/agent-payouts`, `/admin/agent-commission-report`) | yes | no |
-| Games, game types, prices (`/admin/categories`, `/admin/game-types`, `/admin/price-tables`, `/admin/kubera-prices`) | yes | no |
-| Draws and schedules (`/admin/draw-templates`, `/admin/draws`, `/admin/kubera-draws`) | yes | no |
-| Banners, UPI accounts, notifications, support (`/admin/banners`, `/admin/payment-accounts`, `/admin/notifications`, `/admin/support-requests`) | yes | no |
-| Background jobs (`/admin/jobs`) | yes | no |
+| Dashboard (`/admin/dashboard`: shows the `operations`, `finance`, `approvals` sections the caller may see) | `dashboard.operations`, `dashboard.finance` | all |
+| Draws and schedules (`/admin/draw-templates`, `/admin/draws`, `/admin/kubera-draws`) | `schedule.manage` | super admin, manager |
+| Bidding (`…/bidding`, CSV) / holds | `reports.bidding` / `holds.manage` | all / super admin, manager |
+| Results: view / declare / correct or delete | `results.view` / `results.declare` / `results.correct` | super admin, manager / super admin, manager (needs approval) / super admin |
+| Games, game types, prices | `catalogue.manage` | super admin |
+| Customers: view / edit / wallet / delete | `customers.view` / `customers.edit` / `customers.wallet` / `customers.delete` | all / super admin, manager / super admin, finance (needs approval) / super admin |
+| Transactions | `transactions.view` | super admin, finance |
+| Deposits / withdrawals / UPI accounts | `deposits.review` / `withdrawals.review` / `payment_accounts.manage` | super admin, finance |
+| Agents: view / manage / pay out | `agents.view` / `agents.manage` / `agents.payout` | all / super admin / super admin, finance |
+| Banners and notifications / support | `engagement.manage` / `support.manage` | super admin, manager |
+| Account reports: tickets, history (`/admin/reports/digit-tickets`, `kubera-tickets`, `digit-history`, `kubera-history`) | `reports.accounts` | all |
+| Account reports: payments, accounts, game-wise (`/admin/reports/payments`, `accounts`, `game-wise`); add `format=csv` to download | `reports.finance` | super admin, finance |
+| Audit log (`/admin/audit-log`) | `audit.view` | super admin (all), finance (money actions) |
+| Approvals (`/admin/approvals`) | everyone sees their own requests; `approvals.decide` approves | super admin decides |
+| Staff, roles, permissions (`/admin/staff`, `/admin/roles`, `/admin/permissions`, `/admin/admins/{id}/roles`) | `staff.manage` | super admin |
+| Background jobs | `jobs.manage` | super admin |
 
-Hide the menus a role may not use; the server also refuses them with `403 FORBIDDEN`. Which menus the `admin` role should get is still being confirmed by the business — build the menu from a configurable list.
+The server refuses anything else with `403 FORBIDDEN`. Permissions are re-read on every request, so after a role change the same login gets the new menus — refresh the session (`GET /api/v1/auth/session`) when the app regains focus. `401 ACCOUNT_INACTIVE` means the account was disabled: go to the login page. When `staff.mustChangePassword` is `true` after login, send the user to a "choose your password" screen (`POST /api/v1/auth/staff/password`).
 
-Admin actions that change money ask for confirmation in the UI: declaring, correcting or deleting a result (pays or reverses winners), accepting deposits, completing withdrawals, agent payouts (needs an `Idempotency-Key`), editing a customer's wallet (needs a `reason`). CSV downloads: `/admin/users.csv`, `/admin/draws/{id}/bidding.csv`.
+**Approvals.** A result declaration by someone without `approvals.decide` (a manager) and a wallet change by finance are **not done at once**: the server answers `202` with `{ approvalRequired: true, approval: { id, status: "pending", … } }`. Show "Sent for approval" — not "Done". The super admin sees pending requests on the dashboard (`approvals.pending`) and approves or rejects them (`POST /admin/approvals/{id}/approve` / `/reject` with a `note`). The requester can withdraw a pending request (`/cancel`). `409 APPROVAL_PENDING`: a request for the same draw or customer is already waiting. A wallet change waiting for approval must be sent on its own (no name or mobile in the same request).
+
+Admin actions that change money ask for confirmation in the UI: declaring, correcting or deleting a result (pays or reverses winners), accepting deposits, completing withdrawals, agent payouts (needs an `Idempotency-Key`), editing a customer's wallet (needs a `reason`), approving a request. CSV downloads: `/admin/users.csv`, `/admin/draws/{id}/bidding.csv`.
 
 ### Agent panel
 
@@ -231,6 +244,7 @@ Admin actions that change money ask for confirmation in the UI: declaring, corre
 | My prices | `GET` / `PUT /api/v1/agent/price-tables/{id}`, `GET` / `PATCH /api/v1/agent/kubera-prices/{id}` |
 | Commission | `GET /api/v1/agent/commissions`, `GET /api/v1/agent/commission-report` |
 | Payouts | `GET /api/v1/agent/payouts` |
+| My customers' transactions | `GET /api/v1/agent/transactions` |
 
 ## 10. Error codes for every screen
 

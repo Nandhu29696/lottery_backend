@@ -16,7 +16,7 @@ import {
   updateKuberaPrice,
   updatePriceTable,
 } from './catalogue-admin.service.js';
-import { listUsers } from './customers-admin.service.js';
+import { listAllTransactions, listUsers } from './customers-admin.service.js';
 
 /**
  * /api/v1/agent — agent self-service (PHP Agent controller): own customers, own
@@ -28,6 +28,13 @@ import { listUsers } from './customers-admin.service.js';
 const userQuery = paginationQuery.extend({ search: z.string().trim().min(1).max(50).optional() });
 const ownReportQuery = commissionReportQuery.omit({ agentId: true });
 const payoutQuery = z.object({ from: dateInput.optional(), to: dateInput.optional() });
+const ownTransactionQuery = paginationQuery.extend({
+  userId: z.coerce.number().int().positive().optional(),
+  type: z.string().trim().max(50).optional(),
+  status: z.enum(['Completed', 'Pending', 'Failed']).optional(),
+  from: dateInput.optional(),
+  to: dateInput.optional(),
+});
 
 documentRoutes('Agent', [
   { method: 'get', path: '/api/v1/agent/users', summary: 'My customers', query: userQuery },
@@ -56,6 +63,12 @@ documentRoutes('Agent', [
     query: ownReportQuery,
   },
   { method: 'get', path: '/api/v1/agent/payouts', summary: 'My payouts', query: payoutQuery },
+  {
+    method: 'get',
+    path: '/api/v1/agent/transactions',
+    summary: 'Wallet transactions of my customers (PHP Agent → User Management → Transactions)',
+    query: ownTransactionQuery,
+  },
 ]);
 
 export const agentSelfRouter = Router();
@@ -67,6 +80,7 @@ agentSelfRouter.use(
     '/agent/commissions',
     '/agent/commission-report',
     '/agent/payouts',
+    '/agent/transactions',
   ],
   ...agentOnly,
 );
@@ -112,4 +126,11 @@ agentSelfRouter.get('/agent/commission-report', async (req, res) => {
 });
 agentSelfRouter.get('/agent/payouts', async (req, res) => {
   sendOk(res, await listPayouts({ ...validate(payoutQuery, req.query), agentId: principalOf(req).id }));
+});
+
+// Phase A2: PHP's sidebar links to Agent/agent_user_transaction, which was never implemented
+agentSelfRouter.get('/agent/transactions', async (req, res) => {
+  const query = validate(ownTransactionQuery, req.query);
+  const { transactions, meta } = await listAllTransactions({ ...query, agentId: principalOf(req).id }, query);
+  sendOk(res, transactions, meta);
 });

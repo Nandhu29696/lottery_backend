@@ -173,6 +173,64 @@ export async function updateUser(id: number, input: UserUpdate, actor: Principal
   return getUser(id);
 }
 
+/** Current wallet of a customer (for a wallet-change approval request). */
+export async function currentWallet(id: number): Promise<string> {
+  const user = await db<UsersRow>('users').select('wallet').where('id', id).first();
+  if (!user) throw notFound('Customer not found');
+  return legacyMoney(user.wallet).toFixed(2);
+}
+
+/**
+ * Phase A1: executes an approved wallet change. The request was "set the wallet
+ * from X to Y"; by the time the super admin approves, the customer may have
+ * bought tickets or won, so the DIFFERENCE (Y − X) is applied to the current
+ * wallet instead of overwriting it — no purchase or winning is lost.
+ */
+export async function applyApprovedWalletChange(
+  id: number,
+  change: { fromWallet: string; toWallet: string; reason: string; approvalId: number; requestedBy: string },
+  actor: Principal,
+) {
+  const delta = legacyMoney(change.toWallet).minus(legacyMoney(change.fromWallet));
+  const outcome = await withTransaction(async (trx) => {
+    const before = await trx<UsersRow>('users').where('id', id).forUpdate().first();
+    if (!before) throw notFound('Customer not found');
+    const after = legacyMoney(before.wallet).plus(delta);
+    if (after.lt(0)) {
+      throw inUse('WALLET_WOULD_BE_NEGATIVE', 'The wallet would fall below zero; reject this request and ask again', {
+        currentWallet: legacyMoney(before.wallet).toFixed(2),
+        change: delta.toFixed(2),
+      });
+    }
+    await trx('users')
+      .where('id', id)
+      .update({ wallet: after.toFixed(2), updated_at: currentDateTime() });
+    const result = {
+      walletBefore: legacyMoney(before.wallet).toFixed(2),
+      change: delta.toFixed(2),
+      walletAfter: after.toFixed(2),
+    };
+    await audit(
+      actor,
+      'admin.user.wallet_adjust',
+      { type: 'users', id },
+      {
+        before: { wallet: before.wallet },
+        after: {
+          wallet: result.walletAfter,
+          change: result.change,
+          reason: change.reason,
+          approvalId: change.approvalId,
+          requestedBy: change.requestedBy,
+        },
+      },
+      trx,
+    );
+    return result;
+  });
+  return outcome;
+}
+
 /**
  * PHP delete_ticket deletes the customer outright. Node refuses while the customer
  * still has money or open requests, so no balance silently disappears; their
@@ -224,6 +282,8 @@ export async function exportUsersCsv(filter: UserFilter): Promise<string> {
 
 export interface TransactionFilter {
   userId?: number;
+  /** Phase A2: only transactions of this agent's customers (agent panel). */
+  agentId?: number;
   type?: string;
   status?: TransactionsRow['status'];
   from?: string;
@@ -233,6 +293,7 @@ export interface TransactionFilter {
 export async function listAllTransactions(filter: TransactionFilter, page: Pagination) {
   const base = db('transactions as t');
   if (filter.userId) base.where('t.user_name', String(filter.userId));
+  if (filter.agentId) base.join('users as ua', 'ua.id', 't.user_name').where('ua.agent_id', filter.agentId);
   if (filter.type) base.where('t.transaction_type', filter.type);
   if (filter.status) base.where('t.status', filter.status);
   if (filter.from) base.where('t.date', '>=', `${filter.from} 00:00:00`);

@@ -1,6 +1,6 @@
 import { AppError, notFound } from '../../common/errors.js';
 import { legacyMoney } from '../../common/money.js';
-import { today } from '../../common/time.js';
+import { currentDateTime, today } from '../../common/time.js';
 import { env } from '../../config/env.js';
 import { db } from '../../db/knex.js';
 import { auditRepository } from '../../db/repositories/system.repository.js';
@@ -8,6 +8,14 @@ import type { HoldBidsRow, LotterygamesRow } from '../../db/schema.generated.js'
 import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
 import type { Principal } from '../auth/tokens.service.js';
+import {
+  commissionPayable,
+  dailyTrend,
+  latestPendingApprovals,
+  todaysDraws,
+  todayTotals,
+  TREND_DAYS,
+} from './dashboard.service.js';
 
 /** Admin / agent dashboards and the draw risk reports (bidding, holds). */
 
@@ -41,6 +49,113 @@ export async function adminDashboard() {
     pendingDeposits,
     pendingWithdrawals,
     ticketSalesToday: legacyMoney((sales as { total?: string } | undefined)?.total).toFixed(2),
+  };
+}
+
+/** Today's draws of one game and how many of them are past their draw time without a result. */
+async function drawsToday(drawTable: string, resultTable: string) {
+  const day = today();
+  const now = currentDateTime();
+  const [total, awaiting] = await Promise.all([
+    count(db(drawTable).where('draw_date', day).count({ n: '*' }).first()),
+    count(
+      db(`${drawTable} as g`)
+        .where('g.draw_date', day)
+        .whereRaw("CONCAT(g.draw_date, ' ', g.draw_time) <= ?", [now])
+        .whereNotExists(db(`${resultTable} as r`).select(db.raw('1')).whereRaw('r.game_name = CAST(g.id AS CHAR)'))
+        .count({ n: '*' })
+        .first(),
+    ),
+  ]);
+  return { today: total, awaitingResult: awaiting };
+}
+
+/**
+ * Phase A1: the dashboard per role. Sections appear only with their permission:
+ * `operations` (dashboard.operations), `finance` (dashboard.finance) and
+ * `approvals` (approvals.decide). The original flat fields are kept for callers
+ * that may see both sections (the super admin), so existing clients keep working.
+ */
+export async function adminDashboardFor(access: { permissions: readonly string[] }, days: number = TREND_DAYS.default) {
+  const has = (p: string) => access.permissions.includes(p);
+  const withMoney = has('dashboard.finance');
+  const day = today();
+  const result: Record<string, unknown> = {};
+
+  if (has('dashboard.operations') && has('dashboard.finance')) Object.assign(result, await adminDashboard());
+
+  if (has('dashboard.operations')) {
+    const [customers, digitDraws, kuberaDraws, unreadSupport] = await Promise.all([
+      count(db('users').count({ n: '*' }).first()),
+      drawsToday('lotterygames', 'draw_results'),
+      drawsToday('kubera_lotterygames', 'kubera_draw_results'),
+      count(db('support_requests').where('is_read', '0').count({ n: '*' }).first()),
+    ]);
+    result.operations = {
+      customers,
+      digitDraws,
+      kuberaDraws,
+      unreadSupportRequests: unreadSupport,
+      // Phase A4: today's tickets and draws (work queue); sales per draw only with dashboard.finance
+      today: await todayTotals(false),
+      drawsToday: await todaysDraws(withMoney),
+    };
+  }
+
+  // Phase A4: tickets per day; sales and winnings per day only with dashboard.finance
+  if (has('dashboard.operations') || withMoney) result.trend = await dailyTrend(days, { withMoney });
+
+  if (has('dashboard.finance')) {
+    const sumOf = (row: unknown) => legacyMoney((row as { total?: string } | undefined)?.total).toFixed(2);
+    const [admin, sales, deposits, withdrawals] = await Promise.all([
+      db('admin').select('Earned_amount').where('id', env.ADMIN_EARNINGS_ACCOUNT_ID).first(),
+      db('transactions')
+        .where({ transaction_type: 'Ticket Purchase', status: 'Completed' })
+        .whereBetween('date', [`${day} 00:00:00`, `${day} 23:59:59`])
+        .sum({ total: 'amount' })
+        .first(),
+      db('recharge_request').where('status', 0).count({ n: '*' }).sum({ total: 'amount' }).first(),
+      db('transactions')
+        .where({ transaction_type: 'Withdrawal', status: 'Pending' })
+        .count({ n: '*' })
+        .sum({ total: 'amount' })
+        .first(),
+    ]);
+    result.finance = {
+      ticketSalesToday: sumOf(sales),
+      adminEarned: legacyMoney(admin?.Earned_amount).toFixed(2),
+      pendingDeposits: { count: await count(Promise.resolve(deposits)), amount: sumOf(deposits) },
+      pendingWithdrawals: { count: await count(Promise.resolve(withdrawals)), amount: sumOf(withdrawals) },
+      today: await todayTotals(true),
+      commissionPayable: await commissionPayable(),
+    };
+  }
+
+  if (has('approvals.decide')) {
+    result.approvals = {
+      pending: await count(db('api_approval_requests').where('status', 'pending').count({ n: '*' }).first()),
+      latest: await latestPendingApprovals(5),
+    };
+  }
+  return result;
+}
+
+/**
+ * Phase A4: the agent dashboard of the web panel — PHP's figures plus payouts
+ * received and the daily trend of the agent's own customers.
+ */
+export async function agentDashboardFor(agentId: number, days: number = TREND_DAYS.default) {
+  const [base, paid, trend] = await Promise.all([
+    agentDashboard(agentId),
+    db('agent_payouts').where('agent_id', agentId).sum({ total: 'payout_amount' }).first(),
+    dailyTrend(days, { withMoney: true, agentId }),
+  ]);
+  return {
+    ...base,
+    // commission_earned holds the unpaid balance (settlement adds, payouts subtract)
+    commissionBalance: base.commissionEarned,
+    paidOut: legacyMoney((paid as { total?: string } | undefined)?.total).toFixed(2),
+    trend,
   };
 }
 

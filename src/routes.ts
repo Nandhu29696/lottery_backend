@@ -20,11 +20,18 @@ import { customersAdminRouter } from './modules/admin/customers-admin.routes.js'
 import { engagementAdminRouter } from './modules/admin/engagement-admin.routes.js';
 import { jobsAdminRouter } from './modules/admin/jobs-admin.routes.js';
 import { scheduleAdminRouter } from './modules/admin/schedule-admin.routes.js';
+import { adminGuard } from './modules/access/guard.js';
+import { approvalsRouter } from './modules/access/approvals.routes.js';
+import { staffAdminRouter } from './modules/access/staff.routes.js';
+import { auditRouter } from './modules/access/audit.routes.js';
+import { accountsReportsRouter } from './modules/reports/accounts-reports.routes.js';
 
 /** /api/v1 — versioned, token-secured API. Modules are added here phase by phase. */
 export function createV1Router(): Router {
   const router = Router();
   router.use('/auth', authRouter);
+  // Phase A1: every /admin request is checked here (permissions of the caller's roles, policy.ts)
+  router.use('/admin', ...adminGuard);
   router.use(catalogueRouter);
   router.use(contentRouter);
   router.use(ordersRouter);
@@ -41,6 +48,12 @@ export function createV1Router(): Router {
   router.use(agentSelfRouter);
   // Phase 10: scheduled jobs (status and manual runs; the schedule itself runs in src/worker.ts)
   router.use(jobsAdminRouter);
+  // Phase A1: staff accounts, roles, permissions and super admin approvals
+  router.use(staffAdminRouter);
+  router.use(approvalsRouter);
+  // Phase A2: account reports (PHP "Accounts" menu), old commission table, audit log
+  router.use(accountsReportsRouter);
+  router.use(auditRouter);
   return router;
 }
 

@@ -2,9 +2,18 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { sendOk } from '../../common/response.js';
 import { validate } from '../../common/validate.js';
+import { TREND_DAYS } from './dashboard.service.js';
 import { ErrorResponse, registry } from '../../docs/openapi.js';
 import { authenticate, principalOf, requireRole } from '../../middleware/auth.js';
-import { adminDashboard, agentDashboard, digitBidding, kuberaBidding, setHold, toCsv } from './reports.service.js';
+import { accessOfRequest, adminArea } from '../access/guard.js';
+import {
+  adminDashboardFor,
+  agentDashboardFor,
+  digitBidding,
+  kuberaBidding,
+  setHold,
+  toCsv,
+} from './reports.service.js';
 
 /** /api/v1/admin reports and /api/v1/agent dashboard. */
 
@@ -21,11 +30,25 @@ const holdBody = z
   })
   .openapi('HoldRequest');
 
+/** Phase A4: days of the daily trend on the dashboards (7–90, default 14). */
+const dashboardQuery = z.object({
+  days: z.coerce.number().int().min(TREND_DAYS.min).max(TREND_DAYS.max).default(TREND_DAYS.default),
+});
 const secured = { security: [{ bearerAuth: [] }] };
 const errors = { 403: { description: 'Not allowed', content: { 'application/json': { schema: ErrorResponse } } } };
 for (const [method, path, summary, request] of [
-  ['get', '/api/v1/admin/dashboard', 'Admin dashboard counters, earnings and work queues', {}],
-  ['get', '/api/v1/agent/dashboard', 'Agent dashboard: own customers and commission', {}],
+  [
+    'get',
+    '/api/v1/admin/dashboard',
+    'Dashboard of my role: operations / finance / approvals sections by permission, today’s draws and the daily trend (super admin also gets the original flat fields)',
+    { query: dashboardQuery },
+  ],
+  [
+    'get',
+    '/api/v1/agent/dashboard',
+    'Agent dashboard: own customers, commission balance, payouts and daily trend',
+    { query: dashboardQuery },
+  ],
   [
     'get',
     '/api/v1/admin/draws/{drawId}/bidding',
@@ -65,13 +88,15 @@ for (const [method, path, summary, request] of [
 export const reportsRouter = Router();
 
 reportsRouter.get('/agent/dashboard', authenticate, requireRole('agent'), async (req, res) => {
-  sendOk(res, await agentDashboard(principalOf(req).id));
+  const { days } = validate(dashboardQuery, req.query);
+  sendOk(res, await agentDashboardFor(principalOf(req).id, days));
 });
 
-const admin = [authenticate, requireRole('admin', 'super_admin')];
+const admin = adminArea;
 
-reportsRouter.get('/admin/dashboard', ...admin, async (_req, res) => {
-  sendOk(res, await adminDashboard());
+reportsRouter.get('/admin/dashboard', ...admin, async (req, res) => {
+  const { days } = validate(dashboardQuery, req.query);
+  sendOk(res, await adminDashboardFor(accessOfRequest(req), days));
 });
 
 reportsRouter.get('/admin/draws/:drawId/bidding', ...admin, async (req, res) => {

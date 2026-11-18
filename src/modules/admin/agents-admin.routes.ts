@@ -6,14 +6,7 @@ import { today } from '../../common/time.js';
 import { validate } from '../../common/validate.js';
 import { principalOf } from '../../middleware/auth.js';
 import { withIdempotency } from '../orders/idempotency.js';
-import {
-  amountInput,
-  dateInput,
-  documentRoutes,
-  idParam,
-  positiveAmountInput,
-  superAdminOnly,
-} from './admin-common.js';
+import { amountInput, dateInput, documentRoutes, idParam, positiveAmountInput, adminArea } from './admin-common.js';
 import {
   commissionReport,
   createAgent,
@@ -198,7 +191,7 @@ documentRoutes('Admin: agents', [
 ]);
 
 export const agentsAdminRouter = Router();
-agentsAdminRouter.use(['/admin/agents', '/admin/agent-payouts', '/admin/agent-commission-report'], ...superAdminOnly);
+agentsAdminRouter.use(['/admin/agents', '/admin/agent-payouts', '/admin/agent-commission-report'], ...adminArea);
 
 agentsAdminRouter.get('/admin/agents', async (_req, res) => {
   sendOk(res, await listAgents());

@@ -18,3 +18,7 @@ Thumbs.db
 # Load-test state (tokens of temporary customers)
 loadtest/.state.json
 loadtest/k6/tokens.json
+
+# Browser tests: generated test-account passwords and failure traces
+e2e/.auth/
+e2e/.results/

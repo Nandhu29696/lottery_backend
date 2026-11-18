@@ -1,5 +1,8 @@
 import { AppError, conflict } from '../../common/errors.js';
+import { currentDateTime } from '../../common/time.js';
+import { staffUsersRepository } from '../../db/repositories/access.repository.js';
 import { adminRepository, agentsRepository, usersRepository } from '../../db/repositories/identity.repository.js';
+import { accessOf, type RoleRef } from '../access/access.service.js';
 import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
 import { issueOtp, verifyOtp, type IssuedOtp } from './otp.service.js';
@@ -87,32 +90,82 @@ export async function verifyCustomerOtp(
 // Staff (admin panel users and agents)
 // ---------------------------------------------------------------------------
 
+export interface StaffIdentity {
+  type: 'admin' | 'staff' | 'agent';
+  id: number;
+  name: string;
+  /** Coarse token role (kept for existing clients): super_admin / admin / staff / agent. */
+  role: Role;
+  /** Admin-panel roles and permissions (phase A1); empty for agents. */
+  roles: RoleRef[];
+  permissions: string[];
+  /** Staff accounts created or reset by the super admin must choose their own password. */
+  mustChangePassword: boolean;
+}
+
 export interface StaffSession extends TokenPair {
-  staff: { type: 'admin' | 'agent'; id: number; name: string; role: Role };
+  staff: StaffIdentity;
 }
 
 const adminRole = (role: number): Role => (role === 1 ? 'super_admin' : 'admin');
 
-/** Same lookup order as the PHP Login controller: admin table first, then active agents. */
+/** Roles and permissions of an admin / staff principal for login and session responses. */
+export async function staffIdentity(principal: Principal, name: string, mustChangePassword = false) {
+  const access = await accessOf(principal);
+  return {
+    type: principal.type as StaffIdentity['type'],
+    id: principal.id,
+    name,
+    role: principal.role,
+    roles: access?.roles ?? [],
+    permissions: access?.permissions ?? [],
+    mustChangePassword,
+  } satisfies StaffIdentity;
+}
+
+/**
+ * Same order as the PHP Login controller — admin table first, then active
+ * agents — with the Node-only staff accounts (manager, finance) in between.
+ */
 export async function loginStaff(username: string, password: string, deviceId?: string | null): Promise<StaffSession> {
   const admin = await adminRepository.findByUsername(username);
   // Admin passwords stay MD5 (read-only). Upgrading them to bcrypt on login changes
   // stored data and the PHP panel could no longer verify them — needs approval (plan D10).
   if (admin && verifyMd5(password, admin.password)) {
-    const role = adminRole(admin.role);
-    const tokens = await issueTokens({ type: 'admin', id: admin.id, role }, deviceId);
+    const principal: Principal = { type: 'admin', id: admin.id, role: adminRole(admin.role) };
+    const tokens = await issueTokens(principal, deviceId);
     logActivity({ action: 'auth.login.admin', actor: { type: 'admin', id: admin.id } });
-    return { ...tokens, staff: { type: 'admin', id: admin.id, name: admin.username, role } };
+    return { ...tokens, staff: await staffIdentity(principal, admin.username) };
+  }
+
+  const staff = await staffUsersRepository.findByUsername(username);
+  if (staff?.status === 'active' && (await verifyBcrypt(password, staff.password_hash))) {
+    const principal: Principal = { type: 'staff', id: staff.id, role: 'staff' };
+    const tokens = await issueTokens(principal, deviceId);
+    await staffUsersRepository.update(staff.id, { last_login_at: currentDateTime() });
+    logActivity({ action: 'auth.login.staff_user', actor: { type: 'staff', id: staff.id } });
+    return { ...tokens, staff: await staffIdentity(principal, staff.name, Boolean(staff.must_change_password)) };
   }
 
   const agent = await agentsRepository.findActiveByUsername(username);
   if (agent && (await verifyBcrypt(password, agent.password))) {
     const tokens = await issueTokens({ type: 'agent', id: agent.id, role: 'agent' }, deviceId);
     logActivity({ action: 'auth.login.agent', actor: { type: 'agent', id: agent.id } });
-    return { ...tokens, staff: { type: 'agent', id: agent.id, name: agent.name, role: 'agent' } };
+    return {
+      ...tokens,
+      staff: {
+        type: 'agent',
+        id: agent.id,
+        name: agent.name,
+        role: 'agent',
+        roles: [],
+        permissions: [],
+        mustChangePassword: false,
+      },
+    };
   }
 
-  if (!admin && !agent) await burnPasswordCheck(password);
+  if (!admin && !staff && !agent) await burnPasswordCheck(password);
   logActivity({ action: 'auth.login.staff', status: 'failure', details: { username } });
   throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid username or password');
 }
@@ -123,6 +176,10 @@ export async function resolvePrincipal(type: SubjectType, id: number): Promise<P
   if (type === 'agent') {
     const agent = await agentsRepository.findById(id);
     return agent?.status === 'active' ? { type, id, role: 'agent' } : null;
+  }
+  if (type === 'staff') {
+    const staff = await staffUsersRepository.findById(id);
+    return staff?.status === 'active' ? { type, id, role: 'staff' } : null;
   }
   const admin = await adminRepository.findById(id);
   return admin ? { type, id, role: adminRole(admin.role) } : null;

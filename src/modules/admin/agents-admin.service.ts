@@ -81,7 +81,7 @@ export async function getAgent(id: number) {
 }
 
 /** PHP password_hash() format ($2y$); bcryptjs output is the same algorithm. */
-async function phpPasswordHash(password: string): Promise<string> {
+export async function phpPasswordHash(password: string): Promise<string> {
   return (await hashBcrypt(password, env.BCRYPT_ROUNDS)).replace(/^\$2[ab]\$/, '$2y$');
 }
 
@@ -102,6 +102,10 @@ async function assertUnique(
     const query = trx('agents').where(column, value);
     if (exceptId) query.whereNot('id', exceptId);
     if (await query.first()) throw duplicate('AGENT_EXISTS', `${labels[column]} already exists.`, paths[column]);
+    // Phase A1: one login form serves admins, staff and agents — a username must be unique across them.
+    if (column === 'username' && (await trx('api_staff_users').where('username', value).first())) {
+      throw duplicate('AGENT_EXISTS', `${labels[column]} already exists.`, paths[column]);
+    }
   }
 }
 

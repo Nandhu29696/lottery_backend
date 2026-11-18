@@ -114,6 +114,42 @@ export const otpLimiter = limiter(
 /** Password / OTP verification attempts, per IP. */
 export const loginLimiter = limiter('login', env.RATE_LIMIT_LOGIN_MAX, 'LOGIN_RATE_LIMITED', ip);
 
+/**
+ * Phase A9: failed panel sign-ins per username (admins, staff and agents share one form),
+ * whatever the IP — so guessing one account's password from many addresses stays slow.
+ * Only failures count; the account is blocked for the window, then free again.
+ */
+const ACCOUNT_WINDOW_SECONDS = 15 * 60;
+export const loginAccountLimiter = limiter(
+  'login-account',
+  env.RATE_LIMIT_LOGIN_ACCOUNT_MAX,
+  'LOGIN_RATE_LIMITED',
+  (req) => `user:${field(req, 'username').trim().toLowerCase() || ip(req)}`,
+  {
+    windowMs: ACCOUNT_WINDOW_SECONDS * 1000,
+    skipSuccessfulRequests: true,
+    handler: (_req, _res, next) => {
+      metrics.rateLimited.inc({ limiter: 'login-account' });
+      next(
+        new AppError(
+          429,
+          'LOGIN_RATE_LIMITED',
+          'Too many failed sign-ins for this account, try again later',
+          undefined,
+          ACCOUNT_WINDOW_SECONDS,
+        ),
+      );
+    },
+  },
+);
+
+/**
+ * Token refreshes, per IP. A refresh token (48 random bytes) cannot be guessed, so this
+ * only stops floods; it must not share the strict login budget, because the web panel
+ * refreshes on every page load and many people share one office or mobile-carrier IP.
+ */
+export const refreshLimiter = limiter('refresh', env.RATE_LIMIT_REFRESH_MAX, 'RATE_LIMITED', ip);
+
 /** Ticket purchases per customer (normal play is far below; stops scripted floods). */
 export const purchaseLimiter = limiter('purchase', env.RATE_LIMIT_PURCHASE_MAX, 'PURCHASE_RATE_LIMITED', customerKey);
 

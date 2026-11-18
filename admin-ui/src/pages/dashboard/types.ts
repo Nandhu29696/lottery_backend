@@ -1,0 +1,73 @@
+/** Shapes of GET /admin/dashboard and GET /agent/dashboard (phase A4). */
+
+export interface TrendPoint {
+  date: string;
+  digitsTickets: number;
+  kuberaTickets: number;
+  digitsSales?: string;
+  kuberaSales?: string;
+  winnings?: string;
+}
+
+export interface Trend {
+  from: string;
+  to: string;
+  points: TrendPoint[];
+}
+
+export type DrawStatus = 'upcoming' | 'open' | 'closed' | 'awaiting_result' | 'declared';
+
+export interface TodayDraw {
+  kind: 'digits' | 'kubera';
+  drawId: number;
+  lottery: string | null;
+  startTime: string;
+  endTime: string;
+  drawTime: string;
+  status: DrawStatus;
+  tickets: number;
+  sales?: string;
+}
+
+export interface AdminDashboard {
+  operations?: {
+    customers: number;
+    digitDraws: { today: number; awaitingResult: number };
+    kuberaDraws: { today: number; awaitingResult: number };
+    unreadSupportRequests: number;
+    today: { tickets: { digits: number; kubera: number } };
+    drawsToday: TodayDraw[];
+  };
+  finance?: {
+    ticketSalesToday: string;
+    adminEarned: string;
+    pendingDeposits: { count: number; amount: string };
+    pendingWithdrawals: { count: number; amount: string };
+    today: {
+      tickets: { digits: number; kubera: number };
+      sales: { digits: string; kubera: string };
+      winnings: string;
+    };
+    commissionPayable: string;
+  };
+  approvals?: {
+    pending: number;
+    latest: {
+      id: number;
+      type: string;
+      entity: { type: string; id: string | null } | null;
+      reason: string | null;
+      requestedBy: { type: string; id: number };
+      requestedAt: string;
+    }[];
+  };
+  trend?: Trend;
+}
+
+export interface AgentDashboard {
+  customers: number;
+  commissionBalance: string;
+  totalSales: string;
+  paidOut: string;
+  trend: Trend;
+}

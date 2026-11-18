@@ -587,6 +587,64 @@ async function deleteKuberaResultUnmetered(drawId: number, actor: Principal) {
 }
 
 /** Winning lines of a draw with the customer's name (paginated by the caller). */
+/**
+ * Phase A1: the checks of a declaration without declaring — used before a
+ * declaration is queued for super admin approval, so a request that could never
+ * succeed is refused at once with the same errors (the real declaration repeats
+ * them under lock).
+ */
+export async function assertCanDeclare(kind: DrawKind, drawId: number): Promise<void> {
+  const table = kind === 'digits' ? 'lotterygames' : 'kubera_lotterygames';
+  const draw = await db(table).select('draw_date', 'draw_time').where('id', drawId).first();
+  if (!draw) throw notFound('Draw not found');
+  assertDrawFinished(draw.draw_date, draw.draw_time);
+  const existing =
+    kind === 'digits'
+      ? await digitResultsRepository.findByDraw(drawId)
+      : await kuberaResultsRepository.findByDraw(drawId);
+  if (existing) {
+    throw new AppError(409, 'RESULT_EXISTS', 'A result is already declared for this draw; correct it instead');
+  }
+}
+
+/**
+ * Phase A5: what declaring this result WOULD pay — the same settlement plan as a
+ * real declaration, computed read-only (nothing is written). Lets the panel show
+ * "pays ₹X to N customers" before anyone confirms.
+ */
+export async function previewResult(kind: DrawKind, drawId: number, value: string | KuberaNumbers) {
+  return db.transaction(async (trx) => {
+    const draw =
+      kind === 'digits'
+        ? await trx<LotterygamesRow>('lotterygames').where('id', drawId).first()
+        : await trx<KuberaLotterygamesRow>('kubera_lotterygames').where('id', drawId).first();
+    if (!draw) throw notFound('Draw not found');
+    const plan =
+      kind === 'digits'
+        ? await planForDigitDraw(trx, draw as LotterygamesRow, value as string)
+        : await planForKuberaDraw(trx, draw as KuberaLotterygamesRow, value as KuberaNumbers);
+    const credits = [...plan.credits.values()];
+    const totalWinnings = sum(credits.map((c) => c.winnings));
+    const totalCommission = sum(credits.map((c) => c.commission));
+    const existing =
+      kind === 'digits'
+        ? await digitResultsRepository.findByDraw(drawId, trx)
+        : await kuberaResultsRepository.findByDraw(drawId, trx);
+    return {
+      drawId,
+      drawAt: `${draw.draw_date} ${draw.draw_time}`,
+      drawFinished: currentDateTime() >= `${draw.draw_date} ${draw.draw_time}`,
+      resultDeclared: Boolean(existing),
+      totalWinnings: totalWinnings.toFixed(2),
+      totalAgentCommission: totalCommission.toFixed(2),
+      // what customers' winnings balances receive (agent win commission is deducted, as PHP does)
+      netToCustomers: totalWinnings.minus(totalCommission).toFixed(2),
+      winningLines: plan.lineWinnings.size,
+      winningUsers: credits.filter((c) => c.winnings.greaterThan(0)).length,
+    };
+  });
+}
+
 export function listWinners(kind: DrawKind, drawId: number, offset: number, limit: number) {
   const table = kind === 'digits' ? 'digits_prizeselection as l' : 'kubera_prizeselection as l';
   const drawColumn = kind === 'digits' ? 'l.ticket_id' : 'l.game_id';

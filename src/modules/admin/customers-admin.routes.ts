@@ -5,7 +5,17 @@ import { sendOk } from '../../common/response.js';
 import { today } from '../../common/time.js';
 import { validate } from '../../common/validate.js';
 import { principalOf } from '../../middleware/auth.js';
-import { amountInput, dateInput, documentRoutes, idParam, optionalIdQuery, superAdminOnly } from './admin-common.js';
+import {
+  amountInput,
+  dateInput,
+  documentRoutes,
+  idParam,
+  invalidField,
+  optionalIdQuery,
+  adminArea,
+} from './admin-common.js';
+import { requestWalletChange, runsDirectly } from '../access/approvals.service.js';
+import { accessOfRequest, requirePermissionIn } from '../access/guard.js';
 import {
   deleteUser,
   exportUsersCsv,
@@ -57,7 +67,8 @@ documentRoutes('Admin: customers', [
   {
     method: 'patch',
     path: '/api/v1/admin/users/{id}',
-    summary: 'Edit name, mobile, agent or wallet (wallet needs a reason; audited)',
+    summary:
+      'Edit name, mobile, agent (customers.edit) or wallet (customers.wallet, needs a reason; without approvals.decide it waits for super admin approval — HTTP 202)',
     params: idParam,
     body: userPatch,
   },
@@ -71,7 +82,7 @@ documentRoutes('Admin: customers', [
 ]);
 
 export const customersAdminRouter = Router();
-customersAdminRouter.use(['/admin/users', '/admin/users.csv', '/admin/transactions'], ...superAdminOnly);
+customersAdminRouter.use(['/admin/users', '/admin/users.csv', '/admin/transactions'], ...adminArea);
 
 customersAdminRouter.get('/admin/users', async (req, res) => {
   const query = validate(userQuery, req.query);
@@ -87,7 +98,23 @@ customersAdminRouter.get('/admin/users/:id', async (req, res) => {
 });
 customersAdminRouter.patch('/admin/users/:id', async (req, res) => {
   const { id } = validate(idParam, req.params);
-  sendOk(res, await updateUser(id, validate(userPatch, req.body), principalOf(req)));
+  const input = validate(userPatch, req.body);
+  const access = accessOfRequest(req);
+  const otherFields = input.name !== undefined || input.mobile !== undefined || input.agentId !== undefined;
+  if (otherFields) requirePermissionIn(req, 'customers.edit', 'You may not edit customer details');
+  if (input.wallet !== undefined) {
+    requirePermissionIn(req, 'customers.wallet', 'You may not change customer wallets');
+    if (!runsDirectly(access)) {
+      // Phase A1: finance's wallet change waits for super admin approval (HTTP 202)
+      if (otherFields) {
+        throw invalidField('wallet', 'Send the wallet change on its own: it needs super admin approval');
+      }
+      if (!input.reason) throw invalidField('reason', 'A reason is required to change the wallet');
+      const approval = await requestWalletChange(id, input.wallet, input.reason, principalOf(req));
+      return sendOk(res, { approvalRequired: true, approval }, undefined, 202);
+    }
+  }
+  sendOk(res, await updateUser(id, input, principalOf(req)));
 });
 customersAdminRouter.delete('/admin/users/:id', async (req, res) => {
   sendOk(res, await deleteUser(validate(idParam, req.params).id, principalOf(req)));

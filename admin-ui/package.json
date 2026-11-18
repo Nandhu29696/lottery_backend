@@ -1,0 +1,32 @@
+{
+  "name": "chakra-admin-ui",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Admin and agent web panel (ADMIN_PANEL_PLAN.md); built into dist/ and served by backend-node at /",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.4",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.2.1",
+    "tailwindcss": "4.3.4",
+    "typescript": "6.0.3",
+    "vite": "8.3.5"
+  },
+  "dependencies": {
+    "@ant-design/icons": "6.3.4",
+    "@fontsource-variable/inter": "5.3.0",
+    "@tanstack/react-query": "5.105.3",
+    "antd": "6.6.8",
+    "dayjs": "1.11.23",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "8.5.1"
+  }
+}

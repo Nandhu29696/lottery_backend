@@ -12,9 +12,12 @@ import {
   type KuberaNumbers,
 } from '../../db/repositories/results.repository.js';
 import { ErrorResponse, registry } from '../../docs/openapi.js';
-import { authenticate, principalOf, requireRole } from '../../middleware/auth.js';
+import { principalOf } from '../../middleware/auth.js';
+import { accessOfRequest, adminArea } from '../access/guard.js';
+import { requestResultDeclaration, runsDirectly } from '../access/approvals.service.js';
 import {
   correctDigitResult,
+  previewResult,
   correctKuberaResult,
   declareDigitResult,
   declareKuberaResult,
@@ -40,14 +43,36 @@ const kuberaBody = z
   })
   .openapi('KuberaResultRequest');
 
+const digitPreviewQuery = z.object({ winningNumber: z.string().regex(/^\d{4}$/, 'The winning number has 4 digits') });
+const kuberaPreviewQuery = z.object({
+  numbers: z
+    .string()
+    .regex(/^\d{10}$/, 'Ten digits, one per position A to J')
+    .openapi({ description: 'The 10 winning digits for positions A–J, e.g. 1234567890' }),
+});
 const json = (schema: z.ZodType) => ({ content: { 'application/json': { schema } } });
 const errors = {
   401: { description: 'Not authenticated', ...json(ErrorResponse) },
-  403: { description: 'Admins only', ...json(ErrorResponse) },
+  403: { description: 'Permission missing (results.view / results.declare / results.correct)', ...json(ErrorResponse) },
   404: { description: 'Draw or result not found', ...json(ErrorResponse) },
   409: { description: 'RESULT_EXISTS / DRAW_NOT_FINISHED / LEGACY_SETTLEMENT', ...json(ErrorResponse) },
   422: { description: 'Validation failed', ...json(ErrorResponse) },
 };
+
+for (const [path, query, label] of [
+  ['/api/v1/admin/draws/{drawId}/result/preview', digitPreviewQuery, 'digit'],
+  ['/api/v1/admin/kubera-draws/{drawId}/result/preview', kuberaPreviewQuery, 'Kubera'],
+] as const) {
+  registry.registerPath({
+    method: 'get',
+    path,
+    tags: ['Admin: results'],
+    security: [{ bearerAuth: [] }],
+    summary: `What declaring this ${label} result would pay (read-only; nothing is changed)`,
+    request: { params: drawParam, query },
+    responses: { 200: { description: 'Totals the declaration would pay' }, ...errors },
+  });
+}
 
 for (const [base, body, label] of [
   ['/api/v1/admin/draws/{drawId}/result', digitBody, 'digit'],
@@ -66,9 +91,17 @@ for (const [base, body, label] of [
     method: 'post',
     path: base,
     ...common,
-    summary: `Declare a ${label} result and pay the winners`,
+    summary: `Declare a ${label} result and pay the winners (without approvals.decide: queued for super admin approval, HTTP 202)`,
     request: { params: drawParam, body: json(body) },
-    responses: { 201: { description: 'Declared and paid' }, ...errors },
+    responses: {
+      201: { description: 'Declared and paid' },
+      202: { description: 'Waiting for super admin approval: { approvalRequired: true, approval }' },
+      ...errors,
+      409: {
+        description: 'RESULT_EXISTS / DRAW_NOT_FINISHED / LEGACY_SETTLEMENT / APPROVAL_PENDING',
+        ...json(ErrorResponse),
+      },
+    },
   });
   registry.registerPath({
     method: 'put',
@@ -133,7 +166,7 @@ async function resultView(kind: DrawKind, drawId: number, query: unknown) {
 }
 
 export const resultsRouter = Router();
-resultsRouter.use('/admin', authenticate, requireRole('admin', 'super_admin'));
+resultsRouter.use('/admin', ...adminArea);
 
 resultsRouter.get('/admin/draws/:drawId/result', async (req, res) => {
   const { drawId } = validate(drawParam, req.params);
@@ -143,6 +176,11 @@ resultsRouter.get('/admin/draws/:drawId/result', async (req, res) => {
 resultsRouter.post('/admin/draws/:drawId/result', async (req, res) => {
   const { drawId } = validate(drawParam, req.params);
   const { winningNumber } = validate(digitBody, req.body);
+  if (!runsDirectly(accessOfRequest(req))) {
+    // Phase A1: a declaration by someone who cannot approve waits for super admin approval (HTTP 202)
+    const approval = await requestResultDeclaration('digits', drawId, winningNumber, principalOf(req));
+    return sendOk(res, { approvalRequired: true, approval }, undefined, 202);
+  }
   sendCreated(res, {
     drawId,
     winningNumber,
@@ -159,6 +197,19 @@ resultsRouter.delete('/admin/draws/:drawId/result', async (req, res) => {
   sendOk(res, { drawId, ...(await deleteDigitResult(drawId, principalOf(req))) });
 });
 
+// Phase A5: payout preview (read-only) before declaring
+resultsRouter.get('/admin/draws/:drawId/result/preview', async (req, res) => {
+  const { drawId } = validate(drawParam, req.params);
+  const { winningNumber } = validate(digitPreviewQuery, req.query);
+  sendOk(res, await previewResult('digits', drawId, winningNumber));
+});
+resultsRouter.get('/admin/kubera-draws/:drawId/result/preview', async (req, res) => {
+  const { drawId } = validate(drawParam, req.params);
+  const { numbers } = validate(kuberaPreviewQuery, req.query);
+  const map = Object.fromEntries(KUBERA_POSITIONS.map((p, i) => [p, numbers[i]!])) as KuberaNumbers;
+  sendOk(res, await previewResult('kubera', drawId, map));
+});
+
 resultsRouter.get('/admin/kubera-draws/:drawId/result', async (req, res) => {
   const { drawId } = validate(drawParam, req.params);
   const view = await resultView('kubera', drawId, req.query);
@@ -167,6 +218,10 @@ resultsRouter.get('/admin/kubera-draws/:drawId/result', async (req, res) => {
 resultsRouter.post('/admin/kubera-draws/:drawId/result', async (req, res) => {
   const { drawId } = validate(drawParam, req.params);
   const { numbers } = validate(kuberaBody, req.body);
+  if (!runsDirectly(accessOfRequest(req))) {
+    const approval = await requestResultDeclaration('kubera', drawId, numbers as KuberaNumbers, principalOf(req));
+    return sendOk(res, { approvalRequired: true, approval }, undefined, 202);
+  }
   sendCreated(res, {
     drawId,
     numbers,

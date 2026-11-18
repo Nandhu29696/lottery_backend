@@ -12,6 +12,7 @@ import { apiRecorder } from './observability/api-recorder.js';
 import { metricsHandler, metricsMiddleware } from './observability/metrics.js';
 import { requestContext, requestLogger } from './middleware/request-logger.js';
 import { createLegacyRouter, createV1Router } from './routes.js';
+import { mountAdminUi } from './admin-ui.js';
 
 export function createApp(): Express {
   const app = express();
@@ -72,6 +73,8 @@ export function createApp(): Express {
             "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
           );
           res.setHeader('X-Content-Type-Options', 'nosniff');
+          // public images (profile pictures, QR codes, banners) may be shown by pages of another origin
+          res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
         },
       }),
     );
@@ -79,6 +82,9 @@ export function createApp(): Express {
 
   app.use(env.API_V1_PREFIX, createV1Router());
   if (env.LEGACY_ROUTES_ENABLED) app.use(env.LEGACY_PREFIX, createLegacyRouter());
+
+  // Admin / agent web panel at / (after every API route, so it never shadows one)
+  mountAdminUi(app);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

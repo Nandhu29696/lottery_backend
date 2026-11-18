@@ -8,7 +8,7 @@ import { jobRunsRepository } from '../../db/repositories/system.repository.js';
 import { JOBS, JOB_NAMES } from '../../jobs/definitions.js';
 import { runManually } from '../../jobs/scheduler.js';
 import { principalOf } from '../../middleware/auth.js';
-import { audit, dateInput, documentRoutes, superAdminOnly } from './admin-common.js';
+import { audit, dateInput, documentRoutes, adminArea } from './admin-common.js';
 
 /** /api/v1/admin/jobs — schedule, recent runs and manual runs of the daily jobs (super admin). */
 
@@ -38,7 +38,7 @@ documentRoutes('Admin: jobs', [
 ]);
 
 export const jobsAdminRouter = Router();
-jobsAdminRouter.use('/admin/jobs', ...superAdminOnly);
+jobsAdminRouter.use('/admin/jobs', ...adminArea);
 
 jobsAdminRouter.get('/admin/jobs', async (req, res) => {
   const query = validate(runsQuery, req.query);

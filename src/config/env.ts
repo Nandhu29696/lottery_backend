@@ -82,6 +82,14 @@ const schema = z.object({
 
   API_DOCS_ENABLED: bool(false),
 
+  /** Admin / agent web panel (admin-ui, ADMIN_PANEL_PLAN.md A3): served at / from this folder when it exists. */
+  ADMIN_UI_ENABLED: bool(true),
+  ADMIN_UI_DIR: z.string().default('./admin-ui/dist'),
+  /** Extra hosts the panel may show images from (old PHP banners link to the live site), comma separated origins. */
+  ADMIN_UI_IMAGE_ORIGINS: csv(''),
+  /** Minutes without activity before the web panel signs the user out. */
+  ADMIN_UI_IDLE_MINUTES: z.coerce.number().int().min(1).max(720).default(30),
+
   ADMIN_EARNINGS_ACCOUNT_ID: z.coerce.number().int().positive().default(1),
   // Plan §1.6 fixes for the LEGACY routes (v1 always applies them). Off = identical to PHP.
   FIX_SERVER_SIDE_PRICING: bool(false),
@@ -173,6 +181,10 @@ const schema = z.object({
   RATE_LIMIT_GLOBAL_MAX: z.coerce.number().int().positive().default(300),
   RATE_LIMIT_OTP_MAX: z.coerce.number().int().positive().default(5),
   RATE_LIMIT_LOGIN_MAX: z.coerce.number().int().positive().default(10),
+  /** failed panel sign-ins per username in 15 minutes (phase A9) */
+  RATE_LIMIT_LOGIN_ACCOUNT_MAX: z.coerce.number().int().positive().default(10),
+  /** Token refreshes per IP: refresh tokens cannot be guessed, but every page load and app start refreshes (many users share an office or carrier IP). */
+  RATE_LIMIT_REFRESH_MAX: z.coerce.number().int().positive().default(120),
   RATE_LIMIT_PURCHASE_MAX: z.coerce.number().int().positive().default(60),
   /** Deposit / withdrawal requests per customer per window. */
   RATE_LIMIT_WALLET_MAX: z.coerce.number().int().positive().default(10),

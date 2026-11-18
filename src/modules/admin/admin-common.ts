@@ -15,10 +15,11 @@ import type { Principal } from '../auth/tokens.service.js';
 /**
  * Shared pieces of the Phase 9 management API (admin / agent / catalogue CRUD).
  *
- * Role matrix (PHP sidebar): every management screen is shown to the super admin
- * (admin.role = 1) only; the second admin type (role = 2) sees the dashboard only.
+ * Access: every /api/v1/admin request passes `adminGuard` (src/routes.ts), which
+ * checks the permission of the route (modules/access/policy.ts) for the caller's
+ * roles. `adminArea` on each router only re-asserts that the guard ran.
  */
-export const superAdminOnly: RequestHandler[] = [authenticate, requireRole('super_admin')];
+export { adminArea } from '../access/guard.js';
 export const agentOnly: RequestHandler[] = [authenticate, requireRole('agent')];
 
 // ---------------------------------------------------------------------------

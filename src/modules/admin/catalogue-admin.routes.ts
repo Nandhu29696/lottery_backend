@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { sendCreated, sendOk } from '../../common/response.js';
 import { validate } from '../../common/validate.js';
 import { principalOf } from '../../middleware/auth.js';
-import { amountInput, documentRoutes, idParam, optionalIdQuery, superAdminOnly } from './admin-common.js';
+import { amountInput, documentRoutes, idParam, optionalIdQuery, adminArea } from './admin-common.js';
 import {
   createCategory,
   createGameType,
@@ -172,7 +172,7 @@ documentRoutes('Admin: catalogue', [
 export const catalogueAdminRouter = Router();
 catalogueAdminRouter.use(
   ['/admin/categories', '/admin/game-types', '/admin/price-tables', '/admin/kubera-prices'],
-  ...superAdminOnly,
+  ...adminArea,
 );
 
 catalogueAdminRouter.get('/admin/categories', async (req, res) => {

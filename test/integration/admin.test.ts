@@ -22,6 +22,9 @@ const AGENT_USERNAME = 'nodephase9agent';
 const CUSTOMER_MOBILES = ['6300000091', '6300000092'];
 const KUBERA_DATE = '2099-01-01';
 const NOTE_TITLE = `phase9-test-${randomUUID().slice(0, 8)}`;
+// A second-type admin row (admin.role = 2) WITHOUT role links: dashboard only, as in PHP.
+// (admin id 2 itself became Manager + Finance in phase A1, so it is not used here.)
+const DASHBOARD_ADMIN = 'nodephase9dashadmin';
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
 
 const tokens = { superAdmin: '', admin: '', agent: '', otherAgent: '', customer: '' };
@@ -43,6 +46,7 @@ const api = (method: 'get' | 'post' | 'put' | 'patch' | 'delete', url: string, t
   request(app)[method](`/api/v1${url}`).set('Authorization', `Bearer ${token}`);
 
 async function cleanup() {
+  await db('admin').where({ username: DASHBOARD_ADMIN, role: 2 }).delete();
   const category = await db('ticket_category').where({ category: '1', sub_category: CATEGORY_NAME }).first();
   // the test deletes its agent through the API; its leftover rows are found through ids.agent
   const agents = [
@@ -97,7 +101,13 @@ describe.skipIf(!database.ok)('Phase 9 management API', () => {
   beforeAll(async () => {
     await cleanup();
     tokens.superAdmin = (await issueTokens({ type: 'admin', id: 1, role: 'super_admin' })).accessToken;
-    tokens.admin = (await issueTokens({ type: 'admin', id: 2, role: 'admin' })).accessToken;
+    const [dashboardAdminId] = await db('admin').insert({
+      username: DASHBOARD_ADMIN,
+      password: 'x',
+      Earned_amount: '0',
+      role: 2,
+    });
+    tokens.admin = (await issueTokens({ type: 'admin', id: Number(dashboardAdminId), role: 'admin' })).accessToken;
     tokens.otherAgent = (await issueTokens({ type: 'agent', id: 12, role: 'agent' })).accessToken;
     for (const [i, mobile] of CUSTOMER_MOBILES.entries()) {
       const [id] = await db('users').insert({

@@ -22,6 +22,8 @@ export default defineConfig({
       RATE_LIMIT_GLOBAL_MAX: '100000',
       RATE_LIMIT_OTP_MAX: '100000',
       RATE_LIMIT_LOGIN_MAX: '100000',
+      RATE_LIMIT_LOGIN_ACCOUNT_MAX: '100000',
+      RATE_LIMIT_REFRESH_MAX: '100000',
       RATE_LIMIT_PURCHASE_MAX: '100000',
       RATE_LIMIT_WALLET_MAX: '100000',
       RATE_LIMIT_STORE: 'memory',
@@ -29,6 +31,10 @@ export default defineConfig({
       // Uploaded test files go to a throw-away folder (deleted by the tests).
       UPLOAD_ROOT: './storage/test-uploads',
       UPLOAD_PUBLIC_BASE_URL: 'http://localhost:4000/uploads',
+      // Admin panel: a tiny fixture instead of the real build (tests do not depend on npm run build:admin)
+      ADMIN_UI_ENABLED: 'true',
+      ADMIN_UI_DIR: './test/fixtures/admin-ui',
+      ADMIN_UI_IDLE_MINUTES: '25',
     },
     testTimeout: 20000,
   },

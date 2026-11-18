@@ -16,6 +16,7 @@ import { upiAccountsRepository } from '../../db/repositories/wallet.repository.j
 import { ErrorResponse, registry } from '../../docs/openapi.js';
 import { walletLimiter } from '../../middleware/rate-limit.js';
 import { authenticate, principalOf, requireRole } from '../../middleware/auth.js';
+import { adminArea } from '../access/guard.js';
 import { uploadUrl } from '../content/content.service.js';
 import { withIdempotency } from '../orders/idempotency.js';
 import {
@@ -331,8 +332,8 @@ walletRouter.post('/me/withdrawals', walletLimiter, async (req, res) => {
 // ---------------------------------------------------------------------------
 // Admin: deposits and withdrawals
 // ---------------------------------------------------------------------------
-walletRouter.use('/admin/deposits', authenticate, requireRole('admin', 'super_admin'));
-walletRouter.use('/admin/withdrawals', authenticate, requireRole('admin', 'super_admin'));
+walletRouter.use('/admin/deposits', ...adminArea);
+walletRouter.use('/admin/withdrawals', ...adminArea);
 
 walletRouter.get('/admin/deposits', async (req, res) => {
   const query = validate(adminDepositQuery, req.query);

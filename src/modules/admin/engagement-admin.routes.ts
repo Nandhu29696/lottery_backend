@@ -5,7 +5,7 @@ import { sendCreated, sendOk } from '../../common/response.js';
 import { singleFile } from '../../common/uploads.js';
 import { validate } from '../../common/validate.js';
 import { principalOf } from '../../middleware/auth.js';
-import { dateInput, documentRoutes, idParam, superAdminOnly } from './admin-common.js';
+import { dateInput, documentRoutes, idParam, adminArea } from './admin-common.js';
 import {
   createBanner,
   createPaymentAccount,
@@ -143,7 +143,7 @@ documentRoutes('Admin: engagement', [
 export const engagementAdminRouter = Router();
 engagementAdminRouter.use(
   ['/admin/banners', '/admin/payment-accounts', '/admin/notifications', '/admin/support-requests'],
-  ...superAdminOnly,
+  ...adminArea,
 );
 
 engagementAdminRouter.get('/admin/banners', async (_req, res) => {

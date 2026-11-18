@@ -1,0 +1,417 @@
+import {
+  CheckCircleFilled,
+  ClockCircleOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  EyeOutlined,
+  SafetyCertificateOutlined,
+} from '@ant-design/icons';
+import { Alert, App, Button, Card, Descriptions, Empty, Input, Skeleton, Space, Table, Tag, Typography } from 'antd';
+import { useState } from 'react';
+import { api, ApiError } from '../../api/client';
+import { del, post, put, useApi, useApiMutation } from '../../api/hooks';
+import { useAuth } from '../../auth/AuthProvider';
+import { can } from '../../auth/identity';
+import { ErrorAlert } from '../../components/ErrorAlert';
+import { messageOf } from '../../lib/errors';
+import { count, dateTime, money, time } from '../../lib/format';
+import { KUBERA_POSITIONS } from './Bidding';
+import { nowIst } from './DrawPicker';
+
+type Kind = 'digits' | 'kubera';
+
+interface Settlement {
+  id: number;
+  status: string;
+  totalWinnings: string;
+  totalAgentCommission: string;
+  winningLines: number;
+  winningUsers: number;
+  settledAt: string;
+}
+interface ResultView {
+  drawId: number;
+  result: { winningNumber?: string; numbers?: Record<string, string> };
+  settlement: Settlement | null;
+  winners: {
+    id: number;
+    user_id: number;
+    user_name: string;
+    game_type: string;
+    selected_position: string;
+    number: string;
+    count: number;
+    amount: string;
+    winning_amount: string;
+  }[];
+}
+interface Preview {
+  drawFinished: boolean;
+  resultDeclared: boolean;
+  totalWinnings: string;
+  totalAgentCommission: string;
+  netToCustomers: string;
+  winningLines: number;
+  winningUsers: number;
+}
+interface Approval {
+  id: number;
+  type: string;
+  status: string;
+  entity: { type: string; id: string | null } | null;
+  payload: { winningNumber?: string; numbers?: Record<string, string> };
+  requestedAt: string;
+}
+
+const base = (kind: Kind, drawId: number) => `${kind === 'digits' ? '/admin/draws' : '/admin/kubera-draws'}/${drawId}`;
+const LENGTH: Record<Kind, number> = { digits: 4, kubera: 10 };
+
+/** "1234567890" → { A: '1', … J: '0' } for Kubera; digits stay a 4-digit string. */
+function toBody(kind: Kind, value: string) {
+  return kind === 'digits'
+    ? { winningNumber: value }
+    : { numbers: Object.fromEntries(KUBERA_POSITIONS.map((p, i) => [p, value[i]!])) };
+}
+
+/** The drawn numbers as lottery balls. */
+export function ResultBalls({ kind, result }: { kind: Kind; result: ResultView['result'] }) {
+  const balls =
+    kind === 'digits'
+      ? (result.winningNumber ?? '').split('').map((n, i) => ({ label: 'ABCD'[i]!, n }))
+      : KUBERA_POSITIONS.map((p) => ({ label: p, n: result.numbers?.[p] ?? '?' }));
+  return (
+    <div className="result-balls" aria-label={`Result ${balls.map((b) => `${b.label} ${b.n}`).join(', ')}`}>
+      {balls.map((b, i) => (
+        <span key={`${b.label}${i}`} className="result-ball-wrap">
+          <span className={`lottery-ball lottery-ball-${i % 5} result-ball`}>{b.n}</span>
+          <span className="result-ball-label">{b.label}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function NumberEntry({ kind, value, onChange }: { kind: Kind; value: string; onChange: (v: string) => void }) {
+  return (
+    <div>
+      {kind === 'kubera' ? (
+        <div className="otp-labels" aria-hidden="true">
+          {KUBERA_POSITIONS.map((p) => (
+            <span key={p}>{p}</span>
+          ))}
+        </div>
+      ) : null}
+      <Input.OTP
+        length={LENGTH[kind]}
+        value={value}
+        onChange={onChange}
+        formatter={(v) => v.replace(/\D/g, '')}
+        size="large"
+        aria-label={kind === 'digits' ? 'Winning number, 4 digits' : 'Winning digits for positions A to J'}
+      />
+    </div>
+  );
+}
+
+function PreviewFigures({ preview }: { preview: Preview }) {
+  return (
+    <Descriptions size="small" column={{ xs: 1, sm: 2 }} bordered className="preview-figures">
+      <Descriptions.Item label="Winning tickets">{count(preview.winningLines)}</Descriptions.Item>
+      <Descriptions.Item label="Customers who win">{count(preview.winningUsers)}</Descriptions.Item>
+      <Descriptions.Item label="Total winnings">{money(preview.totalWinnings)}</Descriptions.Item>
+      <Descriptions.Item label="Agent win commission">{money(preview.totalAgentCommission)}</Descriptions.Item>
+      <Descriptions.Item label="Credited to customers" span={2}>
+        <b>{money(preview.netToCustomers)}</b>
+      </Descriptions.Item>
+    </Descriptions>
+  );
+}
+
+/** Enter a number → preview what it pays → declare (or correct) after confirmation. */
+function DeclareForm(props: {
+  kind: Kind;
+  drawId: number;
+  mode: 'declare' | 'correct';
+  drawAt: string;
+  onDone: () => void;
+}) {
+  const { modal } = App.useApp();
+  const [value, setValue] = useState('');
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [loading, setLoading] = useState(false);
+  const refresh = [
+    base(props.kind, props.drawId),
+    props.kind === 'digits' ? '/admin/draws' : '/admin/kubera-draws',
+    '/admin/approvals',
+    '/admin/dashboard',
+  ];
+  const submit = useApiMutation(
+    (v: string) =>
+      props.mode === 'declare'
+        ? post(`${base(props.kind, props.drawId)}/result`, toBody(props.kind, v))
+        : put(`${base(props.kind, props.drawId)}/result`, toBody(props.kind, v)),
+    { refresh, done: props.mode === 'declare' ? 'Result declared and winners paid' : 'Result corrected', quiet: true },
+  );
+  const complete = value.length === LENGTH[props.kind];
+  const notYet = props.drawAt > nowIst();
+
+  const runPreview = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const query = props.kind === 'digits' ? { winningNumber: value } : { numbers: value };
+      setPreview((await api<Preview>(`${base(props.kind, props.drawId)}/result/preview`, { query })).data);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const confirmAndSend = () =>
+    modal.confirm({
+      title: props.mode === 'declare' ? `Declare ${value}?` : `Change the result to ${value}?`,
+      icon: <SafetyCertificateOutlined />,
+      width: 520,
+      content: (
+        <div>
+          {props.mode === 'correct' ? (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 12 }}
+              title="The previous payout is taken back from the winners, then the new winners are paid."
+            />
+          ) : null}
+          {preview ? <PreviewFigures preview={preview} /> : null}
+          <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
+            If you are not allowed to approve, this is sent to the super admin for approval first.
+          </Typography.Paragraph>
+        </div>
+      ),
+      okText: props.mode === 'declare' ? 'Declare result' : 'Correct result',
+      okButtonProps: { danger: props.mode === 'correct' },
+      onOk: async () => {
+        try {
+          await submit.mutateAsync(value);
+          props.onDone();
+        } catch (e) {
+          modal.error({ title: 'Not done', content: messageOf(e) });
+        }
+      },
+    });
+
+  return (
+    <div className="declare-form">
+      {notYet && props.mode === 'declare' ? (
+        <Alert
+          type="info"
+          showIcon
+          icon={<ClockCircleOutlined />}
+          title={`The result can be declared after the draw at ${time(props.drawAt.slice(11))}.`}
+          style={{ marginBottom: 12 }}
+        />
+      ) : null}
+      <NumberEntry
+        kind={props.kind}
+        value={value}
+        onChange={(v) => {
+          setValue(v);
+          setPreview(null);
+        }}
+      />
+      <Space style={{ marginTop: 16 }} wrap>
+        <Button icon={<EyeOutlined />} onClick={runPreview} disabled={!complete} loading={loading}>
+          Preview payout
+        </Button>
+        <Button
+          type="primary"
+          onClick={confirmAndSend}
+          disabled={!complete || !preview || (notYet && props.mode === 'declare')}
+        >
+          {props.mode === 'declare' ? 'Declare result' : 'Correct result'}
+        </Button>
+      </Space>
+      {error ? (
+        <div style={{ marginTop: 12 }}>
+          <ErrorAlert error={error} />
+        </div>
+      ) : null}
+      {preview ? (
+        <div style={{ marginTop: 16 }}>
+          <div className="subsection-title">If {value} is declared</div>
+          <PreviewFigures preview={preview} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Result of one draw: declared (balls, payout, winners, correct / delete) or the declare form. */
+export function ResultPanel({ kind, drawId, drawAt }: { kind: Kind; drawId: number; drawAt: string }) {
+  const { modal } = App.useApp();
+  const { identity } = useAuth();
+  const [page, setPage] = useState(1);
+  const [correcting, setCorrecting] = useState(false);
+  const result = useApi<ResultView>(`${base(kind, drawId)}/result`, { page, limit: 10 }, { retry: false });
+  const approvals = useApi<Approval[]>('/admin/approvals', {
+    status: 'pending',
+    type: kind === 'digits' ? 'result.declare.digits' : 'result.declare.kubera',
+    limit: 100,
+  });
+  const remove = useApiMutation(() => del(`${base(kind, drawId)}/result`), {
+    refresh: [base(kind, drawId), kind === 'digits' ? '/admin/draws' : '/admin/kubera-draws', '/admin/dashboard'],
+    quiet: true,
+  });
+  const canDeclare = can(identity, ['results.declare']);
+  const canCorrect = can(identity, ['results.correct']);
+  const pending = (approvals.data?.data ?? []).find((a) => a.entity?.id === String(drawId));
+
+  if (result.isLoading) {
+    return (
+      <Card className="panel-card" variant="borderless" title="Result">
+        <Skeleton active />
+      </Card>
+    );
+  }
+  const notDeclared = result.error instanceof ApiError && result.error.status === 404;
+  if (result.error && !notDeclared) return <ErrorAlert error={result.error} />;
+  const view = result.data?.data;
+
+  if (notDeclared || !view) {
+    return (
+      <Card className="panel-card" variant="borderless" title="Result">
+        {pending ? (
+          <Alert
+            type="warning"
+            showIcon
+            icon={<SafetyCertificateOutlined />}
+            style={{ marginBottom: 16 }}
+            title={`Waiting for super admin approval: ${pending.payload.winningNumber ?? Object.values(pending.payload.numbers ?? {}).join('')}`}
+            description={`Asked ${dateTime(pending.requestedAt)}. It is declared and paid when approved.`}
+          />
+        ) : null}
+        {canDeclare && !pending ? (
+          <DeclareForm
+            kind={kind}
+            drawId={drawId}
+            mode="declare"
+            drawAt={drawAt}
+            onDone={() => void result.refetch()}
+          />
+        ) : !pending ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No result has been declared for this draw" />
+        ) : null}
+      </Card>
+    );
+  }
+
+  const s = view.settlement;
+  return (
+    <Card
+      className="panel-card"
+      variant="borderless"
+      title={
+        <Space>
+          Result{' '}
+          <Tag icon={<CheckCircleFilled />} color="success">
+            Declared
+          </Tag>
+        </Space>
+      }
+      extra={
+        canCorrect ? (
+          <Space>
+            <Button icon={<EditOutlined />} onClick={() => setCorrecting((c) => !c)}>
+              {correcting ? 'Cancel' : 'Correct'}
+            </Button>
+            <Button
+              danger
+              icon={<DeleteOutlined />}
+              onClick={() =>
+                modal.confirm({
+                  title: 'Delete this result?',
+                  content:
+                    'Every payout of this result is taken back from the winners. The draw goes back to "result due".',
+                  okText: 'Delete result',
+                  okButtonProps: { danger: true },
+                  onOk: async () => {
+                    try {
+                      await remove.mutateAsync(undefined);
+                    } catch (e) {
+                      modal.error({ title: 'Not deleted', content: messageOf(e) });
+                    }
+                  },
+                })
+              }
+            >
+              Delete
+            </Button>
+          </Space>
+        ) : null
+      }
+    >
+      <ResultBalls kind={kind} result={view.result} />
+      {correcting ? (
+        <div className="subsection">
+          <div className="subsection-title">Correct the result</div>
+          <DeclareForm kind={kind} drawId={drawId} mode="correct" drawAt={drawAt} onDone={() => setCorrecting(false)} />
+        </div>
+      ) : null}
+      {s ? (
+        <div className="result-stats">
+          <div>
+            <span>Paid in winnings</span>
+            <b>{money(s.totalWinnings)}</b>
+          </div>
+          <div>
+            <span>Agent win commission</span>
+            <b>{money(s.totalAgentCommission)}</b>
+          </div>
+          <div>
+            <span>Winning tickets</span>
+            <b>{count(s.winningLines)}</b>
+          </div>
+          <div>
+            <span>Customers who won</span>
+            <b>{count(s.winningUsers)}</b>
+          </div>
+        </div>
+      ) : (
+        <Alert
+          type="info"
+          showIcon
+          title="This result was declared in the old system; its payout record is not available here."
+        />
+      )}
+      <div className="subsection">
+        <div className="subsection-title">
+          Winners {s ? <span className="muted">· paid {dateTime(s.settledAt)}</span> : null}
+        </div>
+        <Table
+          size="small"
+          rowKey="id"
+          dataSource={view.winners}
+          locale={{ emptyText: 'No winning tickets' }}
+          pagination={{
+            current: page,
+            pageSize: 10,
+            total: result.data?.meta?.total ?? view.winners.length,
+            onChange: setPage,
+            size: 'small',
+            hideOnSinglePage: true,
+          }}
+          columns={[
+            { title: 'Customer', dataIndex: 'user_name', render: (n: string, r) => n || `#${r.user_id}` },
+            { title: 'Game', dataIndex: 'game_type', render: (g: string) => <Tag>{g}</Tag> },
+            { title: 'Position', dataIndex: 'selected_position' },
+            { title: 'Number', dataIndex: 'number', render: (n: string) => <span className="mono-number">{n}</span> },
+            { title: 'Tickets', dataIndex: 'count', align: 'right' },
+            { title: 'Won', dataIndex: 'winning_amount', align: 'right', render: (v: string) => <b>{money(v)}</b> },
+          ]}
+        />
+      </div>
+    </Card>
+  );
+}

@@ -1,0 +1,402 @@
+import type { Knex } from 'knex';
+import { legacyMoney, type Money } from '../../common/money.js';
+import { pageMeta, toOffset, type Pagination } from '../../common/pagination.js';
+import { db } from '../../db/knex.js';
+
+/**
+ * "Accounts" reports of the PHP admin panel (Shop_Management controller of the
+ * customer platform — despite the name it reports CUSTOMER tickets, not shops):
+ * tickets, history (per agent), payments, accounts and game-wise views for
+ * digits and Kubera. Phase A2.
+ *
+ * Same tables and sums as PHP. Differences (docs/PHP_VS_NODE_CHANGES.md §7):
+ * every filter applies the same way in every report, customers without an agent
+ * (agent_id NULL or 0) form ONE "Admin" group, the Kubera accounts and game-wise
+ * breakdowns PHP calls but never implemented exist here, and N+1 queries per row
+ * are replaced by one grouped query.
+ */
+
+export type Game = 'digits' | 'kubera';
+export type GroupView = 'agent' | 'customer';
+
+export interface ReportFilter {
+  from: string;
+  to: string;
+  /** 0 = customers without an agent ("Admin" in PHP). */
+  agentId?: number;
+  subCategoryId?: number;
+  drawId?: number;
+  userId?: number;
+}
+
+const SOURCE = {
+  digits: { lines: 'digits_prizeselection', draws: 'lotterygames', drawKey: 'd.ticket_id' },
+  kubera: { lines: 'kubera_prizeselection', draws: 'kubera_lotterygames', drawKey: 'd.game_id' },
+} as const;
+
+/** Customers without an agent (NULL or 0) are one group with key 0, named "Admin" like PHP. */
+const AGENT_KEY = 'CASE WHEN s.agent_id IS NULL OR s.agent_id = 0 THEN 0 ELSE s.agent_id END';
+
+const SUMS = [
+  db.raw('COALESCE(SUM(d.count), 0) AS count'),
+  db.raw('COALESCE(SUM(d.amount), 0) AS sales'),
+  db.raw('COALESCE(SUM(d.winning_amount), 0) AS winnings'),
+];
+
+interface SumRow {
+  count: number | string;
+  sales: number | string;
+  winnings: number | string;
+}
+
+const money = (value: Money) => value.toFixed(2);
+
+/** count, sales, winnings and balance (sales − winnings) of a summed row. */
+function figures(row: SumRow | undefined) {
+  const sales = legacyMoney(row?.sales);
+  const winnings = legacyMoney(row?.winnings);
+  return {
+    count: Number(row?.count ?? 0),
+    sales: money(sales),
+    winnings: money(winnings),
+    balance: money(sales.minus(winnings)),
+  };
+}
+
+/** Lines of one game joined to their draw and customer, with every filter applied. */
+function lines(game: Game, filter: ReportFilter, options: { scope?: 'all' | 'period' } = {}): Knex.QueryBuilder {
+  const source = SOURCE[game];
+  const query = db(`${source.lines} as d`)
+    .leftJoin(`${source.draws} as l`, 'l.id', source.drawKey)
+    .leftJoin('users as s', 's.id', 'd.user_id')
+    .where('l.draw_date', '>=', filter.from)
+    .where('l.draw_date', '<=', filter.to);
+  if (filter.agentId !== undefined) {
+    if (filter.agentId === 0) query.where((q) => q.where('s.agent_id', 0).orWhereNull('s.agent_id'));
+    else query.where('s.agent_id', filter.agentId);
+  }
+  if (filter.userId) query.where('d.user_id', filter.userId);
+  // "all games" totals ignore the game-specific filters (sub-category and draw), as in PHP
+  if (options.scope !== 'period') {
+    if (filter.subCategoryId) query.where('l.sub_category', String(filter.subCategoryId));
+    if (filter.drawId) query.where('l.id', filter.drawId);
+  }
+  return query;
+}
+
+async function totalsOf(game: Game, filter: ReportFilter) {
+  return figures((await lines(game, filter).select(SUMS).first()) as SumRow | undefined);
+}
+
+const time = (value: unknown) => (value === null || value === undefined ? null : String(value));
+
+// ---------------------------------------------------------------------------
+// Tickets (PHP get_shop_tickets / get_shop_kubera_tickets)
+// ---------------------------------------------------------------------------
+
+/** Tickets sold per draw, position, number (and 3D/4D price row), newest draw first. */
+export async function ticketReport(game: Game, filter: ReportFilter, page: Pagination | null) {
+  const grouped = lines(game, filter)
+    .leftJoin('ticket_category as tc', 'tc.id', 'l.sub_category')
+    .select(
+      'l.id as draw_id',
+      db.raw('MAX(l.sub_category) AS sub_category'),
+      db.raw('MAX(tc.sub_category) AS category_name'),
+      db.raw('MAX(l.draw_date) AS draw_date'),
+      db.raw('MAX(l.draw_time) AS draw_time'),
+      db.raw('MAX(l.start_time) AS start_time'),
+      db.raw('MAX(l.end_time) AS end_time'),
+      'd.selected_position',
+      'd.number',
+      ...SUMS,
+    )
+    .groupBy('l.id', 'd.selected_position', 'd.number');
+
+  if (game === 'digits') {
+    grouped
+      .leftJoin('3d_price_selections as ps3', 'ps3.id', 'd.3d_id')
+      .leftJoin('4d_price_selections as ps4', 'ps4.id', 'd.4d_id')
+      .leftJoin('3d_4d_types as t3', 't3.id', 'ps3.type_id')
+      .leftJoin('3d_4d_types as t4', 't4.id', 'ps4.type_id')
+      .select(
+        db.raw('MAX(d.game_type) AS game_type'),
+        db.raw('MAX(COALESCE(ps3.type_id, ps4.type_id)) AS tier_id'),
+        db.raw('MAX(COALESCE(t3.type_name, t4.type_name)) AS tier_name'),
+      )
+      .groupBy('d.game_type', 'd.3d_id', 'd.4d_id');
+  }
+  grouped.orderBy('l.id', 'desc').orderBy('d.selected_position').orderBy('d.number');
+
+  const totals = await totalsOf(game, filter);
+  let rows: Record<string, unknown>[];
+  let meta: Record<string, unknown> | undefined;
+  if (page) {
+    const { offset, limit } = toOffset(page);
+    const [list, count] = await Promise.all([
+      grouped.clone().offset(offset).limit(limit),
+      db.from(grouped.clone().clearOrder().as('g')).count({ n: '*' }).first(),
+    ]);
+    rows = list;
+    meta = pageMeta(page, Number((count as { n?: number | string } | undefined)?.n ?? 0));
+  } else {
+    rows = await grouped.limit(50_000);
+  }
+  return {
+    rows: rows.map((r) => ({
+      drawId: Number(r.draw_id),
+      subCategoryId: Number(r.sub_category),
+      category: (r.category_name as string | null) ?? null,
+      drawDate: time(r.draw_date),
+      drawTime: time(r.draw_time),
+      startTime: time(r.start_time),
+      endTime: time(r.end_time),
+      position: r.selected_position as string,
+      number: r.number as string,
+      ...(game === 'digits'
+        ? {
+            gameType: (r.game_type as string) || `${String(r.number).length}D`,
+            tierId: r.tier_id === null || r.tier_id === undefined ? null : Number(r.tier_id),
+            tierName: (r.tier_name as string | null) ?? null,
+          }
+        : {}),
+      ...figures(r as unknown as SumRow),
+    })),
+    totals,
+    meta,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// History: sales and winnings per agent (PHP get_shop_digit_history / kubera)
+// ---------------------------------------------------------------------------
+
+export async function agentHistory(game: Game, filter: ReportFilter) {
+  const rows: Record<string, unknown>[] = await lines(game, filter)
+    .leftJoin('agents as a', 'a.id', 's.agent_id')
+    .select(db.raw(`${AGENT_KEY} AS agent_key`), db.raw('MAX(a.name) AS agent_name'), ...SUMS)
+    .groupByRaw(AGENT_KEY)
+    .orderByRaw(AGENT_KEY);
+  return {
+    rows: rows.map((r) => ({
+      agentId: Number(r.agent_key),
+      agentName: Number(r.agent_key) === 0 ? 'Admin' : ((r.agent_name as string | null) ?? `Agent ${r.agent_key}`),
+      ...figures(r as unknown as SumRow),
+    })),
+    totals: await totalsOf(game, filter),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Payments and accounts: per agent or per customer (PHP get_shop_*_payments / *_accounts)
+// ---------------------------------------------------------------------------
+
+function groupKey(view: GroupView) {
+  return view === 'agent' ? AGENT_KEY : 'd.user_id';
+}
+
+async function groupedFigures(game: Game, filter: ReportFilter, view: GroupView, scope?: 'period') {
+  const key = groupKey(view);
+  const query = lines(game, filter, { scope })
+    .leftJoin('agents as a', 'a.id', 's.agent_id')
+    .select(
+      db.raw(`${key} AS group_key`),
+      db.raw('MAX(a.name) AS agent_name'),
+      db.raw('MAX(s.user_name) AS customer_name'),
+      db.raw('MAX(s.mobileNo) AS customer_mobile'),
+      ...SUMS,
+    )
+    .groupByRaw(key)
+    .orderByRaw(key);
+  return (await query) as (SumRow & {
+    group_key: number | string;
+    agent_name: string | null;
+    customer_name: string | null;
+    customer_mobile: string | null;
+  })[];
+}
+
+function groupLabel(
+  view: GroupView,
+  row: {
+    group_key: number | string;
+    agent_name: string | null;
+    customer_name: string | null;
+    customer_mobile: string | null;
+  },
+) {
+  const id = Number(row.group_key);
+  return view === 'agent'
+    ? { agentId: id, agentName: id === 0 ? 'Admin' : (row.agent_name ?? `Agent ${id}`) }
+    : { userId: id, customerName: row.customer_name, customerMobile: row.customer_mobile };
+}
+
+/**
+ * Sales, winnings and balance of one game per group, plus `allGamesSales`: digit +
+ * Kubera sales of the group in the period (ignores sub-category and draw filters,
+ * like PHP's "total sales" column).
+ */
+export async function paymentsReport(game: Game, filter: ReportFilter, view: GroupView) {
+  const [rows, digitsAll, kuberaAll] = await Promise.all([
+    groupedFigures(game, filter, view),
+    groupedFigures('digits', filter, view, 'period'),
+    groupedFigures('kubera', filter, view, 'period'),
+  ]);
+  const allGames = new Map<number, Money>();
+  for (const row of [...digitsAll, ...kuberaAll]) {
+    const key = Number(row.group_key);
+    allGames.set(key, (allGames.get(key) ?? legacyMoney(0)).plus(legacyMoney(row.sales)));
+  }
+  return {
+    rows: rows.map((r) => ({
+      ...groupLabel(view, r),
+      ...figures(r),
+      allGamesSales: money(allGames.get(Number(r.group_key)) ?? legacyMoney(0)),
+    })),
+    totals: await totalsOf(game, filter),
+  };
+}
+
+/** Per group, with a breakdown by game type and 3D/4D tier (digits) or by position (Kubera). */
+export async function accountsReport(game: Game, filter: ReportFilter, view: GroupView) {
+  const key = groupKey(view);
+  const breakdownQuery = lines(game, filter)
+    .select(db.raw(`${key} AS group_key`), ...SUMS)
+    .groupByRaw(key);
+  if (game === 'digits') {
+    breakdownQuery
+      .leftJoin('3d_price_selections as ps3', 'ps3.id', 'd.3d_id')
+      .leftJoin('4d_price_selections as ps4', 'ps4.id', 'd.4d_id')
+      .leftJoin('3d_4d_types as t3', 't3.id', 'ps3.type_id')
+      .leftJoin('3d_4d_types as t4', 't4.id', 'ps4.type_id')
+      .select(
+        'd.game_type',
+        db.raw('COALESCE(ps3.type_id, ps4.type_id) AS tier_id'),
+        db.raw('MAX(COALESCE(t3.type_name, t4.type_name)) AS tier_name'),
+      )
+      .groupBy('d.game_type')
+      .groupByRaw('COALESCE(ps3.type_id, ps4.type_id)')
+      .orderBy('d.game_type')
+      .orderByRaw('COALESCE(ps3.type_id, ps4.type_id)');
+  } else {
+    breakdownQuery.select('d.selected_position').groupBy('d.selected_position').orderBy('d.selected_position');
+  }
+  const [rows, parts] = await Promise.all([groupedFigures(game, filter, view), breakdownQuery]);
+
+  const byGroup = new Map<number, Record<string, unknown>[]>();
+  for (const part of parts as Record<string, unknown>[]) {
+    const list = byGroup.get(Number(part.group_key)) ?? [];
+    list.push(
+      game === 'digits'
+        ? {
+            gameType: part.game_type as string,
+            tierId: part.tier_id === null ? null : Number(part.tier_id),
+            tierName: (part.tier_name as string | null) ?? (part.game_type as string),
+            ...figures(part as unknown as SumRow),
+          }
+        : { position: part.selected_position as string, ...figures(part as unknown as SumRow) },
+    );
+    byGroup.set(Number(part.group_key), list);
+  }
+  return {
+    rows: rows.map((r) => ({
+      ...groupLabel(view, r),
+      ...figures(r),
+      breakdown: byGroup.get(Number(r.group_key)) ?? [],
+    })),
+    totals: await totalsOf(game, filter),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Game-wise: per lottery and draw time (PHP get_*_gamewise_report / _accounts)
+// ---------------------------------------------------------------------------
+
+/** Per sub-category and draw time; with `breakdown` also per game type / tier (digits) or position (Kubera). */
+export async function gameWiseReport(game: Game, filter: ReportFilter, breakdown: boolean) {
+  const rows = await lines(game, filter)
+    .leftJoin('ticket_category as tc', 'tc.id', 'l.sub_category')
+    .select('l.sub_category', 'l.draw_time', db.raw('MAX(tc.sub_category) AS category_name'), ...SUMS)
+    .groupBy('l.sub_category', 'l.draw_time')
+    .orderByRaw('l.sub_category + 0')
+    .orderBy('l.draw_time');
+
+  const parts = new Map<string, Record<string, unknown>[]>();
+  if (breakdown) {
+    const query = lines(game, filter)
+      .select('l.sub_category', 'l.draw_time', ...SUMS)
+      .groupBy('l.sub_category', 'l.draw_time');
+    if (game === 'digits') {
+      query
+        .leftJoin('3d_price_selections as ps3', 'ps3.id', 'd.3d_id')
+        .leftJoin('4d_price_selections as ps4', 'ps4.id', 'd.4d_id')
+        .leftJoin('3d_4d_types as t3', 't3.id', 'ps3.type_id')
+        .leftJoin('3d_4d_types as t4', 't4.id', 'ps4.type_id')
+        .select(
+          'd.game_type',
+          db.raw('COALESCE(ps3.type_id, ps4.type_id) AS tier_id'),
+          db.raw('MAX(COALESCE(t3.type_name, t4.type_name)) AS tier_name'),
+        )
+        .groupBy('d.game_type')
+        .groupByRaw('COALESCE(ps3.type_id, ps4.type_id)')
+        .orderBy('d.game_type');
+    } else {
+      query.select('d.selected_position').groupBy('d.selected_position').orderBy('d.selected_position');
+    }
+    for (const part of (await query) as Record<string, unknown>[]) {
+      const key = `${part.sub_category}|${part.draw_time}`;
+      const sum = figures(part as unknown as SumRow);
+      // PHP shows "3D - Box (Rs.10)": the average price per ticket of the group
+      const rate = sum.count ? money(legacyMoney(sum.sales).div(sum.count)) : '0.00';
+      const list = parts.get(key) ?? [];
+      list.push(
+        game === 'digits'
+          ? {
+              gameType: part.game_type as string,
+              tierId: part.tier_id === null ? null : Number(part.tier_id),
+              tierName: (part.tier_name as string | null) ?? (part.game_type as string),
+              rate,
+              ...sum,
+            }
+          : { position: part.selected_position as string, rate, ...sum },
+      );
+      parts.set(key, list);
+    }
+  }
+
+  return {
+    rows: (rows as Record<string, unknown>[]).map((r) => ({
+      subCategoryId: Number(r.sub_category),
+      category: (r.category_name as string | null) ?? null,
+      drawTime: time(r.draw_time),
+      ...figures(r as unknown as SumRow),
+      ...(breakdown ? { breakdown: parts.get(`${r.sub_category}|${r.draw_time}`) ?? [] } : {}),
+    })),
+    totals: await totalsOf(game, filter),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Old commission_earned table (PHP AdminController::commission_earned)
+// ---------------------------------------------------------------------------
+
+/**
+ * `commission_earned`: one running-total row per agent — total sales of the agent's
+ * customers and the commission NOT YET PAID OUT (settlement adds, payouts subtract).
+ * Per-draw detail is in agent_commission_earned (the commission report).
+ */
+export async function commissionBalances(agentId?: number) {
+  const query = db('commission_earned as c')
+    .leftJoin('agents as a', 'a.id', 'c.agent_id')
+    .select('c.*', 'a.name as agent_name')
+    .orderBy('c.id');
+  if (agentId) query.where('c.agent_id', agentId);
+  const rows = (await query) as Record<string, unknown>[];
+  return rows.map((r) => ({
+    id: Number(r.id),
+    agentId: Number(r.agent_id),
+    agentName: (r.agent_name as string | null) ?? null,
+    totalSales: money(legacyMoney(r.total_sales)),
+    commissionEarned: money(legacyMoney(r.commission_earned)),
+    commissionRate: r.commission_rate === null ? null : String(r.commission_rate),
+  }));
+}
