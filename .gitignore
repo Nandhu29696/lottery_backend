@@ -1,6 +1,5 @@
 # Dependencies and build output
-node_modules/
-dist/
+node_modules/ 
 coverage/
 
 # Environment files (keep only the template)

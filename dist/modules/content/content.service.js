@@ -1,0 +1,79 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { cache } from '../../common/cache.js';
+import { currentTime, today } from '../../common/time.js';
+import { env } from '../../config/env.js';
+import { bannersRepository } from '../../db/repositories/engagement.repository.js';
+import { upiAccountsRepository } from '../../db/repositories/wallet.repository.js';
+// ---------------------------------------------------------------------------
+// Banners (PHP getBanners: start_date <= today <= end_date, no status filter)
+// ---------------------------------------------------------------------------
+export function listActiveBanners() {
+    const day = today();
+    return cache.getOrLoad(`banners:${day}`, 60, () => bannersRepository.listActiveOn(day));
+}
+// ---------------------------------------------------------------------------
+// UPI deposit account rotation (PHP get_upi_details)
+// ---------------------------------------------------------------------------
+/** The 8 fixed IST slots used by the PHP code and stored in upi_details.time_slot. */
+export function upiSlotFor(time) {
+    const t = time.slice(0, 5);
+    if (t >= '06:00' && t < '09:00')
+        return '06:00 AM - 09:00 AM';
+    if (t >= '09:00' && t < '12:00')
+        return '09:00 AM - 12:00 PM';
+    if (t >= '12:00' && t < '15:00')
+        return '12:00 PM - 03:00 PM';
+    if (t >= '15:00' && t < '18:00')
+        return '03:00 PM - 06:00 PM';
+    if (t >= '18:00' && t < '20:00')
+        return '06:00 PM - 08:00 PM';
+    if (t >= '20:00' && t < '22:00')
+        return '08:00 PM - 10:00 PM';
+    if (t >= '22:00' || t < '02:00')
+        return '10:00 PM - 02:00 AM';
+    return '02:00 AM - 06:00 AM';
+}
+const randomOf = (items) => items[Math.floor(Math.random() * items.length)];
+/**
+ * A random account for the current slot, else any account. Accounts are cached
+ * briefly and the random pick happens per request, so payments still spread
+ * across accounts like PHP's ORDER BY RAND().
+ */
+export async function pickUpiAccount() {
+    const accounts = await cache.getOrLoad('upi:accounts', 30, () => upiAccountsRepository.list());
+    const slot = upiSlotFor(currentTime());
+    const account = randomOf(accounts.filter((a) => a.time_slot === slot)) ?? randomOf(accounts);
+    if (!account)
+        return null;
+    return { ...account, slot, qrCodeUrl: uploadUrl(env.UPLOAD_DIR_QR, account.upi_qr_code) };
+}
+export function uploadUrl(folder, file) {
+    return `${env.UPLOAD_PUBLIC_BASE_URL.replace(/\/+$/, '')}/${folder}/${encodeURI(file)}`;
+}
+// ---------------------------------------------------------------------------
+// Static policy pages (copies of the PHP views in backend-node/content/)
+// ---------------------------------------------------------------------------
+export const CONTENT_PAGES = ['terms', 'privacy', 'legal'];
+const FILES = {
+    terms: 'terms.html',
+    privacy: 'privacy.html',
+    legal: 'legal_policy.html',
+};
+// src/modules/content -> project root (same depth from dist/modules/content)
+const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../content');
+const pages = new Map();
+export function contentPage(page) {
+    let html = pages.get(page);
+    if (html === undefined) {
+        html = readFileSync(path.join(contentDir, FILES[page]), 'utf8');
+        pages.set(page, html);
+    }
+    return html;
+}
+/** PHP strip_tags(): removes tags only (text inside <style>/<script> is kept, as in PHP). */
+export function stripTags(html) {
+    return html.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, '');
+}
+//# sourceMappingURL=content.service.js.map

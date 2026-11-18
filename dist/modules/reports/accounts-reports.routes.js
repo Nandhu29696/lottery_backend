@@ -1,0 +1,205 @@
+import { Router } from 'express';
+import { DateTime } from 'luxon';
+import { z } from 'zod';
+import { paginationQuery } from '../../common/pagination.js';
+import { sendOk } from '../../common/response.js';
+import { validate } from '../../common/validate.js';
+import { adminArea, dateInput, documentRoutes, invalidField, optionalIdQuery } from '../admin/admin-common.js';
+import { accountsReport, agentHistory, gameWiseReport, commissionBalances, paymentsReport, ticketReport, } from './accounts-reports.service.js';
+import { toCsv } from './reports.service.js';
+/**
+ * /api/v1/admin/reports — the PHP "Accounts" menu (phase A2). Filters as in PHP:
+ * a draw-date range, agent (0 = customers without agent), lottery sub-category,
+ * draw and customer. `format=csv` returns the rows as a CSV file.
+ */
+const MAX_RANGE_DAYS = 366;
+const filterShape = {
+    from: dateInput.openapi({ description: 'First draw date (YYYY-MM-DD)' }),
+    to: dateInput.openapi({ description: 'Last draw date (YYYY-MM-DD); at most 366 days after `from`' }),
+    agentId: optionalIdQuery.openapi({ description: '0 = customers without an agent ("Admin")' }),
+    subCategoryId: z.coerce.number().int().positive().optional(),
+    drawId: z.coerce.number().int().positive().optional(),
+    userId: z.coerce.number().int().positive().optional(),
+    format: z.enum(['json', 'csv']).default('json'),
+};
+const game = z.enum(['digits', 'kubera']);
+const filterQuery = z.object(filterShape);
+const ticketQuery = paginationQuery.extend(filterShape);
+const groupedQuery = z.object({
+    ...filterShape,
+    game,
+    view: z.enum(['agent', 'customer']).default('agent'),
+});
+const gameWiseQuery = z.object({
+    ...filterShape,
+    game,
+    breakdown: z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+});
+const commissionQuery = z.object({ agentId: z.coerce.number().int().positive().optional() });
+function checkedFilter(query) {
+    if (query.to < query.from)
+        throw invalidField('to', 'The end date is before the start date');
+    const days = DateTime.fromISO(query.to).diff(DateTime.fromISO(query.from), 'days').days;
+    if (days > MAX_RANGE_DAYS)
+        throw invalidField('to', `At most ${MAX_RANGE_DAYS} days per report`);
+    const { from, to, agentId, subCategoryId, drawId, userId } = query;
+    return { from, to, agentId, subCategoryId, drawId, userId };
+}
+const amountColumns = ['count', 'sales', 'winnings', 'balance'];
+const amounts = (r) => amountColumns.map((c) => r[c]);
+function sendCsv(res, name, header, rows) {
+    res.status(200).type('text/csv; charset=utf-8').attachment(`${name}.csv`).send(toCsv(header, rows));
+}
+documentRoutes('Admin: account reports', [
+    {
+        method: 'get',
+        path: '/api/v1/admin/reports/digit-tickets',
+        summary: 'Digit tickets sold per draw, position, number and 3D/4D tier, with totals (PHP Accounts → Digits Tickets)',
+        query: ticketQuery,
+    },
+    {
+        method: 'get',
+        path: '/api/v1/admin/reports/kubera-tickets',
+        summary: 'Kubera tickets sold per draw, position and number, with totals (PHP Accounts → Kubera Tickets)',
+        query: ticketQuery,
+    },
+    {
+        method: 'get',
+        path: '/api/v1/admin/reports/digit-history',
+        summary: 'Digit sales and winnings per agent (PHP Accounts → Digits History)',
+        query: filterQuery,
+    },
+    {
+        method: 'get',
+        path: '/api/v1/admin/reports/kubera-history',
+        summary: 'Kubera sales and winnings per agent (PHP Accounts → Kubera History)',
+        query: filterQuery,
+    },
+    {
+        method: 'get',
+        path: '/api/v1/admin/reports/payments',
+        summary: 'Sales, winnings and balance per agent or customer, with sales of all games (PHP Accounts → Payments)',
+        query: groupedQuery,
+    },
+    {
+        method: 'get',
+        path: '/api/v1/admin/reports/accounts',
+        summary: 'Sales, winnings and balance per agent or customer, broken down by type/tier or position (PHP Accounts → Accounts)',
+        query: groupedQuery,
+    },
+    {
+        method: 'get',
+        path: '/api/v1/admin/reports/game-wise',
+        summary: 'Sales, winnings and balance per lottery and draw time; breakdown=true adds type/tier or position (PHP game-wise views)',
+        query: gameWiseQuery,
+    },
+    {
+        method: 'get',
+        path: '/api/v1/admin/commission-earned',
+        summary: 'Commission balance and total sales per agent (commission_earned running totals; PHP Agent Management → Commission Earned)',
+        query: commissionQuery,
+    },
+]);
+export const accountsReportsRouter = Router();
+accountsReportsRouter.use(['/admin/reports', '/admin/commission-earned'], ...adminArea);
+for (const kind of ['digits', 'kubera']) {
+    const name = kind === 'digits' ? 'digit' : 'kubera';
+    accountsReportsRouter.get(`/admin/reports/${name}-tickets`, async (req, res) => {
+        const query = validate(ticketQuery, req.query);
+        const filter = checkedFilter(query);
+        if (query.format === 'csv') {
+            const { rows } = await ticketReport(kind, filter, null);
+            return sendCsv(res, `${name}_tickets_${filter.from}_${filter.to}`, [
+                'Draw',
+                'Lottery',
+                'Draw date',
+                'Draw time',
+                'Position',
+                'Number',
+                ...(kind === 'digits' ? ['Type', 'Tier'] : []),
+                'Count',
+                'Sales',
+                'Winnings',
+                'Balance',
+            ], rows.map((r) => [
+                r.drawId,
+                r.category,
+                r.drawDate,
+                r.drawTime,
+                r.position,
+                r.number,
+                ...(kind === 'digits'
+                    ? [r.gameType ?? '', r.tierName ?? '']
+                    : []),
+                ...amounts(r),
+            ]));
+        }
+        const { rows, totals, meta } = await ticketReport(kind, filter, query);
+        sendOk(res, { rows, totals }, meta);
+    });
+    accountsReportsRouter.get(`/admin/reports/${name}-history`, async (req, res) => {
+        const query = validate(filterQuery, req.query);
+        const report = await agentHistory(kind, checkedFilter(query));
+        if (query.format === 'csv') {
+            return sendCsv(res, `${name}_history_${query.from}_${query.to}`, ['Agent id', 'Agent', 'Count', 'Sales', 'Winnings', 'Balance'], report.rows.map((r) => [r.agentId, r.agentName, ...amounts(r)]));
+        }
+        sendOk(res, report);
+    });
+}
+const groupColumns = (view) => view === 'agent' ? ['Agent id', 'Agent'] : ['Customer id', 'Customer', 'Mobile'];
+const groupCells = (r, view) => (view === 'agent' ? [r.agentId, r.agentName] : [r.userId, r.customerName, r.customerMobile]);
+accountsReportsRouter.get('/admin/reports/payments', async (req, res) => {
+    const query = validate(groupedQuery, req.query);
+    const report = await paymentsReport(query.game, checkedFilter(query), query.view);
+    if (query.format === 'csv') {
+        return sendCsv(res, `${query.game}_payments_${query.view}_${query.from}_${query.to}`, [...groupColumns(query.view), 'Count', 'Sales', 'Winnings', 'Balance', 'Sales of all games'], report.rows.map((r) => [...groupCells(r, query.view), ...amounts(r), r.allGamesSales]));
+    }
+    sendOk(res, report);
+});
+accountsReportsRouter.get('/admin/reports/accounts', async (req, res) => {
+    const query = validate(groupedQuery, req.query);
+    const report = await accountsReport(query.game, checkedFilter(query), query.view);
+    if (query.format === 'csv') {
+        // one line per group and breakdown part (the group's own figures on its first line)
+        const lines = [];
+        for (const r of report.rows) {
+            for (const part of r.breakdown.length ? r.breakdown : [null]) {
+                lines.push([
+                    ...groupCells(r, query.view),
+                    ...amounts(r),
+                    part ? (part.position ?? part.tierName ?? part.gameType) : '',
+                    ...(part ? amounts(part) : ['', '', '', '']),
+                ]);
+            }
+        }
+        return sendCsv(res, `${query.game}_accounts_${query.view}_${query.from}_${query.to}`, [
+            ...groupColumns(query.view),
+            'Count',
+            'Sales',
+            'Winnings',
+            'Balance',
+            query.game === 'digits' ? 'Type / tier' : 'Position',
+            'Part count',
+            'Part sales',
+            'Part winnings',
+            'Part balance',
+        ], lines);
+    }
+    sendOk(res, report);
+});
+accountsReportsRouter.get('/admin/reports/game-wise', async (req, res) => {
+    const query = validate(gameWiseQuery, req.query);
+    const report = await gameWiseReport(query.game, checkedFilter(query), query.breakdown);
+    if (query.format === 'csv') {
+        return sendCsv(res, `${query.game}_game_wise_${query.from}_${query.to}`, ['Lottery id', 'Lottery', 'Draw time', 'Count', 'Sales', 'Winnings', 'Balance'], report.rows.map((r) => [r.subCategoryId, r.category, r.drawTime, ...amounts(r)]));
+    }
+    sendOk(res, report);
+});
+accountsReportsRouter.get('/admin/commission-earned', async (req, res) => {
+    const { agentId } = validate(commissionQuery, req.query);
+    sendOk(res, await commissionBalances(agentId));
+});
+//# sourceMappingURL=accounts-reports.routes.js.map

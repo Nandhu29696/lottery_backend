@@ -1,0 +1,488 @@
+import { metrics, timed } from '../../observability/metrics.js';
+import { AppError, notFound } from '../../common/errors.js';
+import { legacyMoney, money, sum } from '../../common/money.js';
+import { currentDateTime } from '../../common/time.js';
+import { env } from '../../config/env.js';
+import { db } from '../../db/knex.js';
+import { commissionTotalsRepository } from '../../db/repositories/agents.repository.js';
+import { digitResultsRepository, KUBERA_POSITIONS, kuberaResultsRepository, } from '../../db/repositories/results.repository.js';
+import { auditRepository } from '../../db/repositories/system.repository.js';
+import { digitLinesRepository, kuberaLinesRepository } from '../../db/repositories/tickets.repository.js';
+import { withTransaction } from '../../db/transaction.js';
+import { logActivity } from '../../logging/activity.js';
+import { planDigitSettlement, planKuberaSettlement, planStateSettlement, } from './settlement-engine.js';
+const actorOf = (principal) => ({ type: principal.type, id: String(principal.id) });
+// ---------------------------------------------------------------------------
+// Applying and reversing a plan
+// ---------------------------------------------------------------------------
+async function lockUsers(trx, userIds) {
+    if (!userIds.length)
+        return new Map();
+    // Ascending id order = same lock order everywhere -> no deadlock between settlements.
+    const rows = await trx('users')
+        .select('id', 'agent_id')
+        .whereIn('id', [...userIds].sort((a, b) => a - b))
+        .orderBy('id')
+        .forUpdate();
+    return new Map(rows.map((r) => [r.id, { agent_id: r.agent_id }]));
+}
+/** users.amount += delta per user, in one statement. */
+async function addToWinnings(trx, deltas) {
+    const entries = [...deltas.entries()].filter(([, delta]) => !delta.isZero());
+    for (let i = 0; i < entries.length; i += 500) {
+        const chunk = entries.slice(i, i + 500);
+        const cases = chunk.map(() => 'WHEN ? THEN ?').join(' ');
+        await trx('users')
+            .whereIn('id', chunk.map(([id]) => id))
+            .update({
+            amount: trx.raw(`COALESCE(amount, 0) + CASE id ${cases} ELSE 0 END`, chunk.flatMap(([id, d]) => [id, d.toFixed(2)])),
+        });
+    }
+}
+async function applyPlan(trx, kind, drawId, resultValue, plan, actor) {
+    // 1. ticket lines: reset the draw, then write the winners
+    const lineAmounts = new Map([...plan.lineWinnings].map(([id, amount]) => [id, amount.toFixed(2)]));
+    if (kind === 'digits') {
+        await digitLinesRepository.resetWinningForDraw(drawId, trx);
+        await digitLinesRepository.updateWinningAmounts(lineAmounts, trx);
+    }
+    else {
+        await kuberaLinesRepository.resetWinningForDraw(drawId, trx);
+        await kuberaLinesRepository.updateWinningAmounts(lineAmounts, trx);
+    }
+    // 2. agent win commission per earned row (PHP update_agent_win_commission)
+    for (const update of plan.winCommissionUpdates) {
+        const where = {
+            agent_id: update.agentId,
+            ticket_id: drawId,
+            user_id: update.userId,
+            selected_position: update.position,
+            number: update.number,
+        };
+        if (update.priceColumn)
+            where[update.priceColumn] = update.priceId;
+        await trx('agent_commission_earned')
+            .where(where)
+            .update({ win_commission: update.rate.toFixed(2) });
+    }
+    // 3. users' winnings balance (locked in id order)
+    const credits = [...plan.credits.values()];
+    await lockUsers(trx, credits.map((c) => c.userId));
+    await addToWinnings(trx, new Map(credits.map((c) => [c.userId, c.winnings.minus(c.commission)])));
+    // 4. agents' running commission totals
+    const byAgent = new Map();
+    for (const c of credits) {
+        if (c.agentId && c.commission.greaterThan(0))
+            byAgent.set(c.agentId, (byAgent.get(c.agentId) ?? money(0)).plus(c.commission));
+    }
+    for (const agentId of [...byAgent.keys()].sort((a, b) => a - b)) {
+        await commissionTotalsRepository.add(agentId, { commission: byAgent.get(agentId).toFixed(2) }, trx);
+    }
+    // 5. settlement record
+    const totalWinnings = sum(credits.map((c) => c.winnings));
+    const totalCommission = sum(credits.map((c) => c.commission));
+    const [settlementId] = await trx('api_settlements').insert({
+        draw_kind: kind,
+        draw_id: drawId,
+        result_value: resultValue,
+        status: 'settled',
+        total_winnings: totalWinnings.toFixed(2),
+        total_agent_commission: totalCommission.toFixed(2),
+        winning_lines: plan.lineWinnings.size,
+        winning_users: credits.filter((c) => c.winnings.greaterThan(0)).length,
+        settled_by_type: actorOf(actor).type,
+        settled_by_id: actorOf(actor).id,
+        settled_at: currentDateTime(),
+    });
+    if (credits.length) {
+        await trx('api_settlement_credits').insert(credits.map((c) => ({
+            settlement_id: settlementId,
+            user_id: c.userId,
+            agent_id: c.agentId || null,
+            winnings: c.winnings.toFixed(2),
+            agent_commission: c.commission.toFixed(2),
+            net_credit: c.winnings.minus(c.commission).toFixed(2),
+        })));
+    }
+    return {
+        settlementId: Number(settlementId),
+        totalWinnings: totalWinnings.toFixed(2),
+        totalAgentCommission: totalCommission.toFixed(2),
+        winningLines: plan.lineWinnings.size,
+        winningUsers: credits.filter((c) => c.winnings.greaterThan(0)).length,
+    };
+}
+async function reverseActiveSettlement(trx, kind, drawId, actor) {
+    const settlement = await trx('api_settlements')
+        .where({ draw_kind: kind, draw_id: drawId, status: 'settled' })
+        .orderBy('id', 'desc')
+        .forUpdate()
+        .first();
+    // Lines are always reset (PHP did this too when deleting a result).
+    if (kind === 'digits')
+        await digitLinesRepository.resetWinningForDraw(drawId, trx);
+    else
+        await kuberaLinesRepository.resetWinningForDraw(drawId, trx);
+    if (!settlement) {
+        return {
+            reversed: false,
+            reason: 'No payout recorded by this system (settled by the PHP system or nothing was paid)',
+        };
+    }
+    const credits = await trx('api_settlement_credits').where('settlement_id', settlement.id);
+    await lockUsers(trx, credits.map((c) => c.user_id));
+    await addToWinnings(trx, new Map(credits.map((c) => [c.user_id, money(c.net_credit).negated()])));
+    const byAgent = new Map();
+    for (const c of credits) {
+        if (c.agent_id && money(c.agent_commission).greaterThan(0)) {
+            byAgent.set(c.agent_id, (byAgent.get(c.agent_id) ?? money(0)).plus(c.agent_commission));
+        }
+    }
+    for (const agentId of [...byAgent.keys()].sort((a, b) => a - b)) {
+        await commissionTotalsRepository.add(agentId, { commission: byAgent.get(agentId).negated().toFixed(2) }, trx);
+        await trx('agent_commission_earned').where({ agent_id: agentId, ticket_id: drawId }).update({ win_commission: 0 });
+    }
+    await trx('api_settlements')
+        .where('id', settlement.id)
+        .update({
+        status: 'reversed',
+        reversed_by_type: actorOf(actor).type,
+        reversed_by_id: actorOf(actor).id,
+        reversed_at: currentDateTime(),
+    });
+    const balances = credits.length
+        ? await trx('users')
+            .select('id', 'amount')
+            .whereIn('id', credits.map((c) => c.user_id))
+        : [];
+    return {
+        reversed: true,
+        totalWinnings: settlement.total_winnings,
+        usersAffected: credits.length,
+        negativeBalances: balances
+            .filter((b) => legacyMoney(b.amount).isNegative())
+            .map((b) => ({ userId: b.id, amount: legacyMoney(b.amount).toFixed(2) })),
+    };
+}
+// ---------------------------------------------------------------------------
+// Building plans from the database
+// ---------------------------------------------------------------------------
+async function userAgentsOf(trx, userIds) {
+    if (!userIds.length)
+        return new Map();
+    const rows = await trx('users')
+        .select('id', 'agent_id')
+        .whereIn('id', [...new Set(userIds)]);
+    return new Map(rows.map((r) => [r.id, r.agent_id ? Number(r.agent_id) : 0]));
+}
+async function planForDigitDraw(trx, draw, winningNumber) {
+    const lines = await digitLinesRepository.listByDraw(draw.id, trx);
+    const userAgents = await userAgentsOf(trx, lines.map((l) => l.user_id));
+    if (draw.category === '2') {
+        return planStateSettlement(winningNumber, lines, new Set(userAgents.keys()));
+    }
+    // PHP: prizes from the ADMIN table; agent rules on the FIRST table of the sub-category.
+    const adminTable = await trx('3d_lottery').where({ category: draw.sub_category, agent_id: 0 }).orderBy('id').first();
+    const firstTable = await trx('3d_lottery').where('category', draw.sub_category).orderBy('id').first();
+    const ids3d = [...new Set(lines.map((l) => l['3d_id']).filter((id) => id !== null))];
+    const ids4d = [...new Set(lines.map((l) => l['4d_id']).filter((id) => id !== null))];
+    const agents = [...new Set([...userAgents.values()].filter((id) => id > 0))];
+    const [rows3d, rows4d, rules] = await Promise.all([
+        ids3d.length ? trx('3d_price_selections').whereIn('id', ids3d) : [],
+        ids4d.length ? trx('4d_price_selections').whereIn('id', ids4d) : [],
+        agents.length && firstTable
+            ? trx('agent_commision')
+                .whereIn('agent_id', agents)
+                .where('lottery_id', firstTable.id)
+                .orderBy('id')
+            : [],
+    ]);
+    const agentRules = new Map();
+    for (const rule of rules)
+        agentRules.set(rule.agent_id, [...(agentRules.get(rule.agent_id) ?? []), rule]);
+    return planDigitSettlement({
+        winningNumber,
+        lines,
+        amount1D: adminTable?.['1D_amount'],
+        amount2D: adminTable?.['2D_amount'],
+        prices3d: new Map(rows3d.map((r) => [r.id, r])),
+        prices4d: new Map(rows4d.map((r) => [r.id, r])),
+        userAgents,
+        agentRules,
+        payWinCommission1D2D: env.FIX_DIGIT_WIN_COMMISSION_1D2D,
+    });
+}
+async function planForKuberaDraw(trx, draw, numbers) {
+    const lines = await kuberaLinesRepository.listByDraw(draw.id, trx);
+    const userAgents = await userAgentsOf(trx, lines.map((l) => l.user_id));
+    const prize = await trx('kubera_tickets').where({ category: draw.sub_category, agent_id: 0 }).orderBy('id').first();
+    const agents = [...new Set([...userAgents.values()].filter((id) => id > 0))];
+    const agentWinCommission = new Map();
+    for (const agentId of agents) {
+        const rule = await trx('agent_commission_kubera').where('agent_id', agentId).orderBy('id').first();
+        if (rule)
+            agentWinCommission.set(agentId, legacyMoney(rule.win_commission));
+    }
+    return planKuberaSettlement({ numbers, lines, winAmount: prize?.win_amount, userAgents, agentWinCommission });
+}
+// ---------------------------------------------------------------------------
+// Public operations
+// ---------------------------------------------------------------------------
+function assertDrawFinished(drawDate, drawTime) {
+    if (currentDateTime() < `${drawDate} ${drawTime}`) {
+        throw new AppError(409, 'DRAW_NOT_FINISHED', 'Results can only be declared after the draw time', {
+            drawAt: `${drawDate} ${drawTime}`,
+        });
+    }
+}
+const kuberaValue = (numbers) => KUBERA_POSITIONS.map((p) => `${p}=${numbers[p]}`).join(',');
+async function declareDigitResultUnmetered(drawId, winningNumber, actor) {
+    const result = await withTransaction(async (trx) => {
+        const draw = await trx('lotterygames').where('id', drawId).forUpdate().first();
+        if (!draw)
+            throw notFound('Draw not found');
+        assertDrawFinished(draw.draw_date, draw.draw_time);
+        if (await digitResultsRepository.findByDraw(drawId, trx)) {
+            throw new AppError(409, 'RESULT_EXISTS', 'A result is already declared for this draw; correct it instead');
+        }
+        await digitResultsRepository.create(drawId, draw.draw_date, winningNumber, trx);
+        const settlement = await applyPlan(trx, 'digits', drawId, winningNumber, await planForDigitDraw(trx, draw, winningNumber), actor);
+        await auditRepository.record({
+            actorType: actor.type,
+            actorId: actor.id,
+            action: 'result.declare',
+            entityType: 'lotterygames',
+            entityId: drawId,
+            after: { winningNumber, settlement },
+        }, trx);
+        return settlement;
+    }, { label: 'result.declare.digits' });
+    logActivity({
+        action: 'result.declare',
+        entity: { type: 'lotterygames', id: drawId },
+        details: { winningNumber, ...result },
+    });
+    return result;
+}
+async function correctDigitResultUnmetered(drawId, winningNumber, actor) {
+    const result = await withTransaction(async (trx) => {
+        const draw = await trx('lotterygames').where('id', drawId).forUpdate().first();
+        if (!draw)
+            throw notFound('Draw not found');
+        const existing = await digitResultsRepository.findByDraw(drawId, trx);
+        if (!existing)
+            throw notFound('No result declared for this draw');
+        const hasNodeSettlement = await trx('api_settlements')
+            .where({ draw_kind: 'digits', draw_id: drawId, status: 'settled' })
+            .first();
+        if (!hasNodeSettlement) {
+            throw new AppError(409, 'LEGACY_SETTLEMENT', 'This result was paid by the PHP system and cannot be corrected exactly');
+        }
+        const reversal = await reverseActiveSettlement(trx, 'digits', drawId, actor);
+        await digitResultsRepository.updateNumber(drawId, winningNumber, trx);
+        const settlement = await applyPlan(trx, 'digits', drawId, winningNumber, await planForDigitDraw(trx, draw, winningNumber), actor);
+        await auditRepository.record({
+            actorType: actor.type,
+            actorId: actor.id,
+            action: 'result.correct',
+            entityType: 'lotterygames',
+            entityId: drawId,
+            before: { winningNumber: existing.winning_numbers },
+            after: { winningNumber, reversal, settlement },
+        }, trx);
+        return { previousNumber: existing.winning_numbers, reversal, settlement };
+    }, { label: 'result.correct.digits' });
+    logActivity({
+        action: 'result.correct',
+        entity: { type: 'lotterygames', id: drawId },
+        details: { winningNumber, ...result },
+    });
+    return result;
+}
+async function deleteDigitResultUnmetered(drawId, actor) {
+    const result = await withTransaction(async (trx) => {
+        const draw = await trx('lotterygames').where('id', drawId).forUpdate().first();
+        if (!draw)
+            throw notFound('Draw not found');
+        const existing = await digitResultsRepository.findByDraw(drawId, trx);
+        if (!existing)
+            throw notFound('No result declared for this draw');
+        const reversal = await reverseActiveSettlement(trx, 'digits', drawId, actor);
+        await digitResultsRepository.deleteByDraw(drawId, trx);
+        await auditRepository.record({
+            actorType: actor.type,
+            actorId: actor.id,
+            action: 'result.delete',
+            entityType: 'lotterygames',
+            entityId: drawId,
+            before: { winningNumber: existing.winning_numbers },
+            after: { reversal },
+        }, trx);
+        return { deletedNumber: existing.winning_numbers, reversal };
+    }, { label: 'result.delete.digits' });
+    logActivity({ action: 'result.delete', entity: { type: 'lotterygames', id: drawId }, details: result });
+    return result;
+}
+async function declareKuberaResultUnmetered(drawId, numbers, actor) {
+    const result = await withTransaction(async (trx) => {
+        const draw = await trx('kubera_lotterygames').where('id', drawId).forUpdate().first();
+        if (!draw)
+            throw notFound('Draw not found');
+        assertDrawFinished(draw.draw_date, draw.draw_time);
+        if (await kuberaResultsRepository.findByDraw(drawId, trx)) {
+            throw new AppError(409, 'RESULT_EXISTS', 'A result is already declared for this draw; correct it instead');
+        }
+        await kuberaResultsRepository.create(drawId, draw.draw_date, numbers, trx);
+        const settlement = await applyPlan(trx, 'kubera', drawId, kuberaValue(numbers), await planForKuberaDraw(trx, draw, numbers), actor);
+        await auditRepository.record({
+            actorType: actor.type,
+            actorId: actor.id,
+            action: 'result.declare',
+            entityType: 'kubera_lotterygames',
+            entityId: drawId,
+            after: { numbers, settlement },
+        }, trx);
+        return settlement;
+    }, { label: 'result.declare.kubera' });
+    logActivity({
+        action: 'result.declare',
+        entity: { type: 'kubera_lotterygames', id: drawId },
+        details: { ...numbers, ...result },
+    });
+    return result;
+}
+async function correctKuberaResultUnmetered(drawId, numbers, actor) {
+    const result = await withTransaction(async (trx) => {
+        const draw = await trx('kubera_lotterygames').where('id', drawId).forUpdate().first();
+        if (!draw)
+            throw notFound('Draw not found');
+        const existing = await kuberaResultsRepository.findByDraw(drawId, trx);
+        if (!existing)
+            throw notFound('No result declared for this draw');
+        const hasNodeSettlement = await trx('api_settlements')
+            .where({ draw_kind: 'kubera', draw_id: drawId, status: 'settled' })
+            .first();
+        if (!hasNodeSettlement) {
+            throw new AppError(409, 'LEGACY_SETTLEMENT', 'This result was paid by the PHP system and cannot be corrected exactly');
+        }
+        const reversal = await reverseActiveSettlement(trx, 'kubera', drawId, actor);
+        await kuberaResultsRepository.updateNumbers(drawId, numbers, trx);
+        const settlement = await applyPlan(trx, 'kubera', drawId, kuberaValue(numbers), await planForKuberaDraw(trx, draw, numbers), actor);
+        await auditRepository.record({
+            actorType: actor.type,
+            actorId: actor.id,
+            action: 'result.correct',
+            entityType: 'kubera_lotterygames',
+            entityId: drawId,
+            after: { numbers, reversal, settlement },
+        }, trx);
+        return { reversal, settlement };
+    }, { label: 'result.correct.kubera' });
+    logActivity({ action: 'result.correct', entity: { type: 'kubera_lotterygames', id: drawId }, details: result });
+    return result;
+}
+async function deleteKuberaResultUnmetered(drawId, actor) {
+    const result = await withTransaction(async (trx) => {
+        const draw = await trx('kubera_lotterygames').where('id', drawId).forUpdate().first();
+        if (!draw)
+            throw notFound('Draw not found');
+        if (!(await kuberaResultsRepository.findByDraw(drawId, trx)))
+            throw notFound('No result declared for this draw');
+        const reversal = await reverseActiveSettlement(trx, 'kubera', drawId, actor);
+        await kuberaResultsRepository.deleteByDraw(drawId, trx);
+        await auditRepository.record({
+            actorType: actor.type,
+            actorId: actor.id,
+            action: 'result.delete',
+            entityType: 'kubera_lotterygames',
+            entityId: drawId,
+            after: { reversal },
+        }, trx);
+        return { reversal };
+    }, { label: 'result.delete.kubera' });
+    logActivity({ action: 'result.delete', entity: { type: 'kubera_lotterygames', id: drawId }, details: result });
+    return result;
+}
+/** Winning lines of a draw with the customer's name (paginated by the caller). */
+/**
+ * Phase A1: the checks of a declaration without declaring — used before a
+ * declaration is queued for super admin approval, so a request that could never
+ * succeed is refused at once with the same errors (the real declaration repeats
+ * them under lock).
+ */
+export async function assertCanDeclare(kind, drawId) {
+    const table = kind === 'digits' ? 'lotterygames' : 'kubera_lotterygames';
+    const draw = await db(table).select('draw_date', 'draw_time').where('id', drawId).first();
+    if (!draw)
+        throw notFound('Draw not found');
+    assertDrawFinished(draw.draw_date, draw.draw_time);
+    const existing = kind === 'digits'
+        ? await digitResultsRepository.findByDraw(drawId)
+        : await kuberaResultsRepository.findByDraw(drawId);
+    if (existing) {
+        throw new AppError(409, 'RESULT_EXISTS', 'A result is already declared for this draw; correct it instead');
+    }
+}
+/**
+ * Phase A5: what declaring this result WOULD pay — the same settlement plan as a
+ * real declaration, computed read-only (nothing is written). Lets the panel show
+ * "pays ₹X to N customers" before anyone confirms.
+ */
+export async function previewResult(kind, drawId, value) {
+    return db.transaction(async (trx) => {
+        const draw = kind === 'digits'
+            ? await trx('lotterygames').where('id', drawId).first()
+            : await trx('kubera_lotterygames').where('id', drawId).first();
+        if (!draw)
+            throw notFound('Draw not found');
+        const plan = kind === 'digits'
+            ? await planForDigitDraw(trx, draw, value)
+            : await planForKuberaDraw(trx, draw, value);
+        const credits = [...plan.credits.values()];
+        const totalWinnings = sum(credits.map((c) => c.winnings));
+        const totalCommission = sum(credits.map((c) => c.commission));
+        const existing = kind === 'digits'
+            ? await digitResultsRepository.findByDraw(drawId, trx)
+            : await kuberaResultsRepository.findByDraw(drawId, trx);
+        return {
+            drawId,
+            drawAt: `${draw.draw_date} ${draw.draw_time}`,
+            drawFinished: currentDateTime() >= `${draw.draw_date} ${draw.draw_time}`,
+            resultDeclared: Boolean(existing),
+            totalWinnings: totalWinnings.toFixed(2),
+            totalAgentCommission: totalCommission.toFixed(2),
+            // what customers' winnings balances receive (agent win commission is deducted, as PHP does)
+            netToCustomers: totalWinnings.minus(totalCommission).toFixed(2),
+            winningLines: plan.lineWinnings.size,
+            winningUsers: credits.filter((c) => c.winnings.greaterThan(0)).length,
+        };
+    });
+}
+export function listWinners(kind, drawId, offset, limit) {
+    const table = kind === 'digits' ? 'digits_prizeselection as l' : 'kubera_prizeselection as l';
+    const drawColumn = kind === 'digits' ? 'l.ticket_id' : 'l.game_id';
+    const base = () => db(table)
+        .where(drawColumn, kind === 'digits' ? drawId : String(drawId))
+        .where('l.winning_amount', '>', 0);
+    return Promise.all([
+        base()
+            .leftJoin('users as u', 'u.id', 'l.user_id')
+            .select('l.id', 'l.user_id', 'u.user_name', 'l.game_type', 'l.selected_position', 'l.number', 'l.count', 'l.amount', 'l.winning_amount')
+            .orderBy('l.winning_amount', 'desc')
+            .orderBy('l.id')
+            .offset(offset)
+            .limit(limit),
+        base().count({ n: '*' }).first(),
+    ]);
+}
+// ---------------------------------------------------------------------------
+// Metered entry points (chakra_settlement_duration_seconds)
+// ---------------------------------------------------------------------------
+const settle = metrics.settlementDuration;
+export const declareDigitResult = (drawId, winningNumber, actor) => timed(settle, { game: 'digits', action: 'declare' }, () => declareDigitResultUnmetered(drawId, winningNumber, actor));
+export const correctDigitResult = (drawId, winningNumber, actor) => timed(settle, { game: 'digits', action: 'correct' }, () => correctDigitResultUnmetered(drawId, winningNumber, actor));
+export const deleteDigitResult = (drawId, actor) => timed(settle, { game: 'digits', action: 'delete' }, () => deleteDigitResultUnmetered(drawId, actor));
+export const declareKuberaResult = (drawId, numbers, actor) => timed(settle, { game: 'kubera', action: 'declare' }, () => declareKuberaResultUnmetered(drawId, numbers, actor));
+export const correctKuberaResult = (drawId, numbers, actor) => timed(settle, { game: 'kubera', action: 'correct' }, () => correctKuberaResultUnmetered(drawId, numbers, actor));
+export const deleteKuberaResult = (drawId, actor) => timed(settle, { game: 'kubera', action: 'delete' }, () => deleteKuberaResultUnmetered(drawId, actor));
+//# sourceMappingURL=results.service.js.map

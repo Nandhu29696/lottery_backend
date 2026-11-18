@@ -1,0 +1,59 @@
+import { AppError, forbidden, unauthorized } from '../../common/errors.js';
+import { authenticate } from '../../middleware/auth.js';
+import { accessOf, can } from './access.service.js';
+import { ALL_PERMISSIONS } from './permissions.js';
+import { findPolicy } from './policy.js';
+const noAccess = () => forbidden('You do not have access to this resource');
+/**
+ * Mounted once in front of every /api/v1/admin router (src/routes.ts):
+ * signed-in admin or staff only, account still active, and a permission the
+ * route's policy accepts. Unknown admin routes are refused unless the caller
+ * has every permission (super admin) — then they fall through to 404.
+ */
+export const adminGuard = [
+    authenticate,
+    async (req, _res, next) => {
+        try {
+            const principal = req.principal;
+            if (!principal)
+                return next(unauthorized());
+            if (principal.type !== 'admin' && principal.type !== 'staff')
+                return next(noAccess());
+            const access = await accessOf(principal);
+            if (!access)
+                return next(new AppError(401, 'ACCOUNT_INACTIVE', 'Account is not active'));
+            req.access = access;
+            const policy = findPolicy(req.method, `/admin${req.path}`);
+            if (!policy) {
+                return ALL_PERMISSIONS.every((p) => can(access, p)) ? next() : next(noAccess());
+            }
+            if (policy.allow === 'any' || policy.allow.some((p) => can(access, p)))
+                return next();
+            next(noAccess());
+        }
+        catch (error) {
+            next(error);
+        }
+    },
+];
+/**
+ * Kept on each admin router as a second line of defence: refuses the request
+ * when it did not pass `adminGuard` (for example a router mounted elsewhere).
+ */
+export const adminArea = [
+    (req, _res, next) => {
+        next(req.access ? undefined : noAccess());
+    },
+];
+/** Access of the current request (after adminGuard). */
+export function accessOfRequest(req) {
+    if (!req.access)
+        throw noAccess();
+    return req.access;
+}
+/** Throws 403 unless the caller has the permission (finer checks inside handlers). */
+export function requirePermissionIn(req, permission, message) {
+    if (!can(req.access, permission))
+        throw forbidden(message ?? 'You do not have access to this resource');
+}
+//# sourceMappingURL=guard.js.map
