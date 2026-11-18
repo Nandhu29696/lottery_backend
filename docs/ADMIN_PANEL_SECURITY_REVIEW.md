@@ -44,7 +44,7 @@ Three items need the owner's acceptance (§3), and one test run is still outstan
 
 ## 4. Still to do before the switch-over (A10)
 
-- **Browser tests.** `npm run test:e2e` (Playwright, installed Edge) signs in as super admin, manager, finance and an agent and opens every screen of each menu. It also checks that each role is refused other roles' screens and that no screen calls an API its role may not use. The tests only read, but they create temporary accounts, including a super admin, plus one agent and one customer, and delete them afterwards. **Run them on a local or disposable copy of the database, not on staging or live.** They have not been run yet.
+- **Browser tests.** `npm run test:e2e:local` (Playwright, installed Edge, on a local copy of the database from `.env.e2e`; the runner and the test setup both refuse a database that is not on this computer) signs in as super admin, manager, finance and an agent and opens every screen of each menu. It also checks that each role is refused other roles' screens and that no screen calls an API its role may not use. The tests only read, but they create temporary accounts, including a super admin, plus one agent and one customer, and delete them afterwards. **Run them on a local or disposable copy of the database, not on staging or live.** They have not been run yet.
 - **Behind nginx:**
   - set `TRUST_PROXY=true`, so the per-IP limits see the real address;
   - serve the panel only over HTTPS (the cookie is `Secure` in production);

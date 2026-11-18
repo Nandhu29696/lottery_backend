@@ -38,6 +38,7 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 60_000,
     env: {
+      ...(process.env as Record<string, string>),
       PORT: String(port),
       JOBS_MODE: 'off',
       ADMIN_UI_ENABLED: 'true',
