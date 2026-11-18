@@ -1,5 +1,6 @@
 import { UserOutlined } from '@ant-design/icons';
-import { Avatar, Card, DatePicker, Input, Space, Table, Tabs } from 'antd';
+import { Avatar, Button, Card, DatePicker, Input, Space, Table, Tabs } from 'antd';
+import { useNavigate } from 'react-router';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { useApi } from '../../api/hooks';
@@ -52,6 +53,7 @@ function SummaryStats() {
 /** PHP Agent → User Management → User List. */
 export function MyCustomersPage() {
   const { identity } = useAuth();
+  const navigate = useNavigate();
   const [search, setSearch] = useState('');
   return (
     <>
@@ -96,6 +98,11 @@ export function MyCustomersPage() {
               dataIndex: 'winnings',
               align: 'right',
               render: (v: string) => <span className="tabular">{money(v)}</span>,
+            },
+            {
+              title: '',
+              align: 'right',
+              render: (_, c) => <Button onClick={() => navigate(`/agent/tickets?userId=${c.id}`)}>Tickets</Button>,
             },
           ]}
         />
@@ -218,3 +225,5 @@ export function MyPayoutsPage() {
     </>
   );
 }
+
+export { MyBuyersPage, MyTicketsPage } from './AgentTicketsPages';

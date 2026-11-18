@@ -49,6 +49,21 @@ export const ADMIN_ROUTE_POLICIES: readonly RoutePolicy[] = [
   p('POST', '/admin/kubera-draws/:drawId/result', ['results.declare']),
   p('PUT', '/admin/kubera-draws/:drawId/result', ['results.correct']),
   p('DELETE', '/admin/kubera-draws/:drawId/result', ['results.correct']),
+  // Plan P3 / R5: result source per lottery (super admin sets it) and the server's random draw
+  p('GET', '/admin/result-sources', ['results.view', 'results.declare', 'catalogue.manage']),
+  p('PUT', '/admin/result-sources/:kind/:subCategoryId', ['catalogue.manage']),
+  p('GET', '/admin/draws/:drawId/result/source', ['results.view', 'results.declare']),
+  p('GET', '/admin/kubera-draws/:drawId/result/source', ['results.view', 'results.declare']),
+  p('POST', '/admin/draws/:drawId/result/random-draw', ['results.declare']),
+  p('POST', '/admin/kubera-draws/:drawId/result/random-draw', ['results.declare']),
+  // Plan P3 / R3: exposure per number of a draw
+  p('GET', '/admin/draws/:drawId/exposure', ['results.view', 'results.declare', 'reports.bidding', 'holds.manage']),
+  p('GET', '/admin/kubera-draws/:drawId/exposure', [
+    'results.view',
+    'results.declare',
+    'reports.bidding',
+    'holds.manage',
+  ]),
 
   // Deposits and withdrawals
   p('GET', '/admin/deposits', ['deposits.review']),
@@ -150,6 +165,25 @@ export const ADMIN_ROUTE_POLICIES: readonly RoutePolicy[] = [
   p('GET', '/admin/reports/accounts', ['reports.finance']),
   p('GET', '/admin/reports/game-wise', ['reports.finance']),
   p('GET', '/admin/commission-earned', ['agents.view']),
+  // Plan P4: shops, regions and areas; what shops sold
+  p('GET', '/admin/shop-regions', ['shops.view', 'shops.manage', 'reports.finance']),
+  p('POST', '/admin/shop-regions', ['shops.manage']),
+  p('PUT', '/admin/shop-regions/:id', ['shops.manage']),
+  p('DELETE', '/admin/shop-regions/:id', ['shops.manage']),
+  p('GET', '/admin/shop-areas', ['shops.view', 'shops.manage', 'reports.finance']),
+  p('POST', '/admin/shop-areas', ['shops.manage']),
+  p('PUT', '/admin/shop-areas/:id', ['shops.manage']),
+  p('DELETE', '/admin/shop-areas/:id', ['shops.manage']),
+  p('GET', '/admin/shops', ['shops.view', 'shops.manage', 'reports.finance']),
+  p('POST', '/admin/shops', ['shops.manage']),
+  p('PATCH', '/admin/shops/:id', ['shops.manage']),
+  p('GET', '/admin/shop-reports/summary', ['shops.view', 'reports.finance']),
+  p('GET', '/admin/shop-reports/tickets', ['shops.view', 'reports.finance']),
+  p('GET', '/admin/shop-reports/bills', ['shops.view', 'reports.finance']),
+  // Plan P2: payback (prize tables are super-admin; the actual figures are finance)
+  p('GET', '/admin/payback/target', ['catalogue.manage', 'dashboard.finance', 'reports.finance']),
+  p('GET', '/admin/payback/review', ['catalogue.manage', 'dashboard.finance', 'reports.finance']),
+  p('GET', '/admin/payback/actual', ['dashboard.finance', 'reports.finance']),
   p('GET', '/admin/audit-log', ['audit.view']),
 
   // Staff, roles and permissions

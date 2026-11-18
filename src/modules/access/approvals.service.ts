@@ -9,6 +9,7 @@ import { audit } from '../admin/admin-common.js';
 import { applyApprovedWalletChange, currentWallet } from '../admin/customers-admin.service.js';
 import type { Principal } from '../auth/tokens.service.js';
 import { assertCanDeclare, declareDigitResult, declareKuberaResult } from '../results/results.service.js';
+import { precheckResultSource, valueOf } from '../results/result-source.service.js';
 import { can, type Access } from './access.service.js';
 
 /**
@@ -24,10 +25,13 @@ export type ApprovalType = 'result.declare.digits' | 'result.declare.kubera' | '
 interface DigitDeclarePayload {
   drawId: number;
   winningNumber: string;
+  /** plan P3: official draw reference (official-source lotteries) */
+  officialReference?: string;
 }
 interface KuberaDeclarePayload {
   drawId: number;
   numbers: KuberaNumbers;
+  officialReference?: string;
 }
 interface WalletPayload {
   userId: number;
@@ -101,20 +105,24 @@ export async function requestResultDeclaration(
   drawId: number,
   value: string | KuberaNumbers,
   actor: Principal,
+  officialReference?: string,
 ) {
   await assertCanDeclare(kind, drawId);
+  // plan P3 / R5: refuse now what the approval could never declare
+  await precheckResultSource(kind, drawId, valueOf(kind, value as string | Record<string, string>), officialReference);
+  const reference = officialReference?.trim() || undefined;
   return kind === 'digits'
     ? createRequest(
         'result.declare.digits',
         { type: 'lotterygames', id: drawId },
-        { drawId, winningNumber: value },
+        { drawId, winningNumber: value, officialReference: reference },
         null,
         actor,
       )
     : createRequest(
         'result.declare.kubera',
         { type: 'kubera_lotterygames', id: drawId },
-        { drawId, numbers: value },
+        { drawId, numbers: value, officialReference: reference },
         null,
         actor,
       );
@@ -137,8 +145,9 @@ const EXECUTORS: Record<
   (payload: never, approver: Principal, row: ApiApprovalRequestsRow) => Promise<unknown>
 > = {
   'result.declare.digits': (p: DigitDeclarePayload, approver) =>
-    declareDigitResult(p.drawId, p.winningNumber, approver),
-  'result.declare.kubera': (p: KuberaDeclarePayload, approver) => declareKuberaResult(p.drawId, p.numbers, approver),
+    declareDigitResult(p.drawId, p.winningNumber, approver, p.officialReference),
+  'result.declare.kubera': (p: KuberaDeclarePayload, approver) =>
+    declareKuberaResult(p.drawId, p.numbers, approver, p.officialReference),
   'customer.wallet_adjust': (p: WalletPayload, approver, row) =>
     applyApprovedWalletChange(
       p.userId,

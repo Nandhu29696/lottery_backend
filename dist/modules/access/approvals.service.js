@@ -7,6 +7,7 @@ import { logActivity } from '../../logging/activity.js';
 import { audit } from '../admin/admin-common.js';
 import { applyApprovedWalletChange, currentWallet } from '../admin/customers-admin.service.js';
 import { assertCanDeclare, declareDigitResult, declareKuberaResult } from '../results/results.service.js';
+import { precheckResultSource, valueOf } from '../results/result-source.service.js';
 import { can } from './access.service.js';
 /** True when the caller's own actions run without approval. */
 export const runsDirectly = (access) => can(access ?? null, 'approvals.decide');
@@ -54,11 +55,14 @@ async function createRequest(type, entity, payload, reason, actor) {
     return approvalView(row);
 }
 /** A manager's result declaration: checked now, declared when approved. */
-export async function requestResultDeclaration(kind, drawId, value, actor) {
+export async function requestResultDeclaration(kind, drawId, value, actor, officialReference) {
     await assertCanDeclare(kind, drawId);
+    // plan P3 / R5: refuse now what the approval could never declare
+    await precheckResultSource(kind, drawId, valueOf(kind, value), officialReference);
+    const reference = officialReference?.trim() || undefined;
     return kind === 'digits'
-        ? createRequest('result.declare.digits', { type: 'lotterygames', id: drawId }, { drawId, winningNumber: value }, null, actor)
-        : createRequest('result.declare.kubera', { type: 'kubera_lotterygames', id: drawId }, { drawId, numbers: value }, null, actor);
+        ? createRequest('result.declare.digits', { type: 'lotterygames', id: drawId }, { drawId, winningNumber: value, officialReference: reference }, null, actor)
+        : createRequest('result.declare.kubera', { type: 'kubera_lotterygames', id: drawId }, { drawId, numbers: value, officialReference: reference }, null, actor);
 }
 /** Finance's wallet change: records the wallet now and the wanted wallet; the difference is applied on approval. */
 export async function requestWalletChange(userId, toWallet, reason, actor) {
@@ -66,8 +70,8 @@ export async function requestWalletChange(userId, toWallet, reason, actor) {
     return createRequest('customer.wallet_adjust', { type: 'users', id: userId }, { userId, fromWallet, toWallet, reason }, reason, actor);
 }
 const EXECUTORS = {
-    'result.declare.digits': (p, approver) => declareDigitResult(p.drawId, p.winningNumber, approver),
-    'result.declare.kubera': (p, approver) => declareKuberaResult(p.drawId, p.numbers, approver),
+    'result.declare.digits': (p, approver) => declareDigitResult(p.drawId, p.winningNumber, approver, p.officialReference),
+    'result.declare.kubera': (p, approver) => declareKuberaResult(p.drawId, p.numbers, approver, p.officialReference),
     'customer.wallet_adjust': (p, approver, row) => applyApprovedWalletChange(p.userId, {
         fromWallet: p.fromWallet,
         toWallet: p.toWallet,

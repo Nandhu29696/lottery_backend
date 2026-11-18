@@ -53,6 +53,12 @@ export const PERMISSIONS = [
     },
     { key: 'agents.manage', group: 'Agents', description: 'Create, edit and delete agents; commission rules' },
     { key: 'agents.payout', group: 'Agents', description: 'Pay out agent commission' },
+    { key: 'shops.view', group: 'Shops', description: 'Shops, regions and areas; what each shop sold and owes' },
+    {
+        key: 'shops.manage',
+        group: 'Shops',
+        description: 'Register, edit, activate and deactivate shops; reset a shop device; regions and areas',
+    },
     { key: 'engagement.manage', group: 'Content', description: 'Banners and notifications' },
     { key: 'support.manage', group: 'Content', description: 'Customer support requests' },
     { key: 'jobs.manage', group: 'System', description: 'Background jobs' },

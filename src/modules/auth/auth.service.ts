@@ -1,3 +1,4 @@
+import { db } from '../../db/knex.js';
 import { AppError, conflict } from '../../common/errors.js';
 import { currentDateTime } from '../../common/time.js';
 import { staffUsersRepository } from '../../db/repositories/access.repository.js';
@@ -180,6 +181,10 @@ export async function resolvePrincipal(type: SubjectType, id: number): Promise<P
   if (type === 'staff') {
     const staff = await staffUsersRepository.findById(id);
     return staff?.status === 'active' ? { type, id, role: 'staff' } : null;
+  }
+  if (type === 'shop') {
+    const shop = await db('api_shops').where('id', id).first();
+    return shop?.status === 1 ? { type, id, role: 'shop' } : null;
   }
   const admin = await adminRepository.findById(id);
   return admin ? { type, id, role: adminRole(admin.role) } : null;

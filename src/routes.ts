@@ -25,6 +25,11 @@ import { approvalsRouter } from './modules/access/approvals.routes.js';
 import { staffAdminRouter } from './modules/access/staff.routes.js';
 import { auditRouter } from './modules/access/audit.routes.js';
 import { accountsReportsRouter } from './modules/reports/accounts-reports.routes.js';
+import { paybackRouter } from './modules/payback/payback.routes.js';
+import { resultSourceRouter } from './modules/results/result-source.routes.js';
+import { exposureRouter } from './modules/exposure/exposure.routes.js';
+import { shopAdminRouter } from './modules/shops/shop-admin.routes.js';
+import { shopSelfRouter } from './modules/shops/shop-self.routes.js';
 
 /** /api/v1 — versioned, token-secured API. Modules are added here phase by phase. */
 export function createV1Router(): Router {
@@ -54,6 +59,14 @@ export function createV1Router(): Router {
   // Phase A2: account reports (PHP "Accounts" menu), old commission table, audit log
   router.use(accountsReportsRouter);
   router.use(auditRouter);
+  // Plan P2: payback target, prize-table review, actual payback and profit
+  router.use(paybackRouter);
+  // Plan P3: result source per lottery and the server's random draw
+  router.use(resultSourceRouter);
+  router.use(exposureRouter);
+  // Plan P4: shops (admin screens and the token-secured shop API)
+  router.use(shopAdminRouter);
+  router.use(shopSelfRouter);
   return router;
 }
 

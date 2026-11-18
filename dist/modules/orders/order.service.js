@@ -11,6 +11,7 @@ import { TRANSACTION_TYPE, transactionsRepository } from '../../db/repositories/
 import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
 import { digitTicketCommission } from './digit-pricing.js';
+import { assertWithinExposure } from '../exposure/exposure.service.js';
 async function debitWallet(trx, userId, charge) {
     const user = await usersRepository.lockForUpdate(trx, userId);
     if (!user)
@@ -36,6 +37,15 @@ async function placeDigitOrderUnmetered(input) {
         : money(0));
     const commissionTotal = sum(commissions);
     const receipt = await withTransaction(async (trx) => {
+        // plan P3 / R3: no number may cost more than its cap (EXPOSURE_LIMIT_MODE=enforce)
+        await assertWithinExposure(trx, 'digits', draw, lines.map((l) => ({
+            game: l.type,
+            position: l.position,
+            number: l.number,
+            count: l.count,
+            priceId3d: l.priceId3d,
+            priceId4d: l.priceId4d,
+        })));
         const wallet = await debitWallet(trx, userId, charge);
         await digitLinesRepository.insertMany(lines.map((line) => ({
             user_id: userId,
@@ -103,6 +113,8 @@ async function placeKuberaOrderUnmetered(input) {
     const commissions = lines.map((line) => pricing.agentId > 0 ? money(line.count).times(pricing.rate.plus(pricing.extra)) : money(0));
     const commissionTotal = sum(commissions);
     const receipt = await withTransaction(async (trx) => {
+        // plan P3 / R3: no number may cost more than its cap (EXPOSURE_LIMIT_MODE=enforce)
+        await assertWithinExposure(trx, 'kubera', draw, lines.map((l) => ({ game: 'KUBERA', position: l.position, number: l.number, count: l.count })));
         const wallet = await debitWallet(trx, userId, charge);
         await kuberaLinesRepository.insertMany(lines.map((line, index) => ({
             user_id: userId,

@@ -67,11 +67,34 @@ const base = (kind: Kind, drawId: number) => `${kind === 'digits' ? '/admin/draw
 const LENGTH: Record<Kind, number> = { digits: 4, kubera: 10 };
 
 /** "1234567890" → { A: '1', … J: '0' } for Kubera; digits stay a 4-digit string. */
-function toBody(kind: Kind, value: string) {
+function toBody(kind: Kind, value: string, officialReference?: string) {
+  const reference = officialReference?.trim() ? { officialReference: officialReference.trim() } : {};
   return kind === 'digits'
-    ? { winningNumber: value }
-    : { numbers: Object.fromEntries(KUBERA_POSITIONS.map((p, i) => [p, value[i]!])) };
+    ? { winningNumber: value, ...reference }
+    : { numbers: Object.fromEntries(KUBERA_POSITIONS.map((p, i) => [p, value[i]!])), ...reference };
 }
+
+/** Plan P3 / R5: where this draw's result comes from, and the number recorded for it. */
+interface DrawSource {
+  source: 'official' | 'random';
+  officialName: string | null;
+  officialUrl: string | null;
+  recorded: {
+    method: 'official' | 'random';
+    value: string;
+    officialReference: string | null;
+    recordedAt: string;
+  } | null;
+}
+
+/** '1234' stays; 'A=1,B=2,…' becomes '12…' (the form's entry format). */
+const entryOf = (value: string) =>
+  value.includes('=')
+    ? value
+        .split(',')
+        .map((pair) => pair.split('=')[1] ?? '')
+        .join('')
+    : value;
 
 /** The drawn numbers as lottery balls. */
 export function ResultBalls({ kind, result }: { kind: Kind; result: ResultView['result'] }) {
@@ -136,10 +159,17 @@ function DeclareForm(props: {
   onDone: () => void;
 }) {
   const { modal } = App.useApp();
-  const [value, setValue] = useState('');
+  const [typed, setTyped] = useState('');
+  const [reference, setReference] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
+  const sourceView = useApi<DrawSource>(`${base(props.kind, props.drawId)}/result/source`);
+  const source = sourceView.data?.data;
+  const random = source?.source === 'random';
+  // random (house game): the number is the one the server drew — never typed
+  const drawn = random && source?.recorded?.method === 'random' ? entryOf(source.recorded.value) : null;
+  const value = random ? (drawn ?? '') : typed;
   const refresh = [
     base(props.kind, props.drawId),
     props.kind === 'digits' ? '/admin/draws' : '/admin/kubera-draws',
@@ -149,11 +179,16 @@ function DeclareForm(props: {
   const submit = useApiMutation(
     (v: string) =>
       props.mode === 'declare'
-        ? post(`${base(props.kind, props.drawId)}/result`, toBody(props.kind, v))
-        : put(`${base(props.kind, props.drawId)}/result`, toBody(props.kind, v)),
+        ? post(`${base(props.kind, props.drawId)}/result`, toBody(props.kind, v, random ? undefined : reference))
+        : put(`${base(props.kind, props.drawId)}/result`, toBody(props.kind, v, random ? undefined : reference)),
     { refresh, done: props.mode === 'declare' ? 'Result declared and winners paid' : 'Result corrected', quiet: true },
   );
-  const complete = value.length === LENGTH[props.kind];
+  const drawNumber = useApiMutation(() => post(`${base(props.kind, props.drawId)}/result/random-draw`, {}), {
+    refresh: [base(props.kind, props.drawId)],
+    done: 'Number drawn and recorded',
+    quiet: true,
+  });
+  const complete = value.length === LENGTH[props.kind] && (random || reference.trim().length >= 3);
   const notYet = props.drawAt > nowIst();
 
   const runPreview = async () => {
@@ -213,14 +248,80 @@ function DeclareForm(props: {
           style={{ marginBottom: 12 }}
         />
       ) : null}
-      <NumberEntry
-        kind={props.kind}
-        value={value}
-        onChange={(v) => {
-          setValue(v);
-          setPreview(null);
-        }}
-      />
+      {!source ? (
+        <Skeleton active paragraph={{ rows: 1 }} />
+      ) : random ? (
+        <>
+          <Alert
+            type="info"
+            showIcon
+            icon={<SafetyCertificateOutlined />}
+            style={{ marginBottom: 12 }}
+            title="House game: the server draws the number"
+            description="The number is drawn once by the server's random generator and recorded before anyone declares. Only that number can be declared; it cannot be redrawn."
+          />
+          {drawn ? (
+            <>
+              <div className="subsection-title">Drawn number</div>
+              <ResultBalls kind={props.kind} result={toBody(props.kind, drawn) as ResultView['result']} />
+              <div className="muted" style={{ fontSize: 12 }}>
+                Drawn {dateTime(source.recorded?.recordedAt ?? null)} · recorded, cannot be changed
+              </div>
+            </>
+          ) : (
+            <Button
+              type="primary"
+              icon={<SafetyCertificateOutlined />}
+              disabled={notYet}
+              loading={drawNumber.isPending}
+              onClick={() =>
+                modal.confirm({
+                  title: 'Draw the number now?',
+                  content: 'The server draws it once and records it. It cannot be drawn again.',
+                  okText: 'Draw the number',
+                  onOk: async () => {
+                    try {
+                      await drawNumber.mutateAsync(undefined);
+                    } catch (e) {
+                      modal.error({ title: 'Not drawn', content: messageOf(e) });
+                    }
+                  },
+                })
+              }
+            >
+              Draw the number
+            </Button>
+          )}
+        </>
+      ) : (
+        <>
+          <NumberEntry
+            kind={props.kind}
+            value={typed}
+            onChange={(v) => {
+              setTyped(v);
+              setPreview(null);
+            }}
+          />
+          <div style={{ marginTop: 12, maxWidth: 520 }}>
+            <label className="muted" style={{ fontSize: 12 }} htmlFor={`official-${props.drawId}`}>
+              Official draw this result comes from{source.officialName ? ` (${source.officialName})` : ''}
+            </label>
+            <Input
+              id={`official-${props.drawId}`}
+              value={reference}
+              maxLength={200}
+              onChange={(e) => setReference(e.target.value)}
+              placeholder="Name, number and date of the official draw"
+            />
+            {source.officialUrl ? (
+              <a href={source.officialUrl} target="_blank" rel="noreferrer noopener" style={{ fontSize: 12 }}>
+                Published results
+              </a>
+            ) : null}
+          </div>
+        </>
+      )}
       <Space style={{ marginTop: 16 }} wrap>
         <Button icon={<EyeOutlined />} onClick={runPreview} disabled={!complete} loading={loading}>
           Preview payout
@@ -249,6 +350,21 @@ function DeclareForm(props: {
 }
 
 /** Result of one draw: declared (balls, payout, winners, correct / delete) or the declare form. */
+/** Where the declared number came from: the official reference, or the server's recorded draw. */
+function RecordedSource({ kind, drawId }: { kind: Kind; drawId: number }) {
+  const view = useApi<DrawSource>(`${base(kind, drawId)}/result/source`);
+  const recorded = view.data?.data.recorded;
+  if (!recorded) return null;
+  return (
+    <div className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
+      <SafetyCertificateOutlined />{' '}
+      {recorded.method === 'random'
+        ? `Drawn by the server's random generator, ${dateTime(recorded.recordedAt)}`
+        : `Official draw: ${recorded.officialReference ?? '—'}`}
+    </div>
+  );
+}
+
 export function ResultPanel({ kind, drawId, drawAt }: { kind: Kind; drawId: number; drawAt: string }) {
   const { modal } = App.useApp();
   const { identity } = useAuth();
@@ -353,6 +469,7 @@ export function ResultPanel({ kind, drawId, drawAt }: { kind: Kind; drawId: numb
       }
     >
       <ResultBalls kind={kind} result={view.result} />
+      <RecordedSource kind={kind} drawId={drawId} />
       {correcting ? (
         <div className="subsection">
           <div className="subsection-title">Correct the result</div>

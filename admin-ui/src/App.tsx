@@ -35,6 +35,7 @@ const content = () => import('./pages/content/ContentPages');
 const system = () => import('./pages/system/SystemPages');
 const agents = () => import('./pages/agents/screens');
 const agentPanel = () => import('./pages/agent/AgentPages');
+const shops = () => import('./pages/shops/ShopsPages');
 
 const Dashboard = page(() => import('./pages/dashboard/DashboardPage'), 'DashboardPage');
 const ChangePassword = page(() => import('./pages/ChangePasswordPage'), 'ChangePasswordPage');
@@ -49,6 +50,7 @@ const PAGES: Record<string, ReactNode> = {
   '/draws/templates': page(games, 'DrawTemplatesPage')(),
   '/draws/digits': page(games, 'DrawsPage')({ kind: 'digits' }),
   '/draws/kubera': page(games, 'DrawsPage')({ kind: 'kubera' }),
+  '/draws/result-sources': page(games, 'ResultSourcesPage')(),
   '/results/digits': page(games, 'ResultsPage')({ kind: 'digits' }),
   '/results/kubera': page(games, 'ResultsPage')({ kind: 'kubera' }),
   // phase A6 — money
@@ -67,6 +69,8 @@ const PAGES: Record<string, ReactNode> = {
   '/reports/payments': page(reports, 'PaymentsReportPage')(),
   '/reports/accounts': page(reports, 'AccountsReportPage')(),
   '/reports/game-wise': page(reports, 'GameWiseReportPage')(),
+  '/reports/payback': page(() => import('./pages/reports/PaybackPages'), 'PaybackPage')(),
+  '/reports/prize-review': page(() => import('./pages/reports/PaybackPages'), 'PrizeReviewPage')(),
   '/content/banners': page(content, 'BannersPage')(),
   '/content/notifications': page(content, 'NotificationsPage')(),
   '/content/support': page(content, 'SupportPage')(),
@@ -74,8 +78,14 @@ const PAGES: Record<string, ReactNode> = {
   '/system/roles': page(system, 'RolesPage')(),
   '/system/audit-log': page(system, 'AuditLogPage')(),
   '/system/jobs': page(system, 'JobsPage')(),
+  // plan P4 — shops
+  '/shops': page(shops, 'ShopsPage')(),
+  '/shops/sales': page(shops, 'ShopSalesPage')(),
+  '/shops/regions': page(shops, 'ShopRegionsPage')(),
   // phase A8 — agent panel
   '/agent/customers': page(agentPanel, 'MyCustomersPage')(),
+  '/agent/tickets': page(agentPanel, 'MyTicketsPage')(),
+  '/agent/buyers': page(agentPanel, 'MyBuyersPage')(),
   '/agent/transactions': page(agentPanel, 'MyTransactionsPage')(),
   '/agent/prices': page(agentPanel, 'MyPricesPage')(),
   '/agent/commission': page(agentPanel, 'MyCommissionPage')(),

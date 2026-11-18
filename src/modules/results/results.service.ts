@@ -22,6 +22,8 @@ import type {
   PriceSelections4dRow,
 } from '../../db/schema.generated.js';
 import { withTransaction } from '../../db/transaction.js';
+import { enforceResultSource } from './result-source.service.js';
+import { resetShopLines, settleShopLines, type ShopSettlementSummary } from '../shops/shop-settlement.js';
 import { logActivity } from '../../logging/activity.js';
 import type { Principal } from '../auth/tokens.service.js';
 import {
@@ -50,6 +52,8 @@ export interface SettlementSummary {
   totalAgentCommission: string;
   winningLines: number;
   winningUsers: number;
+  /** Plan P4 / S3: shop tickets paid from the same result (paid at the counter, no wallet). */
+  shop?: ShopSettlementSummary;
 }
 
 export interface ReversalSummary {
@@ -119,6 +123,7 @@ async function applyPlan(
     await kuberaLinesRepository.resetWinningForDraw(drawId, trx);
     await kuberaLinesRepository.updateWinningAmounts(lineAmounts, trx);
   }
+  const shop = await settleShopLines(trx, kind, drawId, resultValue);
 
   // 2. agent win commission per earned row (PHP update_agent_win_commission)
   for (const update of plan.winCommissionUpdates) {
@@ -188,6 +193,7 @@ async function applyPlan(
     totalAgentCommission: totalCommission.toFixed(2),
     winningLines: plan.lineWinnings.size,
     winningUsers: credits.filter((c) => c.winnings.greaterThan(0)).length,
+    shop,
   };
 }
 
@@ -206,6 +212,7 @@ async function reverseActiveSettlement(
   // Lines are always reset (PHP did this too when deleting a result).
   if (kind === 'digits') await digitLinesRepository.resetWinningForDraw(drawId, trx);
   else await kuberaLinesRepository.resetWinningForDraw(drawId, trx);
+  await resetShopLines(trx, kind, drawId);
 
   if (!settlement) {
     return {
@@ -351,7 +358,12 @@ function assertDrawFinished(drawDate: string, drawTime: string) {
 
 const kuberaValue = (numbers: KuberaNumbers) => KUBERA_POSITIONS.map((p) => `${p}=${numbers[p]}`).join(',');
 
-async function declareDigitResultUnmetered(drawId: number, winningNumber: string, actor: Principal) {
+async function declareDigitResultUnmetered(
+  drawId: number,
+  winningNumber: string,
+  actor: Principal,
+  officialReference?: string,
+) {
   const result = await withTransaction(
     async (trx) => {
       const draw = await trx<LotterygamesRow>('lotterygames').where('id', drawId).forUpdate().first();
@@ -360,6 +372,8 @@ async function declareDigitResultUnmetered(drawId: number, winningNumber: string
       if (await digitResultsRepository.findByDraw(drawId, trx)) {
         throw new AppError(409, 'RESULT_EXISTS', 'A result is already declared for this draw; correct it instead');
       }
+      // plan P3 / R5: official reference recorded, or only the number the server drew
+      await enforceResultSource(trx, 'digits', draw, winningNumber, officialReference, actor);
       await digitResultsRepository.create(drawId, draw.draw_date, winningNumber, trx);
       const settlement = await applyPlan(
         trx,
@@ -392,7 +406,12 @@ async function declareDigitResultUnmetered(drawId: number, winningNumber: string
   return result;
 }
 
-async function correctDigitResultUnmetered(drawId: number, winningNumber: string, actor: Principal) {
+async function correctDigitResultUnmetered(
+  drawId: number,
+  winningNumber: string,
+  actor: Principal,
+  officialReference?: string,
+) {
   const result = await withTransaction(
     async (trx) => {
       const draw = await trx<LotterygamesRow>('lotterygames').where('id', drawId).forUpdate().first();
@@ -409,6 +428,8 @@ async function correctDigitResultUnmetered(drawId: number, winningNumber: string
           'This result was paid by the PHP system and cannot be corrected exactly',
         );
       }
+      // plan P3 / R5: official reference recorded, or only the number the server drew
+      await enforceResultSource(trx, 'digits', draw, winningNumber, officialReference, actor);
       const reversal = await reverseActiveSettlement(trx, 'digits', drawId, actor);
       await digitResultsRepository.updateNumber(drawId, winningNumber, trx);
       const settlement = await applyPlan(
@@ -472,7 +493,12 @@ async function deleteDigitResultUnmetered(drawId: number, actor: Principal) {
   return result;
 }
 
-async function declareKuberaResultUnmetered(drawId: number, numbers: KuberaNumbers, actor: Principal) {
+async function declareKuberaResultUnmetered(
+  drawId: number,
+  numbers: KuberaNumbers,
+  actor: Principal,
+  officialReference?: string,
+) {
   const result = await withTransaction(
     async (trx) => {
       const draw = await trx<KuberaLotterygamesRow>('kubera_lotterygames').where('id', drawId).forUpdate().first();
@@ -481,6 +507,8 @@ async function declareKuberaResultUnmetered(drawId: number, numbers: KuberaNumbe
       if (await kuberaResultsRepository.findByDraw(drawId, trx)) {
         throw new AppError(409, 'RESULT_EXISTS', 'A result is already declared for this draw; correct it instead');
       }
+      // plan P3 / R5: official reference recorded, or only the number the server drew
+      await enforceResultSource(trx, 'kubera', draw, kuberaValue(numbers), officialReference, actor);
       await kuberaResultsRepository.create(drawId, draw.draw_date, numbers, trx);
       const settlement = await applyPlan(
         trx,
@@ -513,7 +541,12 @@ async function declareKuberaResultUnmetered(drawId: number, numbers: KuberaNumbe
   return result;
 }
 
-async function correctKuberaResultUnmetered(drawId: number, numbers: KuberaNumbers, actor: Principal) {
+async function correctKuberaResultUnmetered(
+  drawId: number,
+  numbers: KuberaNumbers,
+  actor: Principal,
+  officialReference?: string,
+) {
   const result = await withTransaction(
     async (trx) => {
       const draw = await trx<KuberaLotterygamesRow>('kubera_lotterygames').where('id', drawId).forUpdate().first();
@@ -530,6 +563,8 @@ async function correctKuberaResultUnmetered(drawId: number, numbers: KuberaNumbe
           'This result was paid by the PHP system and cannot be corrected exactly',
         );
       }
+      // plan P3 / R5: official reference recorded, or only the number the server drew
+      await enforceResultSource(trx, 'kubera', draw, kuberaValue(numbers), officialReference, actor);
       const reversal = await reverseActiveSettlement(trx, 'kubera', drawId, actor);
       await kuberaResultsRepository.updateNumbers(drawId, numbers, trx);
       const settlement = await applyPlan(
@@ -679,15 +714,43 @@ export function listWinners(kind: DrawKind, drawId: number, offset: number, limi
 // ---------------------------------------------------------------------------
 
 const settle = metrics.settlementDuration;
-export const declareDigitResult = (drawId: number, winningNumber: string, actor: Principal) =>
-  timed(settle, { game: 'digits', action: 'declare' }, () => declareDigitResultUnmetered(drawId, winningNumber, actor));
-export const correctDigitResult = (drawId: number, winningNumber: string, actor: Principal) =>
-  timed(settle, { game: 'digits', action: 'correct' }, () => correctDigitResultUnmetered(drawId, winningNumber, actor));
+export const declareDigitResult = (
+  drawId: number,
+  winningNumber: string,
+  actor: Principal,
+  officialReference?: string,
+) =>
+  timed(settle, { game: 'digits', action: 'declare' }, () =>
+    declareDigitResultUnmetered(drawId, winningNumber, actor, officialReference),
+  );
+export const correctDigitResult = (
+  drawId: number,
+  winningNumber: string,
+  actor: Principal,
+  officialReference?: string,
+) =>
+  timed(settle, { game: 'digits', action: 'correct' }, () =>
+    correctDigitResultUnmetered(drawId, winningNumber, actor, officialReference),
+  );
 export const deleteDigitResult = (drawId: number, actor: Principal) =>
   timed(settle, { game: 'digits', action: 'delete' }, () => deleteDigitResultUnmetered(drawId, actor));
-export const declareKuberaResult = (drawId: number, numbers: KuberaNumbers, actor: Principal) =>
-  timed(settle, { game: 'kubera', action: 'declare' }, () => declareKuberaResultUnmetered(drawId, numbers, actor));
-export const correctKuberaResult = (drawId: number, numbers: KuberaNumbers, actor: Principal) =>
-  timed(settle, { game: 'kubera', action: 'correct' }, () => correctKuberaResultUnmetered(drawId, numbers, actor));
+export const declareKuberaResult = (
+  drawId: number,
+  numbers: KuberaNumbers,
+  actor: Principal,
+  officialReference?: string,
+) =>
+  timed(settle, { game: 'kubera', action: 'declare' }, () =>
+    declareKuberaResultUnmetered(drawId, numbers, actor, officialReference),
+  );
+export const correctKuberaResult = (
+  drawId: number,
+  numbers: KuberaNumbers,
+  actor: Principal,
+  officialReference?: string,
+) =>
+  timed(settle, { game: 'kubera', action: 'correct' }, () =>
+    correctKuberaResultUnmetered(drawId, numbers, actor, officialReference),
+  );
 export const deleteKuberaResult = (drawId: number, actor: Principal) =>
   timed(settle, { game: 'kubera', action: 'delete' }, () => deleteKuberaResultUnmetered(drawId, actor));

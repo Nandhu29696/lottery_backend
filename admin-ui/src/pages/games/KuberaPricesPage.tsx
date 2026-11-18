@@ -1,11 +1,12 @@
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { Button, Card, Form, Input, Select, Space, Table, Tooltip } from 'antd';
+import { Button, Card, Form, Input, Select, Space, Table, Tooltip, type FormInstance } from 'antd';
 import { useState } from 'react';
 import { del, patch, post, useApi, useApiMutation } from '../../api/hooks';
 import { useAuth } from '../../auth/AuthProvider';
 import { can } from '../../auth/identity';
 import { BrandSelect, FormModal, PageHeader, useBrands } from '../../components/common';
 import { useConfirm } from '../../components/useConfirm';
+import { FitToTargetButton, MinimumPriceButton, PaybackBadge, usePaybackInfo } from '../../components/Payback';
 import { money } from '../../lib/format';
 import { AmountInput } from './PriceTablesPage';
 
@@ -16,6 +17,52 @@ interface KuberaPrice {
   ticketName: string;
   price: string;
   winAmount: string;
+}
+
+/** Live payback of the Kubera price being edited, with "Fit to 70%" when above the limit. */
+function KuberaPayback<T extends { price: string; winAmount: string }>({
+  form,
+  target,
+  adminWin,
+}: {
+  form: FormInstance<T>;
+  target: number;
+  /** agents: their customers are paid the admin prize, so only the price changes the payback */
+  adminWin?: string;
+}) {
+  const price = Form.useWatch('price', form);
+  const own = Form.useWatch('winAmount', form);
+  const win = adminWin ?? own;
+  return (
+    <div style={{ marginTop: -8 }}>
+      <div className="flex items-center gap-2">
+        <span className="muted text-xs">Payback</span>
+        <PaybackBadge game="KUBERA" price={price} prizes={[win]} target={target} />
+        {adminWin ? (
+          <MinimumPriceButton
+            game="KUBERA"
+            price={price}
+            prizes={[win]}
+            target={target}
+            onApply={(p) => form.setFieldValue('price' as never, p)}
+          />
+        ) : (
+          <FitToTargetButton
+            game="KUBERA"
+            price={price}
+            prizes={[win]}
+            target={target}
+            onApply={([p]) => form.setFieldValue('winAmount' as never, p)}
+          />
+        )}
+      </div>
+      {adminWin ? (
+        <p className="muted" style={{ fontSize: 12, margin: '6px 0 0' }}>
+          Winners are paid the admin prize (₹{adminWin}), not the amount above — your price sets the payback.
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -32,6 +79,9 @@ export function KuberaPricesPage({ agent = false, embedded = false }: { agent?: 
   const brandName = new Map((brands.data?.data ?? []).map((b) => [b.id, b.name]));
   const agents = useApi<{ id: number; name: string }[]>(can(identity, ['agents.view']) ? '/admin/agents' : null);
   const confirm = useConfirm();
+  const { targets, adminPrizes } = usePaybackInfo();
+  const paidWin = (subCategoryId?: number) =>
+    agent && subCategoryId !== undefined ? adminPrizes?.kubera[String(subCategoryId)] : undefined;
   const refresh = [base];
   const save = useApiMutation(
     (v: { id?: number; subCategoryId?: number; ticketName: string; price: string; winAmount: string }) =>
@@ -83,6 +133,18 @@ export function KuberaPricesPage({ agent = false, embedded = false }: { agent?: 
             { title: 'Ticket', dataIndex: 'ticketName' },
             { title: 'Ticket price', dataIndex: 'price', align: 'right', render: money },
             { title: 'Winning ticket pays', dataIndex: 'winAmount', align: 'right', render: money },
+            {
+              title: 'Payback',
+              render: (_, row) => (
+                <PaybackBadge
+                  game="KUBERA"
+                  price={row.price}
+                  prizes={[paidWin(row.subCategoryId) ?? row.winAmount]}
+                  target={targets.KUBERA}
+                  compact
+                />
+              ),
+            },
             {
               title: '',
               width: 110,
@@ -142,7 +204,7 @@ export function KuberaPricesPage({ agent = false, embedded = false }: { agent?: 
         onClose={() => setEditing(null)}
         onSubmit={(v) => save.mutateAsync({ ...v, id: editing && editing !== 'new' ? editing.id : undefined })}
       >
-        {() => (
+        {(form) => (
           <>
             <Form.Item name="subCategoryId" label="Brand" rules={[{ required: true, message: 'Choose a brand' }]}>
               <BrandSelect kind="kubera" disabled={editing !== 'new'} />
@@ -156,6 +218,11 @@ export function KuberaPricesPage({ agent = false, embedded = false }: { agent?: 
             <Form.Item name="winAmount" label="Winning ticket pays" rules={[{ required: true }]}>
               <AmountInput />
             </Form.Item>
+            <KuberaPayback
+              form={form}
+              target={targets.KUBERA}
+              adminWin={paidWin(editing && editing !== 'new' ? editing.subCategoryId : undefined)}
+            />
           </>
         )}
       </FormModal>

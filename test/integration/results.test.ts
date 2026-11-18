@@ -45,10 +45,21 @@ const digitLine = (
   '4d_id': ids.d4 ?? null,
   created_at: '2026-10-30 10:00:00',
 });
+/**
+ * Plan P3 / R5: these tests check settlement with chosen numbers, so their lotteries use
+ * the OFFICIAL source (digits by default; the test Kubera lottery is switched for the run)
+ * and every declaration carries an official reference. The random draw has its own test.
+ */
+const REFERENCE = 'Test official draw (results.test)';
 const api = (method: 'get' | 'post' | 'put' | 'delete', path: string, body?: object, token = adminToken) => {
   const req = request(app)[method](`/api/v1/admin${path}`).set('Authorization', `Bearer ${token}`);
-  return body ? req.send(body) : req;
+  const withReference =
+    body && ('winningNumber' in body || 'numbers' in body) && !('officialReference' in body)
+      ? { ...body, officialReference: REFERENCE }
+      : body;
+  return withReference ? req.send(withReference) : req;
 };
+let kuberaSourceAdded = false;
 
 async function cleanup() {
   const ids = (await db('users').select('id').whereIn('mobileNo', Object.values(MOBILES))).map(
@@ -95,6 +106,12 @@ async function cleanup() {
       )
       .delete();
   }
+  if (testDigitDraws.length) {
+    await db('api_result_draws').where('draw_kind', 'digits').whereIn('draw_id', testDigitDraws).delete();
+  }
+  if (testKuberaDraws.length) {
+    await db('api_result_draws').where('draw_kind', 'kubera').whereIn('draw_id', testKuberaDraws).delete();
+  }
   if (ids.length) {
     await db('api_refresh_tokens').where('subject_type', 'customer').whereIn('subject_id', ids.map(String)).delete();
     await db('users').whereIn('id', ids).delete();
@@ -104,6 +121,17 @@ async function cleanup() {
 describe.skipIf(!database.ok)('results and payouts', () => {
   beforeAll(async () => {
     await cleanup();
+    // the test Kubera lottery uses the official source for this run (restored in afterAll)
+    if (!(await db('api_result_sources').where({ draw_kind: 'kubera', sub_category_id: 2 }).first())) {
+      await db('api_result_sources').insert({
+        draw_kind: 'kubera',
+        sub_category_id: 2,
+        source: 'official',
+        updated_by_type: 'system',
+        updated_by_id: 'results.test',
+      });
+      kuberaSourceAdded = true;
+    }
     agent3Before = await db('commission_earned').where('agent_id', 3).first();
     for (const [key, mobile] of Object.entries(MOBILES) as ['plain' | 'agent', string][]) {
       const [id] = await db('users').insert({
@@ -240,6 +268,9 @@ describe.skipIf(!database.ok)('results and payouts', () => {
 
   afterAll(async () => {
     await cleanup();
+    if (kuberaSourceAdded) {
+      await db('api_result_sources').where({ draw_kind: 'kubera', sub_category_id: 2 }).delete();
+    }
     if (agent3Before) await db('commission_earned').where('id', agent3Before.id).update(agent3Before);
     await db('api_refresh_tokens').where({ subject_type: 'admin', subject_id: '1' }).delete();
     await db.destroy();

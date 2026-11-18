@@ -1,0 +1,999 @@
+import {
+  CheckCircleFilled,
+  ClockCircleOutlined,
+  CloseCircleOutlined,
+  DeleteOutlined,
+  DownloadOutlined,
+  EditOutlined,
+  PlusOutlined,
+  StopOutlined,
+} from '@ant-design/icons';
+import {
+  App,
+  Button,
+  Card,
+  Col,
+  DatePicker,
+  Form,
+  Input,
+  Row,
+  Segmented,
+  Select,
+  Space,
+  Switch,
+  Table,
+  Tag,
+} from 'antd';
+import dayjs, { type Dayjs } from 'dayjs';
+import { useState, type ReactNode } from 'react';
+import { download } from '../../api/client';
+import { del, patch, post, put, useApi, useApiMutation } from '../../api/hooks';
+import { useAuth } from '../../auth/AuthProvider';
+import { can } from '../../auth/identity';
+import { FormModal, fromDate, PageHeader } from '../../components/common';
+import { ErrorAlert } from '../../components/ErrorAlert';
+import { useConfirm } from '../../components/useConfirm';
+import { messageOf } from '../../lib/errors';
+import { count, date, dateTime, money, time } from '../../lib/format';
+
+/*
+ * Plan P4 (CUSTOMER_AGENT_SHOP_PLAN.md §3): shop counters that sell to walk-in players.
+ * Shops: register, activate / deactivate, move, new device. Regions and areas.
+ * Shop sales: what each shop sold (bills, tickets, amount), what it paid its winners,
+ * and the balance it owes the company — per shop, draw or day, with tickets and bills.
+ */
+
+interface Region {
+  id: number;
+  name: string;
+  status: number;
+  areas: number;
+  shops: number;
+}
+interface Area {
+  id: number;
+  name: string;
+  regionId: number;
+  regionName: string;
+  status: number;
+  shops: number;
+}
+interface Shop {
+  id: number;
+  shopName: string;
+  mobile: string;
+  uniqueName: string;
+  regionId: number;
+  regionName: string | null;
+  areaId: number;
+  areaName: string | null;
+  status: number;
+  statusReason: string | null;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+const ACTIVE = {
+  1: { label: 'Active', color: 'success', icon: <CheckCircleFilled /> },
+  0: { label: 'Not active', color: 'default', icon: <StopOutlined /> },
+} as const;
+
+function StatusTag({ status, reason }: { status: number; reason?: string | null }) {
+  const view = ACTIVE[status === 1 ? 1 : 0];
+  return (
+    <Tag color={view.color} icon={view.icon} title={reason ?? undefined}>
+      {view.label}
+    </Tag>
+  );
+}
+
+function useRegions() {
+  return useApi<Region[]>('/admin/shop-regions', undefined, { staleTime: 60_000 });
+}
+function useAreas(regionId?: number) {
+  return useApi<Area[]>('/admin/shop-areas', regionId ? { regionId } : undefined, { staleTime: 60_000 });
+}
+
+/** Region then area: the area list follows the chosen region. */
+function PlaceFields({
+  form,
+}: {
+  form: { getFieldValue: (n: string) => unknown; setFieldValue: (n: string, v: unknown) => void };
+}) {
+  const regions = useRegions();
+  const [regionId, setRegionId] = useState<number | undefined>(form.getFieldValue('regionId') as number | undefined);
+  const areas = useAreas(regionId);
+  return (
+    <Row gutter={12}>
+      <Col span={12}>
+        <Form.Item name="regionId" label="Region" rules={[{ required: true, message: 'Choose a region' }]}>
+          <Select
+            options={(regions.data?.data ?? []).map((r) => ({ value: r.id, label: r.name }))}
+            onChange={(v: number) => {
+              setRegionId(v);
+              form.setFieldValue('areaId', undefined);
+            }}
+          />
+        </Form.Item>
+      </Col>
+      <Col span={12}>
+        <Form.Item name="areaId" label="Area" rules={[{ required: true, message: 'Choose an area' }]}>
+          <Select
+            disabled={!regionId}
+            options={(areas.data?.data ?? []).map((a) => ({ value: a.id, label: a.name }))}
+          />
+        </Form.Item>
+      </Col>
+    </Row>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Shops
+// ---------------------------------------------------------------------------
+
+export function ShopsPage() {
+  const { identity } = useAuth();
+  const canEdit = can(identity, ['shops.manage']);
+  const confirm = useConfirm();
+  const [q, setQ] = useState('');
+  const [regionId, setRegionId] = useState<number | undefined>();
+  const [status, setStatus] = useState<number | undefined>();
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
+  const regions = useRegions();
+  const shops = useApi<Shop[]>(
+    '/admin/shops',
+    { q: q || undefined, regionId, status, page, limit },
+    { placeholderData: (p) => p },
+  );
+  const [editing, setEditing] = useState<Shop | null>(null);
+  const [adding, setAdding] = useState(false);
+  const refresh = ['/admin/shops', '/admin/shop-regions', '/admin/shop-areas'];
+  const save = useApiMutation(
+    (v: { id: number; body: Record<string, unknown> }) => patch(`/admin/shops/${v.id}`, v.body),
+    {
+      refresh,
+      done: 'Shop saved',
+      quiet: true,
+    },
+  );
+  const create = useApiMutation((body: Record<string, unknown>) => post('/admin/shops', body), {
+    refresh,
+    done: 'Shop registered',
+    quiet: true,
+  });
+
+  const toggle = (shop: Shop) =>
+    confirm({
+      title: shop.status === 1 ? `Deactivate ${shop.shopName}?` : `Activate ${shop.shopName}?`,
+      content:
+        shop.status === 1
+          ? 'The shop is signed out by its app and cannot sell until it is activated again. Tickets already sold stay valid.'
+          : 'The shop can sign in and sell tickets.',
+      okText: shop.status === 1 ? 'Deactivate' : 'Activate',
+      danger: shop.status === 1,
+      action: () =>
+        patch(`/admin/shops/${shop.id}`, { status: shop.status === 1 ? 0 : 1 }).then(() => void shops.refetch()),
+      done: shop.status === 1 ? 'Shop deactivated' : 'Shop activated',
+    });
+
+  return (
+    <>
+      <PageHeader
+        description="Shop counters that sell tickets to walk-in players. A shop registers from its app and can sell only after it is activated here. It signs in with its mobile number and phone (device id)."
+        actions={
+          canEdit ? (
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>
+              Register shop
+            </Button>
+          ) : null
+        }
+      />
+      <Card className="panel-card" variant="borderless">
+        <Space wrap style={{ marginBottom: 16 }}>
+          <Input.Search
+            allowClear
+            placeholder="Name, mobile or code"
+            style={{ width: 240 }}
+            onSearch={(v) => {
+              setQ(v.trim());
+              setPage(1);
+            }}
+          />
+          <Select
+            allowClear
+            placeholder="All regions"
+            style={{ width: 180 }}
+            value={regionId}
+            onChange={(v) => {
+              setRegionId(v);
+              setPage(1);
+            }}
+            options={(regions.data?.data ?? []).map((r) => ({ value: r.id, label: r.name }))}
+          />
+          <Segmented
+            value={status ?? -1}
+            onChange={(v) => {
+              setStatus(v === -1 ? undefined : (v as number));
+              setPage(1);
+            }}
+            options={[
+              { value: -1, label: 'All' },
+              { value: 0, label: 'Waiting / not active' },
+              { value: 1, label: 'Active' },
+            ]}
+          />
+        </Space>
+        {shops.error ? <ErrorAlert error={shops.error} /> : null}
+        <Table<Shop>
+          rowKey="id"
+          size="middle"
+          loading={shops.isFetching}
+          dataSource={shops.data?.data ?? []}
+          scroll={{ x: 900 }}
+          pagination={{
+            current: page,
+            pageSize: limit,
+            total: (shops.data?.meta?.total as number | undefined) ?? 0,
+            showSizeChanger: true,
+            onChange: (p, s) => {
+              setPage(p);
+              setLimit(s);
+            },
+          }}
+          locale={{ emptyText: 'No shops yet. Shops register from the Sri Chakra app, or with “Register shop”.' }}
+          columns={[
+            {
+              title: 'Shop',
+              render: (_, s) => (
+                <span>
+                  <b>{s.shopName}</b> <Tag>{s.uniqueName}</Tag>
+                </span>
+              ),
+            },
+            { title: 'Mobile', dataIndex: 'mobile', className: 'tabular' },
+            {
+              title: 'Region / area',
+              render: (_, s) => (
+                <span>
+                  {s.regionName ?? '—'} <span className="muted">· {s.areaName ?? '—'}</span>
+                </span>
+              ),
+            },
+            { title: 'Status', render: (_, s) => <StatusTag status={s.status} reason={s.statusReason} /> },
+            { title: 'Registered', dataIndex: 'createdAt', render: (v: string) => date(v) },
+            { title: 'Last sign-in', dataIndex: 'lastLoginAt', render: (v: string | null) => (v ? dateTime(v) : '—') },
+            ...(canEdit
+              ? [
+                  {
+                    title: '',
+                    align: 'right' as const,
+                    render: (_: unknown, s: Shop) => (
+                      <Space>
+                        <Button size="small" onClick={() => toggle(s)} danger={s.status === 1}>
+                          {s.status === 1 ? 'Deactivate' : 'Activate'}
+                        </Button>
+                        <Button size="small" icon={<EditOutlined />} onClick={() => setEditing(s)}>
+                          Edit
+                        </Button>
+                      </Space>
+                    ),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </Card>
+
+      <FormModal<{ shopName: string; regionId: number; areaId: number; deviceId?: string; statusReason?: string }>
+        open={editing !== null}
+        title={editing ? `Edit ${editing.shopName}` : ''}
+        initialValues={
+          editing
+            ? {
+                shopName: editing.shopName,
+                regionId: editing.regionId,
+                areaId: editing.areaId,
+                statusReason: editing.statusReason ?? undefined,
+              }
+            : undefined
+        }
+        onClose={() => setEditing(null)}
+        onSubmit={(v) =>
+          save.mutateAsync({
+            id: editing!.id,
+            body: {
+              shopName: v.shopName,
+              regionId: v.regionId,
+              areaId: v.areaId,
+              statusReason: v.statusReason?.trim() || null,
+              ...(v.deviceId?.trim() ? { deviceId: v.deviceId.trim() } : {}),
+            },
+          })
+        }
+      >
+        {(form) => (
+          <>
+            <Form.Item name="shopName" label="Shop name" rules={[{ required: true, min: 2, max: 50 }]}>
+              <Input />
+            </Form.Item>
+            <PlaceFields form={form as never} />
+            <Form.Item
+              name="deviceId"
+              label="New device id"
+              extra="Only when the shop moves to another phone: the 6-character id the app shows. The old phone can no longer sign in."
+            >
+              <Input placeholder="Leave empty to keep the current phone" maxLength={64} />
+            </Form.Item>
+            <Form.Item name="statusReason" label="Note (why active / not active)">
+              <Input maxLength={200} />
+            </Form.Item>
+          </>
+        )}
+      </FormModal>
+
+      <FormModal<{
+        name: string;
+        mobile: string;
+        deviceId: string;
+        uniqueName: string;
+        regionId: number;
+        areaId: number;
+        activate: boolean;
+      }>
+        open={adding}
+        title="Register shop"
+        okText="Register"
+        initialValues={{ activate: true }}
+        onClose={() => setAdding(false)}
+        onSubmit={(v) => create.mutateAsync({ ...v, uniqueName: v.uniqueName.toUpperCase() })}
+      >
+        {(form) => (
+          <>
+            <Row gutter={12}>
+              <Col span={14}>
+                <Form.Item name="name" label="Shop name" rules={[{ required: true, min: 2, max: 50 }]}>
+                  <Input />
+                </Form.Item>
+              </Col>
+              <Col span={10}>
+                <Form.Item
+                  name="uniqueName"
+                  label="Code (on bills)"
+                  rules={[{ required: true, pattern: /^[A-Za-z0-9]{3}$/, message: '3 letters or digits' }]}
+                >
+                  <Input maxLength={3} style={{ textTransform: 'uppercase' }} />
+                </Form.Item>
+              </Col>
+            </Row>
+            <Row gutter={12}>
+              <Col span={12}>
+                <Form.Item
+                  name="mobile"
+                  label="Mobile"
+                  rules={[{ required: true, pattern: /^\d{10}$/, message: '10 digits' }]}
+                >
+                  <Input inputMode="numeric" maxLength={10} />
+                </Form.Item>
+              </Col>
+              <Col span={12}>
+                <Form.Item name="deviceId" label="Device id" rules={[{ required: true, min: 4, max: 64 }]}>
+                  <Input />
+                </Form.Item>
+              </Col>
+            </Row>
+            <PlaceFields form={form as never} />
+            <Form.Item name="activate" label="Active at once" valuePropName="checked">
+              <Switch />
+            </Form.Item>
+          </>
+        )}
+      </FormModal>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regions and areas
+// ---------------------------------------------------------------------------
+
+export function ShopRegionsPage() {
+  const { identity } = useAuth();
+  const canEdit = can(identity, ['shops.manage']);
+  const confirm = useConfirm();
+  const regions = useRegions();
+  const [regionId, setRegionId] = useState<number | undefined>();
+  const areas = useAreas(regionId);
+  const [regionForm, setRegionForm] = useState<Region | 'new' | null>(null);
+  const [areaForm, setAreaForm] = useState<Area | 'new' | null>(null);
+  const refresh = ['/admin/shop-regions', '/admin/shop-areas', '/admin/shops'];
+  const saveRegion = useApiMutation(
+    (v: { name: string; status: boolean }) => {
+      const body = { name: v.name, status: v.status ? 1 : 0 };
+      return regionForm === 'new'
+        ? post('/admin/shop-regions', body)
+        : put(`/admin/shop-regions/${(regionForm as Region).id}`, body);
+    },
+    { refresh, done: 'Region saved', quiet: true },
+  );
+  const saveArea = useApiMutation(
+    (v: { name: string; regionId: number; status: boolean }) => {
+      const body = { name: v.name, regionId: v.regionId, status: v.status ? 1 : 0 };
+      return areaForm === 'new'
+        ? post('/admin/shop-areas', body)
+        : put(`/admin/shop-areas/${(areaForm as Area).id}`, body);
+    },
+    { refresh, done: 'Area saved', quiet: true },
+  );
+  const remove = (kind: 'region' | 'area', id: number, name: string) =>
+    confirm({
+      title: `Delete ${name}?`,
+      content: 'Only possible while nothing uses it. Otherwise deactivate it: it is then hidden from the shop app.',
+      okText: 'Delete',
+      danger: true,
+      action: () =>
+        del(kind === 'region' ? `/admin/shop-regions/${id}` : `/admin/shop-areas/${id}`).then(() => {
+          void regions.refetch();
+          void areas.refetch();
+        }),
+      done: 'Deleted',
+    });
+  const statusColumn = {
+    title: 'Status',
+    render: (_: unknown, r: { status: number }) => <StatusTag status={r.status} />,
+  };
+
+  return (
+    <>
+      <PageHeader description="Where shops are. A shop picks its region and area when it registers in the app; inactive regions and areas are not offered." />
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={10}>
+          <Card
+            className="panel-card"
+            variant="borderless"
+            title="Regions"
+            extra={
+              canEdit ? (
+                <Button icon={<PlusOutlined />} onClick={() => setRegionForm('new')}>
+                  Add region
+                </Button>
+              ) : null
+            }
+          >
+            {regions.error ? <ErrorAlert error={regions.error} /> : null}
+            <Table<Region>
+              rowKey="id"
+              size="small"
+              loading={regions.isLoading}
+              dataSource={regions.data?.data ?? []}
+              pagination={false}
+              rowClassName={(r) => (r.id === regionId ? 'ant-table-row-selected' : '')}
+              onRow={(r) => ({
+                onClick: () => setRegionId(r.id === regionId ? undefined : r.id),
+                style: { cursor: 'pointer' },
+              })}
+              columns={[
+                { title: 'Region', dataIndex: 'name' },
+                { title: 'Areas', dataIndex: 'areas', align: 'right', render: count },
+                { title: 'Shops', dataIndex: 'shops', align: 'right', render: count },
+                statusColumn,
+                ...(canEdit
+                  ? [
+                      {
+                        title: '',
+                        align: 'right' as const,
+                        render: (_: unknown, r: Region) => (
+                          <Space onClick={(e) => e.stopPropagation()}>
+                            <Button
+                              size="small"
+                              icon={<EditOutlined />}
+                              aria-label="Edit"
+                              onClick={() => setRegionForm(r)}
+                            />
+                            <Button
+                              size="small"
+                              icon={<DeleteOutlined />}
+                              aria-label="Delete"
+                              danger
+                              onClick={() => remove('region', r.id, r.name)}
+                            />
+                          </Space>
+                        ),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          </Card>
+        </Col>
+        <Col xs={24} lg={14}>
+          <Card
+            className="panel-card"
+            variant="borderless"
+            title={
+              regionId
+                ? `Areas · ${regions.data?.data.find((r) => r.id === regionId)?.name ?? ''}`
+                : 'Areas · all regions'
+            }
+            extra={
+              canEdit ? (
+                <Button
+                  icon={<PlusOutlined />}
+                  onClick={() => setAreaForm('new')}
+                  disabled={!regions.data?.data.length}
+                >
+                  Add area
+                </Button>
+              ) : null
+            }
+          >
+            {areas.error ? <ErrorAlert error={areas.error} /> : null}
+            <Table<Area>
+              rowKey="id"
+              size="small"
+              loading={areas.isLoading}
+              dataSource={areas.data?.data ?? []}
+              pagination={{ pageSize: 20, hideOnSinglePage: true }}
+              columns={[
+                { title: 'Area', dataIndex: 'name' },
+                { title: 'Region', dataIndex: 'regionName' },
+                { title: 'Shops', dataIndex: 'shops', align: 'right', render: count },
+                statusColumn,
+                ...(canEdit
+                  ? [
+                      {
+                        title: '',
+                        align: 'right' as const,
+                        render: (_: unknown, a: Area) => (
+                          <Space>
+                            <Button
+                              size="small"
+                              icon={<EditOutlined />}
+                              aria-label="Edit"
+                              onClick={() => setAreaForm(a)}
+                            />
+                            <Button
+                              size="small"
+                              icon={<DeleteOutlined />}
+                              aria-label="Delete"
+                              danger
+                              onClick={() => remove('area', a.id, a.name)}
+                            />
+                          </Space>
+                        ),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          </Card>
+        </Col>
+      </Row>
+
+      <FormModal<{ name: string; status: boolean }>
+        open={regionForm !== null}
+        title={regionForm === 'new' ? 'Add region' : 'Edit region'}
+        initialValues={
+          regionForm && regionForm !== 'new'
+            ? { name: regionForm.name, status: regionForm.status === 1 }
+            : { status: true }
+        }
+        onClose={() => setRegionForm(null)}
+        onSubmit={(v) => saveRegion.mutateAsync(v)}
+      >
+        {() => (
+          <>
+            <Form.Item name="name" label="Name" rules={[{ required: true, min: 2, max: 100 }]}>
+              <Input />
+            </Form.Item>
+            <Form.Item name="status" label="Active" valuePropName="checked">
+              <Switch />
+            </Form.Item>
+          </>
+        )}
+      </FormModal>
+      <FormModal<{ name: string; regionId: number; status: boolean }>
+        open={areaForm !== null}
+        title={areaForm === 'new' ? 'Add area' : 'Edit area'}
+        initialValues={
+          areaForm && areaForm !== 'new'
+            ? { name: areaForm.name, regionId: areaForm.regionId, status: areaForm.status === 1 }
+            : { status: true, regionId }
+        }
+        onClose={() => setAreaForm(null)}
+        onSubmit={(v) => saveArea.mutateAsync(v)}
+      >
+        {() => (
+          <>
+            <Form.Item name="regionId" label="Region" rules={[{ required: true, message: 'Choose a region' }]}>
+              <Select options={(regions.data?.data ?? []).map((r) => ({ value: r.id, label: r.name }))} />
+            </Form.Item>
+            <Form.Item name="name" label="Name" rules={[{ required: true, min: 2, max: 100 }]}>
+              <Input />
+            </Form.Item>
+            <Form.Item name="status" label="Active" valuePropName="checked">
+              <Switch />
+            </Form.Item>
+          </>
+        )}
+      </FormModal>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Shop sales
+// ---------------------------------------------------------------------------
+
+type View = 'shop' | 'draw' | 'day' | 'tickets' | 'bills';
+type Result = 'won' | 'not_won' | 'waiting';
+interface SummaryRow {
+  shopId?: number;
+  shopName?: string;
+  uniqueName?: string;
+  regionName?: string | null;
+  areaName?: string | null;
+  game: string;
+  drawId?: number;
+  drawDate?: string;
+  drawTime?: string;
+  lottery?: string | null;
+  declared?: boolean;
+  bills: number;
+  tickets: number;
+  sales: string;
+  winnings: string;
+  balance: string;
+}
+interface Summary {
+  rows: SummaryRow[];
+  totals: { sales: string; winnings: string; balance: string; tickets: number; bills: number };
+}
+interface TicketLine {
+  id: number;
+  billNo: string;
+  shopName: string;
+  drawId: number;
+  drawDate: string;
+  drawTime: string;
+  lottery: string | null;
+  gameType: string;
+  position: string;
+  number: string;
+  count: number;
+  amount: string;
+  winnings: string;
+  result: Result;
+  soldAt: string;
+}
+interface Bill {
+  id: number;
+  billNo: string;
+  game: string;
+  status: 'reserved' | 'sold';
+  drawId: number | null;
+  total: string;
+  lines: number;
+  tickets: number;
+  reservedAt: string;
+  soldAt: string | null;
+  shopName: string;
+}
+
+const RESULT_VIEW: Record<Result, { label: string; color: string; icon: ReactNode }> = {
+  won: { label: 'Won', color: 'success', icon: <CheckCircleFilled /> },
+  not_won: { label: 'Not won', color: 'default', icon: <CloseCircleOutlined /> },
+  waiting: { label: 'Waiting for result', color: 'processing', icon: <ClockCircleOutlined /> },
+};
+
+const PRESETS = [
+  { label: 'Today', value: [dayjs(), dayjs()] as [Dayjs, Dayjs] },
+  { label: 'Last 7 days', value: [dayjs().subtract(6, 'day'), dayjs()] as [Dayjs, Dayjs] },
+  { label: 'Last 30 days', value: [dayjs().subtract(29, 'day'), dayjs()] as [Dayjs, Dayjs] },
+];
+
+const gameLabel = (g: string) => (g === 'digits' ? 'Digits' : g === 'kubera' ? 'Kubera' : 'Digits + Kubera');
+
+export function ShopSalesPage() {
+  const { message } = App.useApp();
+  const [view, setView] = useState<View>('shop');
+  const [game, setGame] = useState<'all' | 'digits' | 'kubera'>('all');
+  const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(6, 'day'), dayjs()]);
+  const [shopId, setShopId] = useState<number | undefined>();
+  const [regionId, setRegionId] = useState<number | undefined>();
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
+  const regions = useRegions();
+  const shops = useApi<Shop[]>('/admin/shops', { limit: 100 }, { staleTime: 60_000 });
+  const lineGame = game === 'kubera' ? 'kubera' : 'digits';
+
+  const filter = { from: fromDate(range[0]), to: fromDate(range[1]), shopId, regionId };
+  const isSummary = view === 'shop' || view === 'draw' || view === 'day';
+  const summary = useApi<Summary>(
+    isSummary ? '/admin/shop-reports/summary' : null,
+    { ...filter, game, group: view },
+    { placeholderData: (p) => p },
+  );
+  const tickets = useApi<TicketLine[]>(
+    view === 'tickets' ? '/admin/shop-reports/tickets' : null,
+    { ...filter, game: lineGame, page, limit },
+    { placeholderData: (p) => p },
+  );
+  const bills = useApi<Bill[]>(
+    view === 'bills' ? '/admin/shop-reports/bills' : null,
+    { ...filter, game: game === 'all' ? undefined : game, page, limit },
+    { placeholderData: (p) => p },
+  );
+  const active = isSummary ? summary : view === 'tickets' ? tickets : bills;
+  const path = isSummary ? '/admin/shop-reports/summary' : `/admin/shop-reports/${view}`;
+  const csvQuery = isSummary
+    ? { ...filter, game, group: view }
+    : view === 'tickets'
+      ? { ...filter, game: lineGame }
+      : { ...filter, game: game === 'all' ? undefined : game };
+  const t = summary.data?.data.totals;
+  const paging = (total: number) => ({
+    current: page,
+    pageSize: limit,
+    total,
+    showSizeChanger: true,
+    onChange: (p: number, s: number) => {
+      setPage(p);
+      setLimit(s);
+    },
+  });
+
+  const figures = [
+    { title: 'Bills', dataIndex: 'bills', align: 'right' as const, render: count },
+    { title: 'Tickets', dataIndex: 'tickets', align: 'right' as const, render: count },
+    { title: 'Sales', dataIndex: 'sales', align: 'right' as const, render: money },
+    { title: 'Winnings paid', dataIndex: 'winnings', align: 'right' as const, render: money },
+    {
+      title: 'Balance owed',
+      dataIndex: 'balance',
+      align: 'right' as const,
+      render: (v: string) => <b className="tabular">{money(v)}</b>,
+    },
+  ];
+  const firstColumns =
+    view === 'shop'
+      ? [
+          {
+            title: 'Shop',
+            render: (_: unknown, r: SummaryRow) => (
+              <span>
+                <b>{r.shopName}</b> <Tag>{r.uniqueName}</Tag>
+                <div className="muted text-xs">
+                  {r.regionName ?? '—'} · {r.areaName ?? '—'}
+                </div>
+              </span>
+            ),
+          },
+          { title: 'Games', dataIndex: 'game', render: gameLabel },
+        ]
+      : view === 'draw'
+        ? [
+            {
+              title: 'Draw',
+              render: (_: unknown, r: SummaryRow) => (
+                <span>
+                  {r.lottery ?? gameLabel(r.game)} <span className="muted">#{r.drawId}</span>
+                </span>
+              ),
+            },
+            { title: 'Game', dataIndex: 'game', render: gameLabel },
+            { title: 'Date', dataIndex: 'drawDate', render: (v: string) => date(v) },
+            { title: 'Time', dataIndex: 'drawTime', render: (v: string) => time(v) },
+            {
+              title: 'Result',
+              dataIndex: 'declared',
+              render: (d: boolean) =>
+                d ? (
+                  <Tag color="success" icon={<CheckCircleFilled />}>
+                    Declared
+                  </Tag>
+                ) : (
+                  <Tag icon={<ClockCircleOutlined />}>Waiting</Tag>
+                ),
+            },
+          ]
+        : [{ title: 'Draw date', dataIndex: 'drawDate', render: (v: string) => date(v) }];
+
+  return (
+    <>
+      <PageHeader description="Tickets shops sold to players at the counter, what they paid their winners, and the balance each shop owes the company (sales − winnings). Digits and Kubera are both counted." />
+      <Card className="panel-card" variant="borderless">
+        <Space wrap style={{ marginBottom: 16 }}>
+          <Segmented<View>
+            value={view}
+            onChange={(v) => {
+              setView(v);
+              setPage(1);
+            }}
+            options={[
+              { value: 'shop', label: 'Per shop' },
+              { value: 'draw', label: 'Per draw' },
+              { value: 'day', label: 'Per day' },
+              { value: 'tickets', label: 'Tickets' },
+              { value: 'bills', label: 'Bills' },
+            ]}
+          />
+          <Segmented
+            value={view === 'tickets' ? lineGame : game}
+            onChange={(v) => {
+              setGame(v as typeof game);
+              setPage(1);
+            }}
+            options={[
+              ...(view === 'tickets' ? [] : [{ value: 'all', label: 'All games' }]),
+              { value: 'digits', label: 'Digits' },
+              { value: 'kubera', label: 'Kubera' },
+            ]}
+          />
+          <DatePicker.RangePicker
+            value={range}
+            format="DD-MM-YYYY"
+            allowClear={false}
+            presets={PRESETS}
+            onChange={(v) => {
+              if (v && v[0] && v[1]) setRange([v[0], v[1]]);
+              setPage(1);
+            }}
+          />
+          <Select
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            placeholder="All shops"
+            style={{ width: 200 }}
+            value={shopId}
+            onChange={(v) => {
+              setShopId(v);
+              setPage(1);
+            }}
+            options={(shops.data?.data ?? []).map((s) => ({ value: s.id, label: `${s.shopName} (${s.uniqueName})` }))}
+          />
+          <Select
+            allowClear
+            placeholder="All regions"
+            style={{ width: 160 }}
+            value={regionId}
+            onChange={(v) => {
+              setRegionId(v);
+              setPage(1);
+            }}
+            options={(regions.data?.data ?? []).map((r) => ({ value: r.id, label: r.name }))}
+          />
+          <Button
+            icon={<DownloadOutlined />}
+            onClick={() =>
+              download(path, { ...csvQuery, format: 'csv' } as never, `shop-${view}.csv`).catch((e: unknown) =>
+                message.error(messageOf(e)),
+              )
+            }
+          >
+            Download CSV
+          </Button>
+        </Space>
+        {active.error ? <ErrorAlert error={active.error} /> : null}
+
+        {isSummary ? (
+          <>
+            <div className="result-stats" style={{ marginBottom: 16 }}>
+              <div>
+                <span>Bills</span>
+                <b>{t ? count(t.bills) : '—'}</b>
+              </div>
+              <div>
+                <span>Tickets sold</span>
+                <b>{t ? count(t.tickets) : '—'}</b>
+              </div>
+              <div>
+                <span>Sales</span>
+                <b>{t ? money(t.sales) : '—'}</b>
+              </div>
+              <div>
+                <span>Winnings paid</span>
+                <b>{t ? money(t.winnings) : '—'}</b>
+              </div>
+              <div>
+                <span>Balance owed</span>
+                <b>{t ? money(t.balance) : '—'}</b>
+              </div>
+            </div>
+            <Table<SummaryRow>
+              rowKey={(r) => `${r.game}-${r.shopId ?? ''}-${r.drawId ?? ''}-${r.drawDate ?? ''}`}
+              size="middle"
+              loading={summary.isFetching}
+              dataSource={summary.data?.data.rows ?? []}
+              scroll={{ x: 900 }}
+              pagination={{ pageSize: 50, hideOnSinglePage: true }}
+              locale={{ emptyText: 'No shop sales in this period' }}
+              columns={[...firstColumns, ...figures] as never}
+            />
+          </>
+        ) : view === 'tickets' ? (
+          <Table<TicketLine>
+            rowKey="id"
+            size="middle"
+            loading={tickets.isFetching}
+            dataSource={tickets.data?.data ?? []}
+            scroll={{ x: 1100 }}
+            pagination={paging((tickets.data?.meta?.total as number | undefined) ?? 0)}
+            locale={{ emptyText: 'No shop tickets in this period' }}
+            columns={[
+              { title: 'Bill', dataIndex: 'billNo', className: 'tabular' },
+              { title: 'Shop', dataIndex: 'shopName' },
+              {
+                title: 'Draw',
+                render: (_, r) => (
+                  <span>
+                    {r.lottery ?? '—'}
+                    <div className="muted text-xs">
+                      {date(r.drawDate)} · {time(r.drawTime)}
+                    </div>
+                  </span>
+                ),
+              },
+              {
+                title: 'Ticket',
+                render: (_, r) => (
+                  <span>
+                    <span className="mono-number">{r.number}</span>{' '}
+                    <Tag>
+                      {r.gameType} · {r.position}
+                    </Tag>
+                  </span>
+                ),
+              },
+              { title: 'Count', dataIndex: 'count', align: 'right', render: count },
+              { title: 'Amount', dataIndex: 'amount', align: 'right', render: money },
+              { title: 'Winnings', dataIndex: 'winnings', align: 'right', render: money },
+              {
+                title: 'Result',
+                dataIndex: 'result',
+                render: (r: Result) => (
+                  <Tag color={RESULT_VIEW[r].color} icon={RESULT_VIEW[r].icon}>
+                    {RESULT_VIEW[r].label}
+                  </Tag>
+                ),
+              },
+              { title: 'Sold at', dataIndex: 'soldAt', render: (v: string) => dateTime(v) },
+            ]}
+          />
+        ) : (
+          <Table<Bill>
+            rowKey="id"
+            size="middle"
+            loading={bills.isFetching}
+            dataSource={bills.data?.data ?? []}
+            scroll={{ x: 900 }}
+            pagination={paging((bills.data?.meta?.total as number | undefined) ?? 0)}
+            locale={{ emptyText: 'No bills in this period' }}
+            columns={[
+              { title: 'Bill', dataIndex: 'billNo', className: 'tabular' },
+              { title: 'Shop', dataIndex: 'shopName' },
+              { title: 'Game', dataIndex: 'game', render: gameLabel },
+              {
+                title: 'Status',
+                dataIndex: 'status',
+                render: (s: Bill['status']) =>
+                  s === 'sold' ? (
+                    <Tag color="success" icon={<CheckCircleFilled />}>
+                      Sold
+                    </Tag>
+                  ) : (
+                    <Tag icon={<ClockCircleOutlined />}>Number taken, not sold</Tag>
+                  ),
+              },
+              { title: 'Tickets', dataIndex: 'tickets', align: 'right', render: count },
+              { title: 'Total', dataIndex: 'total', align: 'right', render: money },
+              { title: 'Sold at', dataIndex: 'soldAt', render: (v: string | null) => (v ? dateTime(v) : '—') },
+            ]}
+          />
+        )}
+      </Card>
+    </>
+  );
+}

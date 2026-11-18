@@ -167,6 +167,189 @@ export async function ticketReport(game: Game, filter: ReportFilter, page: Pagin
 }
 
 // ---------------------------------------------------------------------------
+// One row per ticket line, with its customer (agent panel "Tickets")
+// ---------------------------------------------------------------------------
+
+export type TicketStatus = 'won' | 'lost' | 'waiting';
+
+const RESULT_TABLE = { digits: 'draw_results', kubera: 'kubera_draw_results' } as const;
+
+/** Lines with their draw, customer and lottery; `status` = won (paid), lost (result out) or waiting. */
+function ticketLines(game: Game, filter: ReportFilter, status?: TicketStatus) {
+  const declared = db(`${RESULT_TABLE[game]} as r`).select(db.raw('1')).whereRaw('r.game_name = CAST(l.id AS CHAR)');
+  const query = lines(game, filter);
+  if (status === 'won') query.where('d.winning_amount', '>', 0);
+  if (status === 'lost')
+    query.where((q) => q.where('d.winning_amount', '<=', 0).orWhereNull('d.winning_amount')).whereExists(declared);
+  if (status === 'waiting')
+    query.where((q) => q.where('d.winning_amount', '<=', 0).orWhereNull('d.winning_amount')).whereNotExists(declared);
+  return { query, declared };
+}
+
+/**
+ * Every ticket line of the filtered customers, newest first: who bought, which
+ * draw, position, number, game type / tier, count, amount, winnings and status.
+ * Totals cover all rows of the filter (not only the page).
+ */
+export async function customerTickets(
+  game: Game,
+  filter: ReportFilter,
+  page: Pagination | null,
+  status?: TicketStatus,
+) {
+  const { query, declared } = ticketLines(game, filter, status);
+  const list = query
+    .clone()
+    .leftJoin('ticket_category as tc', 'tc.id', 'l.sub_category')
+    .select(
+      'd.id',
+      'd.user_id',
+      's.user_name',
+      's.mobileNo',
+      'l.id as draw_id',
+      'l.draw_date',
+      'l.draw_time',
+      'l.sub_category',
+      'tc.sub_category as category_name',
+      'd.selected_position',
+      'd.number',
+      'd.game_type',
+      'd.count',
+      'd.amount',
+      'd.winning_amount',
+      'd.created_at',
+      db.raw(`EXISTS(${declared.toQuery()}) AS declared`),
+    )
+    .orderBy('d.id', 'desc');
+  if (game === 'digits') {
+    list
+      .leftJoin('3d_price_selections as ps3', 'ps3.id', 'd.3d_id')
+      .leftJoin('4d_price_selections as ps4', 'ps4.id', 'd.4d_id')
+      .select(db.raw('COALESCE(ps3.type_name, ps4.type_name) AS tier_name'));
+  }
+
+  const [rows, totalsRow, count] = await Promise.all([
+    page ? list.clone().offset(toOffset(page).offset).limit(toOffset(page).limit) : list.clone().limit(50_000),
+    query.clone().select(SUMS).first(),
+    query.clone().count({ n: '*' }).first(),
+  ]);
+  const total = Number((count as { n?: number | string } | undefined)?.n ?? 0);
+  return {
+    rows: (rows as Record<string, unknown>[]).map((r) => {
+      const winnings = legacyMoney(r.winning_amount as string | null);
+      return {
+        id: Number(r.id),
+        userId: Number(r.user_id),
+        customerName: (r.user_name as string | null) ?? null,
+        customerMobile: (r.mobileNo as string | null) ?? null,
+        drawId: Number(r.draw_id),
+        drawDate: time(r.draw_date),
+        drawTime: time(r.draw_time),
+        subCategoryId: Number(r.sub_category),
+        category: ((r.category_name as string | null) ?? '').trim() || null,
+        position: r.selected_position as string,
+        number: r.number as string,
+        gameType: (r.game_type as string) || null,
+        ...(game === 'digits' ? { tierName: ((r.tier_name as string | null) ?? '').trim() || null } : {}),
+        count: Number(r.count),
+        amount: money(legacyMoney(r.amount as string | null)),
+        winnings: money(winnings),
+        status: (winnings.gt(0) ? 'won' : Number(r.declared) ? 'lost' : 'waiting') as TicketStatus,
+        boughtAt: time(r.created_at),
+      };
+    }),
+    totals: figures(totalsRow as SumRow | undefined),
+    meta: page ? pageMeta(page, total) : undefined,
+  };
+}
+
+/**
+ * One row per customer who bought in the period ("who bought"): tickets, sales,
+ * winnings and the last purchase; `game` 'all' adds digits and Kubera together.
+ */
+export async function buyersReport(game: Game | 'all', filter: ReportFilter) {
+  const games: Game[] = game === 'all' ? ['digits', 'kubera'] : [game];
+  const parts = await Promise.all(
+    games.map(
+      (g) =>
+        lines(g, filter)
+          .select(
+            'd.user_id',
+            db.raw('MAX(s.user_name) AS customer_name'),
+            db.raw('MAX(s.mobileNo) AS customer_mobile'),
+            db.raw('COUNT(*) AS line_count'),
+            db.raw('MAX(d.created_at) AS last_bought'),
+            ...SUMS,
+          )
+          .groupBy('d.user_id') as Promise<
+          (SumRow & {
+            user_id: number;
+            customer_name: string | null;
+            customer_mobile: string | null;
+            line_count: number | string;
+            last_bought: unknown;
+          })[]
+        >,
+    ),
+  );
+  const byUser = new Map<
+    number,
+    {
+      name: string | null;
+      mobile: string | null;
+      lines: number;
+      count: number;
+      sales: Money;
+      winnings: Money;
+      last: string | null;
+    }
+  >();
+  for (const row of parts.flat()) {
+    const id = Number(row.user_id);
+    const entry = byUser.get(id) ?? {
+      name: row.customer_name,
+      mobile: row.customer_mobile,
+      lines: 0,
+      count: 0,
+      sales: legacyMoney('0'),
+      winnings: legacyMoney('0'),
+      last: null,
+    };
+    entry.lines += Number(row.line_count);
+    entry.count += Number(row.count);
+    entry.sales = entry.sales.plus(legacyMoney(row.sales));
+    entry.winnings = entry.winnings.plus(legacyMoney(row.winnings));
+    const last = time(row.last_bought);
+    if (last && (!entry.last || last > entry.last)) entry.last = last;
+    byUser.set(id, entry);
+  }
+  const rows = [...byUser.entries()]
+    .map(([userId, e]) => ({
+      userId,
+      customerName: e.name,
+      customerMobile: e.mobile,
+      purchases: e.lines,
+      tickets: e.count,
+      sales: money(e.sales),
+      winnings: money(e.winnings),
+      balance: money(e.sales.minus(e.winnings)),
+      lastBoughtAt: e.last,
+    }))
+    .sort((a, b) => Number(b.sales) - Number(a.sales) || a.userId - b.userId);
+  const sum = (key: 'sales' | 'winnings') => rows.reduce((t, r) => t.plus(legacyMoney(r[key])), legacyMoney('0'));
+  return {
+    rows,
+    totals: {
+      buyers: rows.length,
+      tickets: rows.reduce((t, r) => t + r.tickets, 0),
+      sales: money(sum('sales')),
+      winnings: money(sum('winnings')),
+      balance: money(sum('sales').minus(sum('winnings'))),
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // History: sales and winnings per agent (PHP get_shop_digit_history / kubera)
 // ---------------------------------------------------------------------------
 
@@ -399,4 +582,9 @@ export async function commissionBalances(agentId?: number) {
     commissionEarned: money(legacyMoney(r.commission_earned)),
     commissionRate: r.commission_rate === null ? null : String(r.commission_rate),
   }));
+}
+
+/** Whether the customer joined with this agent's referral code (agent panel filters). */
+export async function isCustomerOf(agentId: number, userId: number): Promise<boolean> {
+  return Boolean(await db('users').where({ id: userId, agent_id: agentId }).first('id'));
 }

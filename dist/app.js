@@ -13,6 +13,7 @@ import { metricsHandler, metricsMiddleware } from './observability/metrics.js';
 import { requestContext, requestLogger } from './middleware/request-logger.js';
 import { createLegacyRouter, createV1Router } from './routes.js';
 import { mountAdminUi } from './admin-ui.js';
+import { legacyShopRouter } from './legacy/shop/shop.legacy.js';
 export function createApp() {
     const app = express();
     app.disable('x-powered-by');
@@ -67,6 +68,8 @@ export function createApp() {
     app.use(env.API_V1_PREFIX, createV1Router());
     if (env.LEGACY_ROUTES_ENABLED)
         app.use(env.LEGACY_PREFIX, createLegacyRouter());
+    if (env.SHOP_LEGACY_ROUTES_ENABLED)
+        app.use(env.SHOP_LEGACY_PREFIX, legacyShopRouter);
     // Admin / agent web panel at / (after every API route, so it never shadows one)
     mountAdminUi(app);
     app.use(notFoundHandler);

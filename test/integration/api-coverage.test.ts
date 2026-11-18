@@ -139,9 +139,14 @@ describe.skipIf(!database.ok)('API coverage (secondary endpoints)', () => {
     ids.kuberaPrice = kubera.body.data.id;
     expect((await api('patch', `/admin/kubera-prices/${ids.kuberaPrice}`).send({ price: '15' })).status).toBe(200);
     expect((await api('get', '/agent/kubera-prices', t.agent)).body.data).toHaveLength(1);
+    // the agent's own prize amount is not what is paid (the admin prize is), so it may change
     expect(
       (await api('patch', `/agent/kubera-prices/${ids.kuberaPrice}`, t.agent).send({ winAmount: '160' })).status,
     ).toBe(200);
+    // plan P2 / D3: a price that makes the admin prize pay back more than 70 % is refused (₹100 on ₹13 = 76.9 %)
+    expect((await api('patch', `/agent/kubera-prices/${ids.kuberaPrice}`, t.agent).send({ price: '13' })).status).toBe(
+      422,
+    );
 
     const tables = (await api('get', '/agent/price-tables', t.agent)).body.data;
     const dear = tables.find((x: { subCategoryId: number }) => x.subCategoryId === 7);

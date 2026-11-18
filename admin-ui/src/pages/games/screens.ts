@@ -6,3 +6,4 @@ export { PriceTablesPage } from './PriceTablesPage';
 export { DrawsPage } from '../draws/DrawsPage';
 export { DrawTemplatesPage } from '../draws/DrawTemplatesPage';
 export { ResultsPage } from '../results/ResultsPage';
+export { ResultSourcesPage } from '../draws/ResultSourcesPage';

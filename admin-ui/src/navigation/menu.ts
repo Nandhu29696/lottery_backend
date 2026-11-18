@@ -31,6 +31,7 @@ export type IconName =
   | 'money'
   | 'customers'
   | 'agents'
+  | 'shops'
   | 'reports'
   | 'content'
   | 'system'
@@ -94,6 +95,13 @@ export const ADMIN_MENU: MenuGroup[] = [
         summary: 'Digit draws with sales and result status',
       },
       { path: '/draws/kubera', title: 'Kubera draws', access: LOOKUP, phase: 'A5', summary: 'Kubera draws of a day' },
+      {
+        path: '/draws/result-sources',
+        title: 'Result sources',
+        access: ['catalogue.manage', 'results.view', 'results.declare'],
+        phase: 'P3',
+        summary: 'Official draw or server random draw, per lottery',
+      },
     ],
   },
   {
@@ -202,6 +210,34 @@ export const ADMIN_MENU: MenuGroup[] = [
     ],
   },
   {
+    key: 'shops',
+    title: 'Shops',
+    icon: 'shops',
+    screens: [
+      {
+        path: '/shops',
+        title: 'Shops',
+        access: ['shops.view', 'shops.manage', 'reports.finance'],
+        phase: 'P4',
+        summary: 'Shop counters: register, activate / deactivate, region and area, device',
+      },
+      {
+        path: '/shops/sales',
+        title: 'Shop sales',
+        access: ['shops.view', 'reports.finance'],
+        phase: 'P4',
+        summary: 'Bills, tickets, sales, winnings and balance per shop, draw or day',
+      },
+      {
+        path: '/shops/regions',
+        title: 'Regions and areas',
+        access: ['shops.view', 'shops.manage', 'reports.finance'],
+        phase: 'P4',
+        summary: 'Where shops are',
+      },
+    ],
+  },
+  {
     key: 'reports',
     title: 'Reports',
     icon: 'reports',
@@ -240,6 +276,20 @@ export const ADMIN_MENU: MenuGroup[] = [
         access: ['reports.finance'],
         phase: 'A7',
         summary: 'Per lottery and draw time',
+      },
+      {
+        path: '/reports/payback',
+        title: 'Payback & profit',
+        access: ['dashboard.finance', 'reports.finance'],
+        phase: 'P2',
+        summary: 'Winnings, agent commission and profit of declared draws against the target',
+      },
+      {
+        path: '/reports/prize-review',
+        title: 'Prize review',
+        access: ['catalogue.manage', 'dashboard.finance', 'reports.finance'],
+        phase: 'P2',
+        summary: 'Payback of every prize table with prizes for the target',
       },
     ],
   },
@@ -320,6 +370,20 @@ export const AGENT_MENU: MenuGroup[] = [
         access: 'agent',
         phase: 'A8',
         summary: 'Customers who joined with my referral code',
+      },
+      {
+        path: '/agent/tickets',
+        title: 'Tickets',
+        access: 'agent',
+        phase: 'P1',
+        summary: 'Every ticket my customers bought',
+      },
+      {
+        path: '/agent/buyers',
+        title: 'Buyers',
+        access: 'agent',
+        phase: 'P1',
+        summary: 'Who bought, how many tickets and for how much',
       },
       {
         path: '/agent/transactions',

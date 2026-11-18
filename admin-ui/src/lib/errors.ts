@@ -2,9 +2,13 @@ import type { FormInstance } from 'antd';
 import { ApiError } from '../api/client';
 
 /** Field errors of a 422 response in the shape antd's form.setFields() expects. */
-export function fieldErrorsFor(error: unknown): { name: string[]; errors: string[] }[] {
+export function fieldErrorsFor(error: unknown): { name: (string | number)[]; errors: string[] }[] {
   if (!(error instanceof ApiError)) return [];
-  return error.fieldErrors.map((d) => ({ name: d.path.split('.'), errors: [d.message] }));
+  // "tiers3d.0.winAbc" → ['tiers3d', 0, 'winAbc']: list positions are numbers in antd form names
+  return error.fieldErrors.map((d) => ({
+    name: d.path.split('.').map((part) => (/^\d+$/.test(part) ? Number(part) : part)),
+    errors: [d.message],
+  }));
 }
 
 /** One line for a toast: the server's message (codes are for code, messages for people). */

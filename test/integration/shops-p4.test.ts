@@ -1,0 +1,439 @@
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+
+/**
+ * Plan P4 (CUSTOMER_AGENT_SHOP_PLAN.md §3): shops end to end — regions and areas,
+ * registration and activation, bill numbers, selling digit and Kubera bills through the
+ * shop app's compatibility routes, payment from the declared result, reports, and the
+ * token-secured shop API. Everything happens on its own draws dated 2001-01-05 with a
+ * frozen clock, so nothing appears in the live catalogue; all rows are removed afterwards.
+ */
+process.env.SHOP_LEGACY_ROUTES_ENABLED = 'true';
+
+const { createApp } = await import('../../src/app.js');
+const { db, pingDatabase } = await import('../../src/db/knex.js');
+const { issueTokens } = await import('../../src/modules/auth/tokens.service.js');
+const { fixedClock, setClock } = await import('../../src/common/time.js');
+const { loadDigitPricing } = await import('../../src/modules/orders/digit-pricing.js');
+
+const app = createApp();
+const database = await pingDatabase();
+const DAY = '2001-01-05';
+const MOBILE = '6300000095';
+const DEVICE = 'p4dev1';
+const REGION = 'P4 Test Region';
+const t = { admin: '' };
+const ids = { region: 0, area: 0, shop: 0, digits: 0, kubera: 0 };
+const price = { oneD: '', twoD: '', tierId: 0, tierPrice: '', tierBc: '', prize1D: '', kubera: '', kuberaWin: '' };
+
+const at = (time: string) => setClock(fixedClock(`${DAY} ${time}`));
+const shopApi = (path: string, body: Record<string, unknown> = {}) =>
+  request(app).post(`/admin/auth/${path}`).type('form').send(body);
+const shopJson = (path: string, body: Record<string, unknown>) => request(app).post(`/admin/auth/${path}`).send(body);
+const api = (method: 'get' | 'post' | 'put' | 'patch' | 'delete', url: string, token = t.admin) =>
+  request(app)[method](`/api/v1${url}`).set('Authorization', `Bearer ${token}`);
+
+async function cleanup() {
+  const shops = (await db('api_shops').where('mobile', MOBILE).pluck('id')) as number[];
+  if (shops.length) {
+    for (const table of [
+      'api_shop_digit_lines',
+      'api_shop_kubera_lines',
+      'api_shop_bills',
+      'api_shop_bill_sequences',
+    ]) {
+      await db(table).whereIn('shop_id', shops).delete();
+    }
+    await db('api_shops').whereIn('id', shops).delete();
+  }
+  const regions = (await db('api_shop_regions').where('name', REGION).pluck('id')) as number[];
+  if (regions.length) {
+    await db('api_shop_areas').whereIn('region_id', regions).delete();
+    await db('api_shop_regions').whereIn('id', regions).delete();
+  }
+  const digit = (await db('lotterygames').where({ draw_date: DAY, sub_category: '7' }).pluck('id')) as number[];
+  const kubera = (await db('kubera_lotterygames').where({ draw_date: DAY, sub_category: '2' }).pluck('id')) as number[];
+  for (const [kind, list, results, table] of [
+    ['digits', digit, 'draw_results', 'lotterygames'],
+    ['kubera', kubera, 'kubera_draw_results', 'kubera_lotterygames'],
+  ] as const) {
+    if (!list.length) continue;
+    await db('api_result_draws').where('draw_kind', kind).whereIn('draw_id', list).delete();
+    await db(results).whereIn('game_name', list.map(String)).delete();
+    const settlements = (await db('api_settlements')
+      .where('draw_kind', kind)
+      .whereIn('draw_id', list)
+      .pluck('id')) as number[];
+    if (settlements.length) {
+      await db('api_settlement_credits').whereIn('settlement_id', settlements).delete();
+      await db('api_settlements').whereIn('id', settlements).delete();
+    }
+    await db(table).whereIn('id', list).delete();
+  }
+}
+
+describe.skipIf(!database.ok)('Plan P4: shops', () => {
+  beforeAll(async () => {
+    setClock(null);
+    await cleanup();
+    t.admin = (await issueTokens({ type: 'admin', id: 1, role: 'super_admin' })).accessToken;
+    ids.digits = Number(
+      (
+        await db('lotterygames').insert({
+          category: '1',
+          sub_category: '7',
+          draw_date: DAY,
+          start_time: '08:00:00',
+          end_time: '12:55:00',
+          draw_time: '13:05:00',
+          created_at: '2001-01-04 00:00:00',
+        })
+      )[0],
+    );
+    ids.kubera = Number(
+      (
+        await db('kubera_lotterygames').insert({
+          category: '3',
+          sub_category: '2',
+          draw_date: DAY,
+          start_time: '09:00:00',
+          end_time: '10:17:00',
+          draw_time: '10:20:00',
+          created_at: '2001-01-04 00:00:00',
+        })
+      )[0],
+    );
+    const pricing = await loadDigitPricing('7', 0);
+    const tier = [...pricing.sellable3d.values()][0]!;
+    price.oneD = String(Number(pricing.adminTable!['1D_price']));
+    price.twoD = String(Number(pricing.adminTable!['2D_price']));
+    price.prize1D = pricing.adminTable!['1D_amount'];
+    price.tierId = tier.id;
+    price.tierPrice = String(Number(tier.ticket_price));
+    price.tierBc = tier.win_amount_bc;
+    const k = await db('kubera_tickets').where({ category: '2', agent_id: 0 }).orderBy('id').first();
+    price.kubera = String(Number(k.price_amount));
+    price.kuberaWin = k.win_amount;
+  });
+
+  afterEach(() => setClock(null));
+  afterAll(async () => {
+    setClock(null);
+    await cleanup();
+  });
+
+  it('regions and areas are managed by the admin and listed to the app', async () => {
+    const region = await api('post', '/admin/shop-regions').send({ name: REGION });
+    expect(region.status).toBe(201);
+    ids.region = region.body.data.id;
+    expect((await api('post', '/admin/shop-regions').send({ name: REGION })).body.error.code).toBe('DUPLICATE_NAME');
+    const area = await api('post', '/admin/shop-areas').send({ name: 'P4 Area', regionId: ids.region });
+    expect(area.status).toBe(201);
+    ids.area = area.body.data.id;
+
+    const regions = (await request(app).get('/admin/auth/get_regions')).body;
+    expect(regions.status).toBe('1');
+    expect(regions.data).toContainEqual({ id: String(ids.region), region_name: REGION });
+    expect((await shopApi('get_areas', { region_id: ids.region })).body).toEqual({
+      status: '1',
+      message: 'Success',
+      data: [{ id: String(ids.area), area_name: 'P4 Area' }],
+    });
+    expect((await shopApi('get_areas')).body).toMatchObject({ status: '0', message: 'Region ID is required' });
+    // a region with areas cannot be deleted
+    expect((await api('delete', `/admin/shop-regions/${ids.region}`)).status).toBe(409);
+  });
+
+  it('a shop registers from the app and cannot sign in or sell until the admin activates it', async () => {
+    const reg = await shopApi('register_shop', {
+      name: 'P4 Shop',
+      mobile: MOBILE,
+      unique_id: DEVICE,
+      region_id: ids.region,
+      area_id: ids.area,
+      unique_name: 'zq9',
+    });
+    expect(reg.body).toMatchObject({
+      status: '1',
+      message: 'Successfully Registered',
+      shop_name: 'P4 Shop',
+      unique_name: 'ZQ9',
+      region_name: REGION,
+      area_name: 'P4 Area',
+    });
+    ids.shop = Number(reg.body.user_id);
+    const again = await shopApi('register_shop', {
+      name: 'X',
+      mobile: MOBILE,
+      unique_id: 'd',
+      region_id: ids.region,
+      area_id: ids.area,
+      unique_name: 'AB1',
+    });
+    expect(again.body).toEqual({ status: '0', message: 'Mobile Number Already Exists' });
+
+    expect((await shopApi('shop_login', { mobile: MOBILE, unique_id: DEVICE })).body).toEqual({
+      status: '0',
+      message: 'Shop Not Activated Yet',
+    });
+    expect((await shopApi('check_shop_status', { user_id: ids.shop })).body.status).toBe('0');
+    expect((await shopApi('generate_bill_no', { user_id: ids.shop })).body).toEqual({
+      status: '0',
+      message: 'Shop Not Activated Yet',
+    });
+
+    const activate = await api('patch', `/admin/shops/${ids.shop}`).send({ status: 1 });
+    expect(activate.body.data.action).toBe('shop.activate');
+    const login = await shopApi('shop_login', { mobile: MOBILE, unique_id: DEVICE });
+    expect(login.body).toMatchObject({
+      status: '1',
+      message: 'Successfully Login',
+      user_id: String(ids.shop),
+      area_name: 'P4 Area',
+    });
+    expect((await shopApi('shop_login', { mobile: MOBILE, unique_id: 'other1' })).body.message).toBe(
+      'Login Failed. Invalid Mobile Number/Unique ID',
+    );
+    expect((await shopApi('check_shop_status', { user_id: ids.shop })).body).toEqual({
+      status: '1',
+      message: 'Shop Activated',
+    });
+    const list = await api('get', `/admin/shops?q=${MOBILE}`);
+    expect(list.body.data[0]).toMatchObject({ id: ids.shop, uniqueName: 'ZQ9', regionName: REGION, status: 1 });
+  });
+
+  it('bill numbers follow the PHP format and are never handed out twice, even in parallel', async () => {
+    at('09:30:00');
+    const bills = await Promise.all(
+      Array.from({ length: 6 }, () => shopApi('generate_bill_no', { user_id: ids.shop })),
+    );
+    const numbers = bills.map((b) => b.body.bill_no as string);
+    expect(new Set(numbers).size).toBe(6);
+    for (const n of numbers) expect(n).toMatch(/^010105ZQ90\d{3}$/);
+    expect(numbers.map((n) => Number(n.slice(-4))).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6]);
+    // Kubera has its own series
+    expect((await shopApi('generate_bill_no_kubera', { user_id: ids.shop })).body.bill_no).toBe('010105ZQ90001');
+  });
+
+  it('sells a digit bill at the server prices and refuses a wrong price, a used bill, an unknown bill and an inactive shop', async () => {
+    at('09:40:00');
+    const games = await shopApi('get_digitgame_details', { id: ids.digits, user_id: ids.shop });
+    expect(games.body.status).toBe('1');
+    expect(games.body.game_details[0]).toMatchObject({
+      game_id: String(ids.digits),
+      '1D': { ticket_price: expect.any(String) },
+    });
+    expect(games.body.game_details[0]['3D']).toContainEqual(expect.objectContaining({ '3d_id': String(price.tierId) }));
+
+    const bill = (await shopApi('generate_bill_no', { user_id: ids.shop })).body.bill_no as string;
+    const tickets = {
+      '1D': [{ number: '5', position: 'A', count: 2, amount: Number(price.oneD), id_3d_4d: null }],
+      '2D': [{ number: '12', position: 'AB', count: 1, amount: Number(price.twoD), id_3d_4d: null }],
+      '3D': [{ number: '312', position: 'ABC', count: 1, amount: Number(price.tierPrice), id_3d_4d: price.tierId }],
+      '4D': null,
+    };
+    const sale = { userId: ids.shop, game_id: ids.digits, bill_no: bill, created_at: '1999-01-01 00:00:00', tickets };
+    const total = 2 * Number(price.oneD) + Number(price.twoD) + Number(price.tierPrice);
+
+    const wrongPrice = await shopJson('add_digit_bulk_tickets', {
+      ...sale,
+      tickets: { ...tickets, '1D': [{ ...tickets['1D'][0], amount: Number(price.oneD) + 1 }] },
+    });
+    expect(wrongPrice.body.status).toBe(0);
+    expect(wrongPrice.body.message).toMatch(/Ticket price is/);
+
+    const ok = await shopJson('add_digit_bulk_tickets', sale);
+    expect(ok.body).toEqual({
+      status: 1,
+      message: 'Tickets Purchased Successfully',
+      total_tickets: 4,
+      grand_total: total,
+    });
+    const stored = await db('api_shop_bills').where({ game: 'digits', bill_no: bill }).first();
+    expect(stored).toMatchObject({ status: 'sold', shop_id: ids.shop, draw_id: ids.digits, ticket_count: 4 });
+    expect(String(stored.sold_at)).not.toContain('1999'); // server clock, not the app's
+    expect(Number(stored.total)).toBe(total);
+
+    expect((await shopJson('add_digit_bulk_tickets', sale)).body).toEqual({
+      status: 0,
+      message: 'This bill number has already been used',
+    });
+    expect((await shopJson('add_digit_bulk_tickets', { ...sale, bill_no: '010105ZQ99999' })).body.message).toMatch(
+      /Invalid bill number/,
+    );
+    const bad = await shopJson('add_digit_bulk_tickets', {
+      ...sale,
+      bill_no: (await shopApi('generate_bill_no', { user_id: ids.shop })).body.bill_no,
+      tickets: { '1D': [{ number: '55', position: 'A', count: 1, amount: Number(price.oneD) }] },
+    });
+    expect(bad.body).toEqual({ status: 0, message: 'Invalid number length for 55' });
+
+    await api('patch', `/admin/shops/${ids.shop}`).send({ status: 0, statusReason: 'test' });
+    const inactive = await shopJson('add_digit_bulk_tickets', {
+      ...sale,
+      bill_no: bill.slice(0, -4) + '0001',
+    });
+    expect(inactive.body).toEqual({ status: 0, message: 'Shop Not Activated Yet' });
+    await api('patch', `/admin/shops/${ids.shop}`).send({ status: 1 });
+  });
+
+  it('sells a Kubera bill; sales close at the draw’s end time', async () => {
+    at('09:45:00');
+    const active = await shopApi('get_kubera_active_games', { user_id: ids.shop });
+    expect(active.body.status).toBe(true);
+    const bill = (await shopApi('generate_bill_no_kubera', { user_id: ids.shop })).body.bill_no as string;
+    const sale = {
+      userId: ids.shop,
+      game_id: ids.kubera,
+      bill_no: bill,
+      created_at: '2001-01-05 09:45:00',
+      tickets: [
+        { selected_position: 'A', number: '3', count: 4, amount: Number(price.kubera) },
+        { selected_position: 'B', number: '7', count: 1, amount: Number(price.kubera) },
+      ],
+    };
+    expect((await shopJson('add_kubera_bulk_tickets', sale)).body).toEqual({
+      status: true,
+      message: 'Tickets purchased successfully!',
+      total_tickets: 5,
+      grand_total: 5 * Number(price.kubera),
+    });
+    at('10:17:00');
+    const late = await shopJson('add_kubera_bulk_tickets', {
+      ...sale,
+      bill_no: (await shopApi('generate_bill_no_kubera', { user_id: ids.shop })).body.bill_no,
+    });
+    expect(late.body).toEqual({ status: false, message: 'The game has ended / closed' });
+  });
+
+  it('shop tickets count in the exposure of the draw', async () => {
+    const exposure = await api('get', `/admin/draws/${ids.digits}/exposure`);
+    expect(exposure.body.data).toMatchObject({ ticketsSoFar: 4 });
+    expect(exposure.body.data.rows).toContainEqual(
+      expect.objectContaining({ game: '1D', position: 'A', number: '5', tickets: 2 }),
+    );
+  });
+
+  it('declared results pay shop tickets with the admin prizes; corrections and deletions recompute them', async () => {
+    at('10:30:00');
+    const drawn = await api('post', `/admin/kubera-draws/${ids.kubera}/result/random-draw`);
+    const numbers = Object.fromEntries(
+      (drawn.body.data.value as string).split(',').map((p) => p.split('=') as [string, string]),
+    );
+    const kuberaDeclared = await api('post', `/admin/kubera-draws/${ids.kubera}/result`).send({ numbers });
+    expect(kuberaDeclared.status).toBe(201);
+    const kuberaWin =
+      (numbers.A === '3' ? 4 : 0) * Number(price.kuberaWin) + (numbers.B === '7' ? 1 : 0) * Number(price.kuberaWin);
+    expect(Number(kuberaDeclared.body.data.settlement.shop.shopWinnings)).toBe(kuberaWin);
+
+    at('12:56:00');
+    const closed = await shopJson('add_digit_bulk_tickets', {
+      userId: ids.shop,
+      game_id: ids.digits,
+      bill_no: (await shopApi('generate_bill_no', { user_id: ids.shop })).body.bill_no,
+      tickets: { '1D': [{ number: '1', position: 'A', count: 1, amount: Number(price.oneD) }] },
+    });
+    expect(closed.body).toEqual({ status: 0, message: 'The game has ended / closed' });
+
+    at('13:10:00');
+    const reference = 'Dear Lottery test draw 05-01-2001';
+    const declared = await api('post', `/admin/draws/${ids.digits}/result`).send({
+      winningNumber: '4512',
+      officialReference: reference,
+    });
+    expect(declared.status).toBe(201);
+    // 1D A 5 wins twice; 3D 312 matches the last two digits (12); 2D AB 12 loses (51)
+    const expected = 2 * Number(price.prize1D) + Math.trunc(Number(price.tierBc));
+    expect(declared.body.data.settlement.shop).toEqual({
+      shopWinnings: expected.toFixed(2),
+      shopWinningLines: Number(price.tierBc) > 0 ? 2 : 1,
+    });
+
+    const corrected = await api('put', `/admin/draws/${ids.digits}/result`).send({
+      winningNumber: '0000',
+      officialReference: reference,
+    });
+    expect(corrected.body.data.settlement.shop).toEqual({ shopWinnings: '0.00', shopWinningLines: 0 });
+    await api('put', `/admin/draws/${ids.digits}/result`).send({ winningNumber: '4512', officialReference: reference });
+    const lines = await db('api_shop_digit_lines').where('draw_id', ids.digits).sum({ w: 'winning_amount' }).first();
+    expect(Number(lines?.w)).toBe(expected);
+  });
+
+  it('reports: the shop’s account report includes Kubera; the admin sees sales, winnings and balance per shop', async () => {
+    at('13:30:00');
+    const digitSales = 2 * Number(price.oneD) + Number(price.twoD) + Number(price.tierPrice);
+    const kuberaSales = 5 * Number(price.kubera);
+    const shopWin = await db('api_shop_digit_lines').where('shop_id', ids.shop).sum({ w: 'winning_amount' }).first();
+    const kuberaWin = await db('api_shop_kubera_lines').where('shop_id', ids.shop).sum({ w: 'winning_amount' }).first();
+    const winnings = Number(shopWin?.w) + Number(kuberaWin?.w);
+
+    const report = await shopApi('get_shop_account_report', { user_id: ids.shop, from_date: DAY, to_date: DAY });
+    expect(report.body.status).toBe(true);
+    expect(report.body.data[0].games).toHaveLength(2);
+    expect(report.body.overall_total).toEqual({
+      sales: (digitSales + kuberaSales).toFixed(2),
+      winning: winnings.toFixed(2),
+      balance: (digitSales + kuberaSales - winnings).toFixed(2),
+    });
+    expect(
+      (await shopApi('get_shop_account_report', { user_id: ids.shop, from_date: DAY, to_date: '2000-01-01' })).body
+        .message,
+    ).toBe('From date cannot be greater than To date');
+
+    const today = await shopApi('get_digits_today_tickets', { user_id: ids.shop, sub_category: 7 });
+    expect(today.body).toMatchObject({ status: 1, total_count: 4, draw_date: '05-01-2001' });
+    expect(Object.keys(today.body.tickets)).toEqual(['08:00 AM - 01:05 PM']);
+    const kubera = await shopApi('get_kubera_today_tickets', { user_id: ids.shop });
+    expect(kubera.body.status).toBe(true);
+    expect(kubera.body.results[0].total_count).toBe(5);
+    expect(kubera.body.results[0].tickets['09:00 AM - 10:17 AM'][0].status).toMatch(/^(Won|Lost)$/);
+
+    const summary = await api('get', `/admin/shop-reports/summary?from=${DAY}&to=${DAY}&shopId=${ids.shop}`);
+    expect(summary.body.data.rows).toEqual([
+      expect.objectContaining({
+        shopId: ids.shop,
+        game: 'all',
+        bills: 2,
+        tickets: 9,
+        sales: (digitSales + kuberaSales).toFixed(2),
+        winnings: winnings.toFixed(2),
+        balance: (digitSales + kuberaSales - winnings).toFixed(2),
+      }),
+    ]);
+    const byDraw = await api('get', `/admin/shop-reports/summary?from=${DAY}&to=${DAY}&shopId=${ids.shop}&group=draw`);
+    expect(byDraw.body.data.rows).toHaveLength(2);
+    const tickets = await api(
+      'get',
+      `/admin/shop-reports/tickets?from=${DAY}&to=${DAY}&shopId=${ids.shop}&game=digits`,
+    );
+    expect(tickets.body.meta.total).toBe(3);
+    expect(tickets.body.data.find((r: { position: string }) => r.position === 'AB').result).toBe('not_won');
+    const csv = await api(
+      'get',
+      `/admin/shop-reports/tickets?from=${DAY}&to=${DAY}&shopId=${ids.shop}&game=kubera&format=csv`,
+    );
+    expect(csv.headers['content-type']).toContain('text/csv');
+    const bills = await api('get', `/admin/shop-reports/bills?from=${DAY}&to=${DAY}&shopId=${ids.shop}&status=sold`);
+    expect(bills.body.meta.total).toBe(2);
+  });
+
+  it('token API: sign-in with mobile and device id; only shops can use it', async () => {
+    const login = await request(app).post('/api/v1/auth/shop/login').send({ mobile: MOBILE, deviceId: DEVICE });
+    expect(login.status).toBe(200);
+    const token = login.body.data.accessToken as string;
+    expect((await api('get', '/shop/me', token)).body.data).toMatchObject({
+      id: ids.shop,
+      uniqueName: 'ZQ9',
+      active: true,
+    });
+    expect((await api('get', `/shop/account-report?from=${DAY}&to=${DAY}`, token)).body.data.days).toHaveLength(1);
+    expect((await api('post', '/shop/bills', token).send({ game: 'digits' })).status).toBe(201);
+    expect((await api('get', '/shop/me')).status).toBe(403); // admin token
+    expect((await api('get', '/admin/shops', token)).status).toBe(403); // shop token
+    await api('patch', `/admin/shops/${ids.shop}`).send({ status: 0 });
+    expect((await api('post', '/shop/bills', token).send({ game: 'digits' })).body.error.code).toBe('SHOP_INACTIVE');
+    expect(
+      (await request(app).post('/api/v1/auth/refresh').send({ refreshToken: login.body.data.refreshToken })).status,
+    ).toBe(401);
+  });
+});

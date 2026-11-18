@@ -53,7 +53,15 @@ describe('admin panel menus', () => {
 
   it('a dashboard-only admin sees only the approvals page; agents only their own menu', () => {
     expect(titles(person('admin', ['dashboard.operations']))).toEqual(['Approvals']);
-    expect(titles(person('agent', []))).toEqual(['My customers', 'Transactions', 'My prices', 'Commission', 'Payouts']);
+    expect(titles(person('agent', []))).toEqual([
+      'My customers',
+      'Tickets',
+      'Buyers',
+      'Transactions',
+      'My prices',
+      'Commission',
+      'Payouts',
+    ]);
     expect(can(person('agent', []), ['customers.view'])).toBe(false);
     expect(can(null, 'any')).toBe(false);
   });

@@ -56,6 +56,7 @@ async function cleanup() {
     .where({ draw_date: DRAW_DATE, sub_category: '2' })
     .pluck('id')) as number[];
   if (digit.length) {
+    await db('api_result_draws').where('draw_kind', 'digits').whereIn('draw_id', digit).delete();
     await db('draw_results').whereIn('game_name', digit.map(String)).delete();
     await db('api_settlements').where('draw_kind', 'digits').whereIn('draw_id', digit).delete();
     await db('api_approval_requests')
@@ -65,6 +66,7 @@ async function cleanup() {
     await db('lotterygames').whereIn('id', digit).delete();
   }
   if (kubera.length) {
+    await db('api_result_draws').where('draw_kind', 'kubera').whereIn('draw_id', kubera).delete();
     await db('kubera_draw_results').whereIn('game_name', kubera.map(String)).delete();
     await db('api_settlements').where('draw_kind', 'kubera').whereIn('draw_id', kubera).delete();
     await db('api_approval_requests')
@@ -280,7 +282,16 @@ describe.skipIf(!database.ok)('Phase A1: roles, permissions and approvals', () =
   });
 
   it('a manager result declaration waits for super admin approval', async () => {
-    const asked = await api('post', `/admin/draws/${ids.digitDraw}/result`, t.manager).send({ winningNumber: '1234' });
+    // plan P3 / R5: the digit lottery takes its result from the official draw — the reference is required
+    const noReference = await api('post', `/admin/draws/${ids.digitDraw}/result`, t.manager).send({
+      winningNumber: '1234',
+    });
+    expect(noReference.status).toBe(422);
+    expect(noReference.body.error.details[0].path).toBe('officialReference');
+    const asked = await api('post', `/admin/draws/${ids.digitDraw}/result`, t.manager).send({
+      winningNumber: '1234',
+      officialReference: 'Dear lottery official draw (test)',
+    });
     expect(asked.status).toBe(202);
     expect(asked.body.data).toMatchObject({
       approvalRequired: true,
@@ -289,7 +300,10 @@ describe.skipIf(!database.ok)('Phase A1: roles, permissions and approvals', () =
     const approvalId = asked.body.data.approval.id as number;
     expect(await db('draw_results').where('game_name', String(ids.digitDraw)).first()).toBeUndefined();
 
-    const twice = await api('post', `/admin/draws/${ids.digitDraw}/result`, t.manager).send({ winningNumber: '9999' });
+    const twice = await api('post', `/admin/draws/${ids.digitDraw}/result`, t.manager).send({
+      winningNumber: '9999',
+      officialReference: 'Dear lottery official draw (test)',
+    });
     expect(twice.status).toBe(409);
     expect(twice.body.error.code).toBe('APPROVAL_PENDING');
 
@@ -307,6 +321,13 @@ describe.skipIf(!database.ok)('Phase A1: roles, permissions and approvals', () =
     expect(approved.body.data.result).toMatchObject({ winningLines: expect.any(Number) });
     const result = await db('draw_results').where('game_name', String(ids.digitDraw)).first();
     expect(result.winning_numbers).toBe('1234');
+    // the official reference travelled with the approval and is recorded with the result
+    const recorded = await db('api_result_draws').where({ draw_kind: 'digits', draw_id: ids.digitDraw }).first();
+    expect(recorded).toMatchObject({
+      method: 'official',
+      value: '1234',
+      official_reference: 'Dear lottery official draw (test)',
+    });
 
     const again = await api('post', `/admin/approvals/${approvalId}/approve`).send({});
     expect(again.status).toBe(409);
@@ -319,16 +340,30 @@ describe.skipIf(!database.ok)('Phase A1: roles, permissions and approvals', () =
   });
 
   it('a failed approval leaves the request pending; Kubera declarations are queued too', async () => {
-    const asked = await api('post', `/admin/kubera-draws/${ids.kuberaDraw}/result`, t.manager).send({
-      numbers: { A: '1', B: '2', C: '3', D: '4', E: '5', F: '6', G: '7', H: '8', I: '9', J: '0' },
-    });
+    // plan P3 / R5: Kubera is a house game — the server draws the number once, only it can be declared
+    const any = { A: '1', B: '2', C: '3', D: '4', E: '5', F: '6', G: '7', H: '8', I: '9', J: '0' };
+    const early = await api('post', `/admin/kubera-draws/${ids.kuberaDraw}/result`, t.manager).send({ numbers: any });
+    expect(early.body.error.code).toBe('RESULT_NOT_DRAWN');
+    const drawn = await api('post', `/admin/kubera-draws/${ids.kuberaDraw}/result/random-draw`, t.manager);
+    expect(drawn.status).toBe(201);
+    const numbers = Object.fromEntries(
+      (drawn.body.data.value as string).split(',').map((pair) => pair.split('=') as [string, string]),
+    );
+    const again = await api('post', `/admin/kubera-draws/${ids.kuberaDraw}/result/random-draw`);
+    expect(again.body.data).toMatchObject({ value: drawn.body.data.value, alreadyDrawn: true }); // no second draw
+    const other = { ...numbers, A: numbers.A === '1' ? '2' : '1' };
+    const wrong = await api('post', `/admin/kubera-draws/${ids.kuberaDraw}/result`, t.manager).send({ numbers: other });
+    expect(wrong.body.error.code).toBe('RESULT_NOT_FROM_DRAW');
+
+    const asked = await api('post', `/admin/kubera-draws/${ids.kuberaDraw}/result`, t.manager).send({ numbers });
     expect(asked.status).toBe(202);
     const approvalId = asked.body.data.approval.id as number;
 
     // the super admin declares directly meanwhile -> approving the request fails, request stays pending
-    const direct = await api('post', `/admin/kubera-draws/${ids.kuberaDraw}/result`).send({
-      numbers: { A: '0', B: '0', C: '0', D: '0', E: '0', F: '0', G: '0', H: '0', I: '0', J: '0' },
-    });
+    expect((await api('post', `/admin/kubera-draws/${ids.kuberaDraw}/result`).send({ numbers: other })).status).toBe(
+      409,
+    );
+    const direct = await api('post', `/admin/kubera-draws/${ids.kuberaDraw}/result`).send({ numbers });
     expect(direct.status).toBe(201);
     const failed = await api('post', `/admin/approvals/${approvalId}/approve`).send({});
     expect(failed.status).toBe(409);

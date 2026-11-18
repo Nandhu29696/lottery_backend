@@ -23,6 +23,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { can } from '../../auth/identity';
 import { PageHeader, useBrands } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
+import { FitToTargetButton, MinimumPriceButton, PaybackBadge, usePaybackInfo } from '../../components/Payback';
 import { useConfirm } from '../../components/useConfirm';
 import { applyFieldErrors } from '../../lib/errors';
 import { money } from '../../lib/format';
@@ -79,7 +80,33 @@ export function AmountInput(props: { value?: string; onChange?: (v: string | nul
 
 const amountRule = [{ required: true, message: 'Required' }];
 
-function TierTable3({ tiers }: { tiers: Tier3[] }) {
+/** Live payback of one 3D / 4D tier in the editor, with "Fit to 70%" when above the limit. */
+function TierPayback<K extends string>(props: {
+  game: '3D' | '4D';
+  tier: (Partial<Record<K, string>> & { ticketPrice?: string }) | undefined;
+  keys: K[];
+  target: number;
+  onApply: (key: K, prize: string) => void;
+}) {
+  const prizes = props.keys.map((k) => props.tier?.[k]);
+  return (
+    <Col xs={24} style={{ marginTop: -12, marginBottom: 12 }}>
+      <span className="flex items-center gap-2">
+        <span className="muted text-xs">Payback</span>
+        <PaybackBadge game={props.game} price={props.tier?.ticketPrice} prizes={prizes} target={props.target} />
+        <FitToTargetButton
+          game={props.game}
+          price={props.tier?.ticketPrice}
+          prizes={prizes}
+          target={props.target}
+          onApply={(next) => props.keys.forEach((k, i) => props.onApply(k, next[i]!))}
+        />
+      </span>
+    </Col>
+  );
+}
+
+function TierTable3({ tiers, target }: { tiers: Tier3[]; target: number }) {
   return (
     <Table<Tier3>
       size="small"
@@ -93,12 +120,24 @@ function TierTable3({ tiers }: { tiers: Tier3[] }) {
         { title: 'Wins ABC', dataIndex: 'winAbc', align: 'right', render: money },
         { title: 'BC', dataIndex: 'winBc', align: 'right', render: money },
         { title: 'C', dataIndex: 'winC', align: 'right', render: money },
+        {
+          title: 'Payback',
+          render: (_, t) => (
+            <PaybackBadge
+              game="3D"
+              price={t.ticketPrice}
+              prizes={[t.winAbc, t.winBc, t.winC]}
+              target={target}
+              compact
+            />
+          ),
+        },
       ]}
     />
   );
 }
 
-function TierTable4({ tiers }: { tiers: Tier4[] }) {
+function TierTable4({ tiers, target }: { tiers: Tier4[]; target: number }) {
   return (
     <Table<Tier4>
       size="small"
@@ -113,6 +152,18 @@ function TierTable4({ tiers }: { tiers: Tier4[] }) {
         { title: 'BCD', dataIndex: 'winBcd', align: 'right', render: money },
         { title: 'CD', dataIndex: 'winCd', align: 'right', render: money },
         { title: 'D', dataIndex: 'winD', align: 'right', render: money },
+        {
+          title: 'Payback',
+          render: (_, t) => (
+            <PaybackBadge
+              game="4D"
+              price={t.ticketPrice}
+              prizes={[t.winAbcd, t.winBcd, t.winCd, t.winD]}
+              target={target}
+              compact
+            />
+          ),
+        },
       ]}
     />
   );
@@ -129,6 +180,7 @@ export function PriceTablesPage({ agent = false }: { agent?: boolean }) {
   const { identity } = useAuth();
   const [owner, setOwner] = useState(0);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const { targets, adminPrizes } = usePaybackInfo();
   const base = agent ? '/agent/price-tables' : '/admin/price-tables';
   const tables = useApi<PriceTable[]>(base, agent ? undefined : { agentId: owner });
   const agents = useApi<{ id: number; name: string }[]>(can(identity, ['agents.view']) ? '/admin/agents' : null, {
@@ -221,13 +273,31 @@ export function PriceTablesPage({ agent = false }: { agent?: boolean }) {
                 <Descriptions.Item label="1D wins">{money(t.win1d)}</Descriptions.Item>
                 <Descriptions.Item label="2D ticket">{money(t.price2d)}</Descriptions.Item>
                 <Descriptions.Item label="2D wins">{money(t.win2d)}</Descriptions.Item>
+                <Descriptions.Item label="1D payback">
+                  <PaybackBadge
+                    game="1D"
+                    price={t.price1d}
+                    prizes={[agent ? (adminPrizes?.digits[String(t.subCategoryId)]?.win1d ?? t.win1d) : t.win1d]}
+                    target={targets['1D']}
+                    compact
+                  />
+                </Descriptions.Item>
+                <Descriptions.Item label="2D payback">
+                  <PaybackBadge
+                    game="2D"
+                    price={t.price2d}
+                    prizes={[agent ? (adminPrizes?.digits[String(t.subCategoryId)]?.win2d ?? t.win2d) : t.win2d]}
+                    target={targets['2D']}
+                    compact
+                  />
+                </Descriptions.Item>
               </Descriptions>
               <Row gutter={[16, 16]}>
                 <Col xs={24} xl={10}>
-                  <TierTable3 tiers={t.tiers3d} />
+                  <TierTable3 tiers={t.tiers3d} target={targets['3D']} />
                 </Col>
                 <Col xs={24} xl={14}>
-                  <TierTable4 tiers={t.tiers4d} />
+                  <TierTable4 tiers={t.tiers4d} target={targets['4D']} />
                 </Col>
               </Row>
             </Card>
@@ -265,6 +335,8 @@ function PriceTableDrawer(props: {
 }) {
   const [form] = Form.useForm<FormValues>();
   const brand = Form.useWatch('subCategoryId', form);
+  const values = Form.useWatch([], form) as FormValues | undefined;
+  const { targets, adminPrizes } = usePaybackInfo();
   const subCategoryId = props.editing?.mode === 'edit' ? props.editing.table.subCategoryId : brand;
   const types = useApi<GameType[]>(subCategoryId && !props.agent ? '/admin/game-types' : null, { subCategoryId });
   const brands = useBrands('digits');
@@ -359,6 +431,51 @@ function PriceTableDrawer(props: {
             </Col>
           ))}
         </Row>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2" style={{ marginTop: -8, marginBottom: 20 }}>
+          {(['1D', '2D'] as const).map((game) => {
+            const price = game === '1D' ? values?.price1d : values?.price2d;
+            // an agent's customers are paid the ADMIN 1D / 2D prize: only the agent's price changes the payback
+            const paid = props.agent ? adminPrizes?.digits[String(subCategoryId)] : undefined;
+            const win = paid
+              ? game === '1D'
+                ? paid.win1d
+                : paid.win2d
+              : game === '1D'
+                ? values?.win1d
+                : values?.win2d;
+            return (
+              <span key={game} className="flex items-center gap-2">
+                <b>{game}</b>
+                <PaybackBadge game={game} price={price} prizes={[win]} target={targets[game]} />
+                {paid ? (
+                  <MinimumPriceButton
+                    game={game}
+                    price={price}
+                    prizes={[win]}
+                    target={targets[game]}
+                    onApply={(p) => form.setFieldValue(game === '1D' ? 'price1d' : 'price2d', p)}
+                  />
+                ) : (
+                  <FitToTargetButton
+                    game={game}
+                    price={price}
+                    prizes={[win]}
+                    target={targets[game]}
+                    onApply={([p]) => form.setFieldValue(game === '1D' ? 'win1d' : 'win2d', p)}
+                  />
+                )}
+              </span>
+            );
+          })}
+        </div>
+        {props.agent && adminPrizes?.digits[String(subCategoryId)] ? (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginTop: -8, marginBottom: 20 }}
+            title={`1D and 2D winners are paid the admin prizes (1D ₹${adminPrizes.digits[String(subCategoryId)]!.win1d}, 2D ₹${adminPrizes.digits[String(subCategoryId)]!.win2d}), not the "wins" amounts above — your price sets the payback.`}
+          />
+        ) : null}
 
         {!subCategoryId ? (
           <Alert type="info" showIcon title="Choose the brand to add its 3D and 4D tiers." />
@@ -413,6 +530,13 @@ function PriceTableDrawer(props: {
                           </Form.Item>
                         </Col>
                       )}
+                      <TierPayback
+                        game="3D"
+                        tier={values?.tiers3d?.[field.name]}
+                        keys={['winAbc', 'winBc', 'winC']}
+                        target={targets['3D']}
+                        onApply={(key, p) => form.setFieldValue(['tiers3d', field.name, key], p)}
+                      />
                     </Row>
                   ))}
                   {fixed ? (
@@ -480,6 +604,13 @@ function PriceTableDrawer(props: {
                           </Form.Item>
                         </Col>
                       )}
+                      <TierPayback
+                        game="4D"
+                        tier={values?.tiers4d?.[field.name]}
+                        keys={['winAbcd', 'winBcd', 'winCd', 'winD']}
+                        target={targets['4D']}
+                        onApply={(key, p) => form.setFieldValue(['tiers4d', field.name, key], p)}
+                      />
                     </Row>
                   ))}
                   {fixed ? null : (

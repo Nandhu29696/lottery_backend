@@ -1,11 +1,15 @@
-import { Router } from 'express';
+import { Router, type Response } from 'express';
+import { DateTime } from 'luxon';
 import { z } from 'zod';
 import { paginationQuery } from '../../common/pagination.js';
 import { sendOk } from '../../common/response.js';
-import { today } from '../../common/time.js';
+import { notFound } from '../../common/errors.js';
+import { addDays, today } from '../../common/time.js';
 import { validate } from '../../common/validate.js';
 import { principalOf } from '../../middleware/auth.js';
-import { agentOnly, dateInput, documentRoutes, idParam } from './admin-common.js';
+import { buyersReport, customerTickets, isCustomerOf } from '../reports/accounts-reports.service.js';
+import { toCsv } from '../reports/reports.service.js';
+import { agentOnly, dateInput, documentRoutes, idParam, invalidField } from './admin-common.js';
 import { commissionReportQuery } from './agents-admin.routes.js';
 import { commissionReport, getCommissions, listPayouts } from './agents-admin.service.js';
 import { kuberaPricePatch, priceTableBody } from './catalogue-admin.routes.js';
@@ -36,7 +40,50 @@ const ownTransactionQuery = paginationQuery.extend({
   to: dateInput.optional(),
 });
 
+// Plan P1 (CUSTOMER_AGENT_SHOP_PLAN.md §2): the tickets of my customers and who bought
+const MAX_RANGE_DAYS = 366;
+const periodShape = {
+  from: dateInput.optional().openapi({ description: 'First draw date; default 29 days before `to`' }),
+  to: dateInput.optional().openapi({ description: 'Last draw date; default today; at most 366 days after `from`' }),
+  subCategoryId: z.coerce.number().int().positive().optional(),
+  format: z.enum(['json', 'csv']).default('json'),
+};
+const ownTicketsQuery = paginationQuery.extend({
+  ...periodShape,
+  game: z.enum(['digits', 'kubera']).default('digits'),
+  userId: z.coerce.number().int().positive().optional(),
+  drawId: z.coerce.number().int().positive().optional(),
+  status: z.enum(['won', 'lost', 'waiting']).optional(),
+});
+const buyersQuery = z.object({ ...periodShape, game: z.enum(['all', 'digits', 'kubera']).default('all') });
+
+/** The period of an agent report: defaults to the last 30 days, at most 366 days. */
+function period(query: { from?: string; to?: string }) {
+  const to = query.to ?? today();
+  const from = query.from ?? addDays(to, -29);
+  if (to < from) throw invalidField('to', 'The end date is before the start date');
+  if (DateTime.fromISO(to).diff(DateTime.fromISO(from), 'days').days > MAX_RANGE_DAYS) {
+    throw invalidField('to', `At most ${MAX_RANGE_DAYS} days per report`);
+  }
+  return { from, to };
+}
+
+const sendCsv = (res: Response, name: string, header: string[], rows: (string | number | null)[][]) =>
+  void res.status(200).type('text/csv; charset=utf-8').attachment(`${name}.csv`).send(toCsv(header, rows));
+
 documentRoutes('Agent', [
+  {
+    method: 'get',
+    path: '/api/v1/agent/tickets',
+    summary: 'Tickets bought by my customers, one row per ticket line (format=csv for a file)',
+    query: ownTicketsQuery,
+  },
+  {
+    method: 'get',
+    path: '/api/v1/agent/buyers',
+    summary: 'Who bought: one row per customer of mine with tickets, sales, winnings, last purchase',
+    query: buyersQuery,
+  },
   { method: 'get', path: '/api/v1/agent/users', summary: 'My customers', query: userQuery },
   { method: 'get', path: '/api/v1/agent/price-tables', summary: 'My digit price tables' },
   { method: 'get', path: '/api/v1/agent/price-tables/{id}', summary: 'One of my digit price tables', params: idParam },
@@ -81,6 +128,8 @@ agentSelfRouter.use(
     '/agent/commission-report',
     '/agent/payouts',
     '/agent/transactions',
+    '/agent/tickets',
+    '/agent/buyers',
   ],
   ...agentOnly,
 );
@@ -133,4 +182,82 @@ agentSelfRouter.get('/agent/transactions', async (req, res) => {
   const query = validate(ownTransactionQuery, req.query);
   const { transactions, meta } = await listAllTransactions({ ...query, agentId: principalOf(req).id }, query);
   sendOk(res, transactions, meta);
+});
+
+agentSelfRouter.get('/agent/tickets', async (req, res) => {
+  const query = validate(ownTicketsQuery, req.query);
+  const agentId = principalOf(req).id;
+  if (query.userId && !(await isCustomerOf(agentId, query.userId))) throw notFound('Customer not found');
+  const filter = {
+    ...period(query),
+    agentId,
+    userId: query.userId,
+    subCategoryId: query.subCategoryId,
+    drawId: query.drawId,
+  };
+  const csv = query.format === 'csv';
+  const report = await customerTickets(query.game, filter, csv ? null : query, query.status);
+  if (csv) {
+    return sendCsv(
+      res,
+      `my-${query.game}-tickets-${filter.from}-${filter.to}`,
+      [
+        'Bought at',
+        'Customer',
+        'Mobile',
+        'Draw',
+        'Draw date',
+        'Draw time',
+        'Lottery',
+        'Position',
+        'Number',
+        'Game',
+        'Count',
+        'Amount',
+        'Winnings',
+        'Status',
+      ],
+      report.rows.map((r) => [
+        r.boughtAt,
+        r.customerName,
+        r.customerMobile,
+        r.drawId,
+        r.drawDate,
+        r.drawTime,
+        r.category,
+        r.position,
+        r.number,
+        [r.gameType, 'tierName' in r ? r.tierName : null].filter(Boolean).join(' · ') || null,
+        r.count,
+        r.amount,
+        r.winnings,
+        r.status,
+      ]),
+    );
+  }
+  sendOk(res, { rows: report.rows, totals: report.totals }, report.meta);
+});
+
+agentSelfRouter.get('/agent/buyers', async (req, res) => {
+  const query = validate(buyersQuery, req.query);
+  const filter = { ...period(query), agentId: principalOf(req).id, subCategoryId: query.subCategoryId };
+  const report = await buyersReport(query.game, filter);
+  if (query.format === 'csv') {
+    return sendCsv(
+      res,
+      `my-buyers-${filter.from}-${filter.to}`,
+      ['Customer', 'Mobile', 'Purchases', 'Tickets', 'Sales', 'Winnings', 'Balance', 'Last purchase'],
+      report.rows.map((r) => [
+        r.customerName,
+        r.customerMobile,
+        r.purchases,
+        r.tickets,
+        r.sales,
+        r.winnings,
+        r.balance,
+        r.lastBoughtAt,
+      ]),
+    );
+  }
+  sendOk(res, report);
 });

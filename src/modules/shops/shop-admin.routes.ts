@@ -1,0 +1,314 @@
+import { Router, type Response } from 'express';
+import { DateTime } from 'luxon';
+import { z } from 'zod';
+import { pageMeta, paginationQuery, toOffset } from '../../common/pagination.js';
+import { sendCreated, sendOk } from '../../common/response.js';
+import { addDays, today } from '../../common/time.js';
+import { validate } from '../../common/validate.js';
+import { principalOf } from '../../middleware/auth.js';
+import { adminArea, dateInput, documentRoutes, idParam, invalidField } from '../admin/admin-common.js';
+import { toCsv } from '../reports/reports.service.js';
+import { shopBills, shopSalesSummary, shopTicketLines } from './shop-reports.service.js';
+import {
+  deleteRegionOrArea,
+  listAreas,
+  listRegions,
+  listShops,
+  registerShop,
+  saveArea,
+  saveRegion,
+  SHOP_STATUS,
+  updateShop,
+} from './shops.service.js';
+
+/**
+ * Plan P4 / S1 + S4: admin screens for shops — regions, areas, shop accounts
+ * (activate / deactivate, device reset) and what every shop sold, won and owes.
+ */
+
+const name = z.string().trim().min(2).max(100);
+const status = z.coerce.number().int().min(0).max(1);
+const regionBody = z.object({ name, status: status.optional() });
+const areaBody = z.object({ name, regionId: z.coerce.number().int().positive(), status: status.optional() });
+const shopCreate = z.object({
+  name: z.string().trim().min(2).max(50),
+  mobile: z.string().regex(/^\d{10}$/, 'Mobile must be 10 digits'),
+  deviceId: z.string().trim().min(4).max(64),
+  regionId: z.coerce.number().int().positive(),
+  areaId: z.coerce.number().int().positive(),
+  uniqueName: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9]{3}$/, '3 letters or digits'),
+  activate: z.boolean().default(false),
+});
+const shopPatch = z
+  .object({
+    shopName: z.string().trim().min(2).max(50).optional(),
+    regionId: z.coerce.number().int().positive().optional(),
+    areaId: z.coerce.number().int().positive().optional(),
+    status: z.union([z.literal(0), z.literal(1)]).optional(),
+    statusReason: z.string().trim().max(200).nullable().optional(),
+    deviceId: z
+      .string()
+      .trim()
+      .min(4)
+      .max(64)
+      .optional()
+      .openapi({ description: 'New device id after a phone change' }),
+  })
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to change');
+const listQuery = paginationQuery.extend({
+  q: z.string().trim().max(50).optional(),
+  regionId: z.coerce.number().int().positive().optional(),
+  areaId: z.coerce.number().int().positive().optional(),
+  status: status.optional(),
+});
+const areaQuery = z.object({ regionId: z.coerce.number().int().positive().optional() });
+
+const MAX_RANGE_DAYS = 366;
+const reportBase = z.object({
+  from: dateInput.optional().openapi({ description: 'First draw date; default 6 days before `to`' }),
+  to: dateInput.optional().openapi({ description: 'Last draw date; default today' }),
+  shopId: z.coerce.number().int().positive().optional(),
+  regionId: z.coerce.number().int().positive().optional(),
+  areaId: z.coerce.number().int().positive().optional(),
+  format: z.enum(['json', 'csv']).default('json'),
+});
+const summaryQuery = reportBase.extend({
+  game: z.enum(['all', 'digits', 'kubera']).default('all'),
+  group: z.enum(['shop', 'draw', 'day']).default('shop'),
+});
+const ticketsQuery = reportBase.merge(paginationQuery).extend({
+  game: z.enum(['digits', 'kubera']).default('digits'),
+  billNo: z.string().trim().max(32).optional(),
+  drawId: z.coerce.number().int().positive().optional(),
+});
+const billsQuery = reportBase.merge(paginationQuery).extend({
+  game: z.enum(['digits', 'kubera']).optional(),
+  status: z.enum(['reserved', 'sold']).optional(),
+});
+
+function period(q: { from?: string; to?: string }) {
+  const to = q.to ?? today();
+  const from = q.from ?? addDays(to, -6);
+  if (from > to) throw invalidField('from', '`from` must not be after `to`');
+  if (DateTime.fromISO(to).diff(DateTime.fromISO(from), 'days').days > MAX_RANGE_DAYS) {
+    throw invalidField('to', `The period can be at most ${MAX_RANGE_DAYS} days`);
+  }
+  return { from, to };
+}
+
+const sendCsv = (res: Response, file: string, header: string[], rows: unknown[][]) =>
+  void res
+    .status(200)
+    .type('text/csv; charset=utf-8')
+    .attachment(`${file}.csv`)
+    .send(toCsv(header, rows as (string | number | null)[][]));
+
+documentRoutes('Shops', [
+  { method: 'get', path: '/api/v1/admin/shop-regions', summary: 'Shop regions with their number of areas and shops' },
+  { method: 'post', path: '/api/v1/admin/shop-regions', summary: 'Add a region', body: regionBody },
+  {
+    method: 'put',
+    path: '/api/v1/admin/shop-regions/{id}',
+    summary: 'Rename or (de)activate a region',
+    params: idParam,
+    body: regionBody,
+  },
+  { method: 'delete', path: '/api/v1/admin/shop-regions/{id}', summary: 'Delete an unused region', params: idParam },
+  { method: 'get', path: '/api/v1/admin/shop-areas', summary: 'Areas (of one region)', query: areaQuery },
+  { method: 'post', path: '/api/v1/admin/shop-areas', summary: 'Add an area', body: areaBody },
+  { method: 'put', path: '/api/v1/admin/shop-areas/{id}', summary: 'Edit an area', params: idParam, body: areaBody },
+  { method: 'delete', path: '/api/v1/admin/shop-areas/{id}', summary: 'Delete an unused area', params: idParam },
+  { method: 'get', path: '/api/v1/admin/shops', summary: 'Shops with region, area and status', query: listQuery },
+  {
+    method: 'post',
+    path: '/api/v1/admin/shops',
+    summary: 'Register a shop (optionally active at once)',
+    body: shopCreate,
+  },
+  {
+    method: 'patch',
+    path: '/api/v1/admin/shops/{id}',
+    summary: 'Edit a shop: name, region and area, activate / deactivate, new device id',
+    params: idParam,
+    body: shopPatch,
+  },
+  {
+    method: 'get',
+    path: '/api/v1/admin/shop-reports/summary',
+    summary: 'What shops sold: bills, tickets, sales, winnings and balance owed, per shop, draw or day (CSV)',
+    query: summaryQuery,
+  },
+  {
+    method: 'get',
+    path: '/api/v1/admin/shop-reports/tickets',
+    summary: 'Shop ticket lines with bill, draw, number, count, amount and result (CSV)',
+    query: ticketsQuery,
+  },
+  {
+    method: 'get',
+    path: '/api/v1/admin/shop-reports/bills',
+    summary: 'Bill numbers handed out and sold, with totals (CSV)',
+    query: billsQuery,
+  },
+]);
+
+export const shopAdminRouter = Router();
+
+// Regions and areas
+shopAdminRouter.get('/admin/shop-regions', ...adminArea, async (_req, res) => sendOk(res, await listRegions()));
+shopAdminRouter.post('/admin/shop-regions', ...adminArea, async (req, res) =>
+  sendCreated(res, await saveRegion(principalOf(req), validate(regionBody, req.body))),
+);
+shopAdminRouter.put('/admin/shop-regions/:id', ...adminArea, async (req, res) => {
+  const { id } = validate(idParam, req.params);
+  sendOk(res, await saveRegion(principalOf(req), validate(regionBody, req.body), id));
+});
+shopAdminRouter.delete('/admin/shop-regions/:id', ...adminArea, async (req, res) => {
+  await deleteRegionOrArea(principalOf(req), 'region', validate(idParam, req.params).id);
+  res.status(204).end();
+});
+shopAdminRouter.get('/admin/shop-areas', ...adminArea, async (req, res) =>
+  sendOk(res, await listAreas(validate(areaQuery, req.query).regionId)),
+);
+shopAdminRouter.post('/admin/shop-areas', ...adminArea, async (req, res) =>
+  sendCreated(res, await saveArea(principalOf(req), validate(areaBody, req.body))),
+);
+shopAdminRouter.put('/admin/shop-areas/:id', ...adminArea, async (req, res) => {
+  const { id } = validate(idParam, req.params);
+  sendOk(res, await saveArea(principalOf(req), validate(areaBody, req.body), id));
+});
+shopAdminRouter.delete('/admin/shop-areas/:id', ...adminArea, async (req, res) => {
+  await deleteRegionOrArea(principalOf(req), 'area', validate(idParam, req.params).id);
+  res.status(204).end();
+});
+
+// Shops
+shopAdminRouter.get('/admin/shops', ...adminArea, async (req, res) => {
+  const q = validate(listQuery, req.query);
+  const { offset, limit } = toOffset(q);
+  const { rows, total } = await listShops(q, offset, limit);
+  sendOk(res, rows, pageMeta(q, total));
+});
+shopAdminRouter.post('/admin/shops', ...adminArea, async (req, res) => {
+  const body = validate(shopCreate, req.body);
+  const actor = principalOf(req);
+  const shop = await registerShop(body, actor);
+  if (body.activate) await updateShop(actor, shop.id, { status: SHOP_STATUS.ACTIVE });
+  sendCreated(res, { ...shop, status: body.activate ? SHOP_STATUS.ACTIVE : SHOP_STATUS.INACTIVE });
+});
+shopAdminRouter.patch('/admin/shops/:id', ...adminArea, async (req, res) => {
+  const { id } = validate(idParam, req.params);
+  const { deviceId, ...rest } = validate(shopPatch, req.body);
+  sendOk(res, await updateShop(principalOf(req), id, { ...rest, ...(deviceId ? { resetDevice: deviceId } : {}) }));
+});
+
+// Reports
+shopAdminRouter.get('/admin/shop-reports/summary', ...adminArea, async (req, res) => {
+  const q = validate(summaryQuery, req.query);
+  const range = period(q);
+  const data = await shopSalesSummary({ ...q, ...range }, q.group);
+  if (q.format === 'csv') {
+    const first =
+      q.group === 'shop'
+        ? ['Shop', 'Code', 'Region', 'Area']
+        : q.group === 'draw'
+          ? ['Game', 'Draw', 'Date', 'Time', 'Lottery']
+          : ['Date'];
+    return sendCsv(
+      res,
+      `shop-sales-${q.group}-${range.from}-${range.to}`,
+      [...first, 'Bills', 'Tickets', 'Sales', 'Winnings', 'Balance'],
+      data.rows.map((r) => [
+        ...(q.group === 'shop'
+          ? [r.shopName, r.uniqueName, r.regionName, r.areaName]
+          : q.group === 'draw'
+            ? [r.game, r.drawId, r.drawDate, r.drawTime, r.lottery]
+            : [r.drawDate]),
+        r.bills,
+        r.tickets,
+        r.sales,
+        r.winnings,
+        r.balance,
+      ]),
+    );
+  }
+  sendOk(res, { ...range, game: q.game, group: q.group, ...data });
+});
+
+shopAdminRouter.get('/admin/shop-reports/tickets', ...adminArea, async (req, res) => {
+  const q = validate(ticketsQuery, req.query);
+  const range = period(q);
+  const csv = q.format === 'csv';
+  const { offset, limit } = csv ? { offset: 0, limit: 50000 } : toOffset(q);
+  const { rows, total } = await shopTicketLines({ ...q, ...range }, offset, limit);
+  if (csv) {
+    return sendCsv(
+      res,
+      `shop-tickets-${q.game}-${range.from}-${range.to}`,
+      [
+        'Bill',
+        'Shop',
+        'Draw',
+        'Date',
+        'Time',
+        'Lottery',
+        'Game',
+        'Position',
+        'Number',
+        'Count',
+        'Amount',
+        'Winnings',
+        'Result',
+        'Sold at',
+      ],
+      rows.map((r) => [
+        r.billNo,
+        r.shopName,
+        r.drawId,
+        r.drawDate,
+        r.drawTime,
+        r.lottery,
+        r.gameType,
+        r.position,
+        r.number,
+        r.count,
+        r.amount,
+        r.winnings,
+        r.result,
+        r.soldAt,
+      ]),
+    );
+  }
+  sendOk(res, rows, { ...pageMeta(q, total), ...range });
+});
+
+shopAdminRouter.get('/admin/shop-reports/bills', ...adminArea, async (req, res) => {
+  const q = validate(billsQuery, req.query);
+  const range = period(q);
+  const csv = q.format === 'csv';
+  const { offset, limit } = csv ? { offset: 0, limit: 50000 } : toOffset(q);
+  const { rows, total } = await shopBills({ ...q, ...range }, offset, limit);
+  if (csv) {
+    return sendCsv(
+      res,
+      `shop-bills-${range.from}-${range.to}`,
+      ['Bill', 'Game', 'Status', 'Shop', 'Draw', 'Total', 'Lines', 'Tickets', 'Reserved at', 'Sold at'],
+      (rows as Record<string, unknown>[]).map((r) => [
+        r.billNo,
+        r.game,
+        r.status,
+        r.shopName,
+        r.drawId,
+        r.total,
+        r.lines,
+        r.tickets,
+        r.reservedAt,
+        r.soldAt,
+      ]),
+    );
+  }
+  sendOk(res, rows, { ...pageMeta(q, total), ...range });
+});

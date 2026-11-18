@@ -1,0 +1,323 @@
+import { AppError, notFound } from '../../common/errors.js';
+import { currentDateTime } from '../../common/time.js';
+import { db } from '../../db/knex.js';
+import { auditRepository } from '../../db/repositories/system.repository.js';
+import { withTransaction } from '../../db/transaction.js';
+import { logActivity } from '../../logging/activity.js';
+export const SHOP_STATUS = { INACTIVE: 0, ACTIVE: 1 };
+const actorOf = (p) => ({ actorType: p.type, actorId: p.id });
+// ---------------------------------------------------------------------------
+// Regions and areas
+// ---------------------------------------------------------------------------
+export function listRegions(onlyActive = false) {
+    const q = db('api_shop_regions as r')
+        .select('r.id', 'r.name', 'r.status', 'r.created_at as createdAt', db.raw('(SELECT COUNT(*) FROM api_shop_areas a WHERE a.region_id = r.id) AS areas'), db.raw('(SELECT COUNT(*) FROM api_shops s WHERE s.region_id = r.id) AS shops'))
+        .orderBy('r.name');
+    if (onlyActive)
+        q.where('r.status', 1);
+    return q.then((rows) => rows.map((r) => ({
+        id: Number(r.id),
+        name: String(r.name),
+        createdAt: r.createdAt,
+        areas: Number(r.areas),
+        shops: Number(r.shops),
+        status: Number(r.status),
+    })));
+}
+export function listAreas(regionId, onlyActive = false) {
+    const q = db('api_shop_areas as a')
+        .join('api_shop_regions as r', 'r.id', 'a.region_id')
+        .select('a.id', 'a.name', 'a.region_id as regionId', 'r.name as regionName', 'a.status', db.raw('(SELECT COUNT(*) FROM api_shops s WHERE s.area_id = a.id) AS shops'))
+        .orderBy('a.name');
+    if (regionId !== undefined)
+        q.where('a.region_id', regionId);
+    if (onlyActive)
+        q.where('a.status', 1).where('r.status', 1);
+    return q.then((rows) => rows.map((r) => ({
+        id: Number(r.id),
+        name: String(r.name),
+        regionId: Number(r.regionId),
+        regionName: String(r.regionName),
+        shops: Number(r.shops),
+        status: Number(r.status),
+    })));
+}
+const duplicateName = (what) => new AppError(409, 'DUPLICATE_NAME', `A ${what} with this name already exists`, [
+    { path: 'name', message: `A ${what} with this name already exists` },
+]);
+const isDuplicate = (error) => error.code === 'ER_DUP_ENTRY';
+export async function saveRegion(actor, input, id) {
+    return withTransaction(async (trx) => {
+        const before = id ? await trx('api_shop_regions').where('id', id).forUpdate().first() : undefined;
+        if (id && !before)
+            throw notFound('Region not found');
+        try {
+            if (id) {
+                await trx('api_shop_regions')
+                    .where('id', id)
+                    .update({ name: input.name, status: input.status ?? before.status, updated_at: currentDateTime() });
+            }
+            else {
+                [id] = await trx('api_shop_regions').insert({ name: input.name, status: input.status ?? 1 });
+            }
+        }
+        catch (error) {
+            if (isDuplicate(error))
+                throw duplicateName('region');
+            throw error;
+        }
+        await auditRepository.record({
+            ...actorOf(actor),
+            action: before ? 'shop.region.update' : 'shop.region.create',
+            entityType: 'api_shop_regions',
+            entityId: id,
+            before,
+            after: input,
+        }, trx);
+        return { id: Number(id) };
+    });
+}
+export async function saveArea(actor, input, id) {
+    return withTransaction(async (trx) => {
+        const region = await trx('api_shop_regions').where('id', input.regionId).first();
+        if (!region)
+            throw new AppError(422, 'VALIDATION_FAILED', 'Request validation failed', [
+                { path: 'regionId', message: 'Region not found' },
+            ]);
+        const before = id ? await trx('api_shop_areas').where('id', id).forUpdate().first() : undefined;
+        if (id && !before)
+            throw notFound('Area not found');
+        if (before && before.region_id !== input.regionId) {
+            const shops = await trx('api_shops').where('area_id', id).count({ n: '*' }).first();
+            if (Number(shops?.n) > 0) {
+                throw new AppError(409, 'AREA_IN_USE', 'Shops are registered in this area; it cannot move to another region');
+            }
+        }
+        try {
+            const row = { name: input.name, region_id: input.regionId, status: input.status ?? before?.status ?? 1 };
+            if (id)
+                await trx('api_shop_areas')
+                    .where('id', id)
+                    .update({ ...row, updated_at: currentDateTime() });
+            else
+                [id] = await trx('api_shop_areas').insert(row);
+        }
+        catch (error) {
+            if (isDuplicate(error))
+                throw duplicateName('area in this region');
+            throw error;
+        }
+        await auditRepository.record({
+            ...actorOf(actor),
+            action: before ? 'shop.area.update' : 'shop.area.create',
+            entityType: 'api_shop_areas',
+            entityId: id,
+            before,
+            after: input,
+        }, trx);
+        return { id: Number(id) };
+    });
+}
+export async function deleteRegionOrArea(actor, kind, id) {
+    return withTransaction(async (trx) => {
+        const table = kind === 'region' ? 'api_shop_regions' : 'api_shop_areas';
+        const row = await trx(table).where('id', id).forUpdate().first();
+        if (!row)
+            throw notFound(kind === 'region' ? 'Region not found' : 'Area not found');
+        const shops = await trx('api_shops')
+            .where(kind === 'region' ? 'region_id' : 'area_id', id)
+            .count({ n: '*' })
+            .first();
+        const areas = kind === 'region' ? await trx('api_shop_areas').where('region_id', id).count({ n: '*' }).first() : undefined;
+        if (Number(shops?.n) > 0 || Number(areas?.n ?? 0) > 0) {
+            throw new AppError(409, 'IN_USE', kind === 'region'
+                ? 'This region still has areas or shops; deactivate it instead'
+                : 'Shops are registered in this area; deactivate it instead');
+        }
+        await trx(table).where('id', id).delete();
+        await auditRepository.record({ ...actorOf(actor), action: `shop.${kind}.delete`, entityType: table, entityId: id, before: row }, trx);
+    });
+}
+// ---------------------------------------------------------------------------
+// Shops
+// ---------------------------------------------------------------------------
+export function findShop(id, exec = db) {
+    return exec('api_shops').where('id', id).first();
+}
+/** The shop with its region and area names (PHP shop_login join). */
+export async function shopProfile(id) {
+    const row = await db('api_shops as s')
+        .leftJoin('api_shop_regions as r', 'r.id', 's.region_id')
+        .leftJoin('api_shop_areas as a', 'a.id', 's.area_id')
+        .where('s.id', id)
+        .select('s.*', 'r.name as region_name', 'a.name as area_name')
+        .first();
+    return row;
+}
+const notActive = () => new AppError(403, 'SHOP_INACTIVE', 'Shop Not Activated Yet');
+/** Every sale and report of the shop app goes through this: the shop must exist and be active. */
+export async function requireActiveShop(id, exec = db, lock = false) {
+    const q = exec('api_shops').where('id', id);
+    const shop = await (lock ? q.forShare().first() : q.first());
+    if (!shop)
+        throw new AppError(404, 'SHOP_NOT_FOUND', 'User does not exist');
+    if (shop.status !== SHOP_STATUS.ACTIVE)
+        throw notActive();
+    return shop;
+}
+const field = (path, message) => new AppError(422, 'VALIDATION_FAILED', message, [{ path, message }]);
+/** PHP register_shop: same checks and messages; the new shop waits for activation. */
+export async function registerShop(input, actor) {
+    const uniqueName = input.uniqueName.trim().toUpperCase();
+    if (!/^\d{10}$/.test(input.mobile))
+        throw field('mobile', 'Invalid mobile number. It must be 10 digits');
+    if (!/^[A-Z0-9]{3}$/.test(uniqueName)) {
+        throw field('uniqueName', 'Unique name must be exactly 3 characters (letters and numbers only)');
+    }
+    return withTransaction(async (trx) => {
+        const area = await trx('api_shop_areas as a')
+            .join('api_shop_regions as r', 'r.id', 'a.region_id')
+            .where({ 'a.id': input.areaId, 'a.region_id': input.regionId })
+            .select('a.name as area_name', 'r.name as region_name', 'a.status as area_status', 'r.status as region_status')
+            .first();
+        if (!area || !area.area_status || !area.region_status)
+            throw field('areaId', 'Select a valid region and area');
+        if (await trx('api_shops').where('mobile', input.mobile).first()) {
+            throw new AppError(409, 'MOBILE_EXISTS', 'Mobile Number Already Exists', [
+                { path: 'mobile', message: 'Mobile Number Already Exists' },
+            ]);
+        }
+        if (await trx('api_shops').where('unique_name', uniqueName).first()) {
+            throw new AppError(409, 'UNIQUE_NAME_EXISTS', 'Unique Name already exists. Please choose another', [
+                { path: 'uniqueName', message: 'Unique Name already exists. Please choose another' },
+            ]);
+        }
+        let inserted;
+        try {
+            inserted = await trx('api_shops').insert({
+                shop_name: input.name.trim(),
+                mobile: input.mobile,
+                unique_name: uniqueName,
+                device_id: input.deviceId,
+                region_id: input.regionId,
+                area_id: input.areaId,
+                status: SHOP_STATUS.INACTIVE,
+            });
+        }
+        catch (error) {
+            if (isDuplicate(error))
+                throw new AppError(409, 'SHOP_EXISTS', 'Mobile Number or Unique Name already exists');
+            throw error;
+        }
+        const id = Number(inserted[0]);
+        await auditRepository.record({
+            actorType: actor?.type ?? 'shop',
+            actorId: actor?.id ?? id,
+            action: 'shop.register',
+            entityType: 'api_shops',
+            entityId: id,
+            after: { name: input.name, mobile: input.mobile, uniqueName, regionId: input.regionId, areaId: input.areaId },
+        }, trx);
+        return {
+            id: Number(id),
+            shopName: input.name.trim(),
+            mobile: input.mobile,
+            uniqueName,
+            regionId: input.regionId,
+            regionName: area.region_name,
+            areaId: input.areaId,
+            areaName: area.area_name,
+        };
+    });
+}
+/**
+ * PHP shop_login: mobile + device id. Messages are PHP's. The device id is compared
+ * exactly; a shop that changes phone needs the admin to reset its device.
+ */
+export async function shopLogin(mobile, deviceId) {
+    const shop = await db('api_shops').where('mobile', mobile).first();
+    if (!shop)
+        throw new AppError(401, 'SHOP_NOT_FOUND', 'User does not exist');
+    if (shop.device_id !== deviceId) {
+        logActivity({ action: 'auth.login.shop', status: 'failure', details: { shopId: shop.id, reason: 'device' } });
+        throw new AppError(401, 'INVALID_CREDENTIALS', 'Login Failed. Invalid Mobile Number/Unique ID');
+    }
+    if (shop.status !== SHOP_STATUS.ACTIVE)
+        throw notActive();
+    await db('api_shops').where('id', shop.id).update({ last_login_at: currentDateTime() });
+    logActivity({ action: 'auth.login.shop', actor: { type: 'shop', id: shop.id } });
+    return (await shopProfile(shop.id));
+}
+export async function listShops(filter, offset, limit) {
+    const base = db('api_shops as s')
+        .leftJoin('api_shop_regions as r', 'r.id', 's.region_id')
+        .leftJoin('api_shop_areas as a', 'a.id', 's.area_id');
+    if (filter.regionId !== undefined)
+        base.where('s.region_id', filter.regionId);
+    if (filter.areaId !== undefined)
+        base.where('s.area_id', filter.areaId);
+    if (filter.status !== undefined)
+        base.where('s.status', filter.status);
+    if (filter.q) {
+        const like = `%${filter.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+        base.where((w) => w.where('s.shop_name', 'like', like).orWhere('s.mobile', 'like', like).orWhere('s.unique_name', 'like', like));
+    }
+    const total = Number((await base.clone().count({ n: '*' }).first())?.n ?? 0);
+    const rows = await base
+        .clone()
+        .select('s.id', 's.shop_name as shopName', 's.mobile', 's.unique_name as uniqueName', 's.region_id as regionId', 'r.name as regionName', 's.area_id as areaId', 'a.name as areaName', 's.status', 's.status_reason as statusReason', 's.created_at as createdAt', 's.last_login_at as lastLoginAt', 's.legacy_id as legacyId')
+        .orderBy('s.id', 'desc')
+        .offset(offset)
+        .limit(limit);
+    return { rows: rows.map((r) => ({ ...r, status: Number(r.status) })), total };
+}
+export async function updateShop(actor, id, input) {
+    return withTransaction(async (trx) => {
+        const before = await trx('api_shops').where('id', id).forUpdate().first();
+        if (!before)
+            throw notFound('Shop not found');
+        const regionId = input.regionId ?? before.region_id;
+        const areaId = input.areaId ?? before.area_id;
+        if (input.regionId !== undefined || input.areaId !== undefined) {
+            const area = await trx('api_shop_areas').where({ id: areaId, region_id: regionId }).first();
+            if (!area)
+                throw field('areaId', 'The area is not in that region');
+        }
+        const change = { updated_at: currentDateTime() };
+        if (input.shopName !== undefined)
+            change.shop_name = input.shopName.trim();
+        if (input.regionId !== undefined)
+            change.region_id = regionId;
+        if (input.areaId !== undefined)
+            change.area_id = areaId;
+        if (input.status !== undefined)
+            change.status = input.status;
+        if (input.statusReason !== undefined)
+            change.status_reason = input.statusReason;
+        if (input.resetDevice !== undefined)
+            change.device_id = input.resetDevice;
+        await trx('api_shops').where('id', id).update(change);
+        const action = input.status !== undefined && input.status !== before.status
+            ? input.status === SHOP_STATUS.ACTIVE
+                ? 'shop.activate'
+                : 'shop.deactivate'
+            : input.resetDevice !== undefined
+                ? 'shop.device.reset'
+                : 'shop.update';
+        await auditRepository.record({
+            ...actorOf(actor),
+            action,
+            entityType: 'api_shops',
+            entityId: id,
+            before: {
+                shopName: before.shop_name,
+                regionId: before.region_id,
+                areaId: before.area_id,
+                status: before.status,
+            },
+            after: input.resetDevice !== undefined ? { ...input, resetDevice: '(new device id)' } : input,
+        }, trx);
+        return { id, action };
+    });
+}
+//# sourceMappingURL=shops.service.js.map

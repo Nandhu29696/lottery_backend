@@ -20,6 +20,13 @@ const schema = z.object({
     API_V1_PREFIX: z.string().default('/api/v1'),
     LEGACY_PREFIX: z.string().default('/chakra/admin/auth'),
     LEGACY_ROUTES_ENABLED: bool(true),
+    /**
+     * Plan P4 / S5: the installed Sri Chakra shop app's endpoints (base URL …/admin/auth/).
+     * Off by default: like PHP, the app sends no token, so these trust the shop id in the
+     * request. Turn on when the shop app's domain is pointed at this server.
+     */
+    SHOP_LEGACY_PREFIX: z.string().default('/admin/auth'),
+    SHOP_LEGACY_ROUTES_ENABLED: bool(false),
     CORS_ORIGINS: csv(''),
     TRUST_PROXY: bool(false),
     DB_HOST: z.string().min(1),
@@ -77,6 +84,22 @@ const schema = z.object({
     /** Minutes without activity before the web panel signs the user out. */
     ADMIN_UI_IDLE_MINUTES: z.coerce.number().int().min(1).max(720).default(30),
     ADMIN_EARNINGS_ACCOUNT_ID: z.coerce.number().int().positive().default(1),
+    /** Plan P2: share of sales a prize table may pay back on average (percent; decision D2). */
+    PAYBACK_TARGET_PERCENT: z.coerce.number().min(1).max(100).default(70),
+    /** Optional per-game targets, e.g. "4D=65,KUBERA=70" (games 1D, 2D, 3D, 4D, KUBERA). */
+    PAYBACK_TARGET_BY_GAME: csv(''),
+    /**
+     * Plan P3 / R3: what one number may cost in one draw. report = shown on the results
+     * screen only (no purchase is refused); enforce = a purchase that would take a number
+     * over its cap is refused; off = not computed.
+     */
+    EXPOSURE_LIMIT_MODE: z.enum(['off', 'report', 'enforce']).default('report'),
+    /** cap per number = this percent of the draw's expected sales (average of the lottery's recent draws) */
+    EXPOSURE_CAP_PERCENT: z.coerce.number().min(1).max(1000).default(70),
+    /** cap per number never below this many rupees (small or new lotteries) */
+    EXPOSURE_CAP_MIN: z.coerce.number().min(0).default(10000),
+    /** how many recent declared draws of the lottery set its expected sales */
+    EXPOSURE_HISTORY_DRAWS: z.coerce.number().int().min(1).max(100).default(10),
     // Plan §1.6 fixes for the LEGACY routes (v1 always applies them). Off = identical to PHP.
     FIX_SERVER_SIDE_PRICING: bool(false),
     FIX_DIGIT_BOOKING_CUTOFF: bool(false),

@@ -12,6 +12,7 @@ import type { DrawRow } from '../draws/DrawsPage';
 import { DigitBiddingCard, KuberaBiddingCard } from './Bidding';
 import { DrawPicker, drawState } from './DrawPicker';
 import { ResultPanel } from './ResultPanel';
+import { ExposureCard } from './ExposureCard';
 
 type Kind = 'digits' | 'kubera';
 
@@ -104,6 +105,7 @@ export function ResultsPage({ kind }: { kind: Kind }) {
                 </Tag>
               </section>
               <ResultPanel kind={kind} drawId={draw.id} drawAt={`${draw.drawDate} ${draw.drawTime}`} />
+              <ExposureCard kind={kind} drawId={draw.id} />
               {bidding ? (
                 kind === 'digits' ? (
                   <DigitBiddingCard drawId={draw.id} subCategoryId={draw.subCategoryId} />

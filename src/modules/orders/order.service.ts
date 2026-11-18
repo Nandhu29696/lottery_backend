@@ -13,6 +13,7 @@ import type { KuberaLotterygamesRow, LotterygamesRow } from '../../db/schema.gen
 import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
 import { digitTicketCommission, type DigitPricing } from './digit-pricing.js';
+import { assertWithinExposure } from '../exposure/exposure.service.js';
 
 /**
  * Purchase transactions (plan Phase 5, PERF-01/03/04).
@@ -90,6 +91,20 @@ async function placeDigitOrderUnmetered(input: {
 
   const receipt = await withTransaction(
     async (trx) => {
+      // plan P3 / R3: no number may cost more than its cap (EXPOSURE_LIMIT_MODE=enforce)
+      await assertWithinExposure(
+        trx,
+        'digits',
+        draw,
+        lines.map((l) => ({
+          game: l.type,
+          position: l.position,
+          number: l.number,
+          count: l.count,
+          priceId3d: l.priceId3d,
+          priceId4d: l.priceId4d,
+        })),
+      );
       const wallet = await debitWallet(trx, userId, charge);
 
       await digitLinesRepository.insertMany(
@@ -208,6 +223,13 @@ async function placeKuberaOrderUnmetered(input: {
 
   const receipt = await withTransaction(
     async (trx) => {
+      // plan P3 / R3: no number may cost more than its cap (EXPOSURE_LIMIT_MODE=enforce)
+      await assertWithinExposure(
+        trx,
+        'kubera',
+        draw,
+        lines.map((l) => ({ game: 'KUBERA', position: l.position, number: l.number, count: l.count })),
+      );
       const wallet = await debitWallet(trx, userId, charge);
 
       await kuberaLinesRepository.insertMany(

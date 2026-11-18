@@ -341,16 +341,29 @@ describe.skipIf(!database.ok)('Phase 9 management API', () => {
       ).status,
     ).toBe(404);
 
-    const edit = await api('put', `/agent/price-tables/${mine.id}`, tokens.agent).send({
-      price1d: '12',
+    const tiers = (list: Record<string, unknown>[], prizes: string[], factor: number) =>
+      list.map((t) => ({
+        ...t,
+        label: undefined,
+        typeName: undefined,
+        ...Object.fromEntries(prizes.map((k) => [k, String(Math.floor(Number(t[k] || 0) * factor))])),
+      }));
+    const body = (factor: number, price: string) => ({
+      price1d: price,
       win1d: mine.win1d,
-      price2d: mine.price2d,
+      price2d: price,
       win2d: mine.win2d,
-      tiers3d: mine.tiers3d.map((t: Record<string, unknown>) => ({ ...t, label: undefined, typeName: undefined })),
-      tiers4d: mine.tiers4d.map((t: Record<string, unknown>) => ({ ...t, label: undefined, typeName: undefined })),
+      tiers3d: tiers(mine.tiers3d, ['winAbc', 'winBc', 'winC'], factor),
+      tiers4d: tiers(mine.tiers4d, ['winAbcd', 'winBcd', 'winCd', 'winD'], factor),
     });
+    // plan P2 / D3: at ₹12 the admin 1D / 2D prizes (what the agent's customers are paid) pay back over 70 %
+    const over = await api('put', `/agent/price-tables/${mine.id}`, tokens.agent).send(body(1, '12'));
+    expect(over.status).toBe(422);
+    expect(over.body.error.code).toBe('PAYBACK_ABOVE_TARGET');
+    // at ₹20 the admin prizes pay back 50 %; tiers (own prizes) at 40 % of the copy
+    const edit = await api('put', `/agent/price-tables/${mine.id}`, tokens.agent).send(body(0.4, '20'));
     expect(edit.status).toBe(200);
-    expect(edit.body.data.price1d).toBe('12');
+    expect(edit.body.data.price1d).toBe('20');
     expect(edit.body.data.agentId).toBe(ids.agent);
     const audit = await db('api_audit_log')
       .where({ action: 'agent.price_table.update', entity_id: String(mine.id) })

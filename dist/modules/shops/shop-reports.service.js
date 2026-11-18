@@ -1,0 +1,262 @@
+import { DateTime } from 'luxon';
+import { legacyMoney } from '../../common/money.js';
+import { currentTime, normalizeTime, today } from '../../common/time.js';
+import { db } from '../../db/knex.js';
+/**
+ * Plan P4 / S4: what shops sold and how many (decision D5: "buy / sold" = tickets sold to
+ * players at the counter). Sales are what the player paid (line totals); winnings are what
+ * the shop pays its winners at the counter; balance = sales − winnings, which the shop owes
+ * the company. PHP left Kubera out of the shop balance; here both games are counted.
+ */
+const hm = (time) => DateTime.fromFormat(normalizeTime(time), 'HH:mm:ss').toFormat('hh:mm a');
+const dmy = (date) => DateTime.fromISO(date).toFormat('dd-MM-yyyy');
+const num = (v) => Number(v ?? 0);
+const m2 = (v) => legacyMoney(v).toFixed(2);
+// ---------------------------------------------------------------------------
+// Shop app: today's tickets (PHP get_digits_today_tickets / get_kubera_today_tickets)
+// ---------------------------------------------------------------------------
+export async function todayDigitTickets(shopId, subCategory) {
+    const day = today();
+    const rows = (await db('api_shop_digit_lines as d')
+        .join('lotterygames as lg', 'lg.id', 'd.draw_id')
+        .leftJoin('ticket_category as tc', db.raw('tc.id = lg.sub_category'))
+        .where('d.shop_id', shopId)
+        .where('lg.draw_date', day)
+        .where('lg.sub_category', String(subCategory))
+        .groupBy('lg.id', 'lg.start_time', 'lg.draw_time', 'tc.sub_category', 'd.game_type', 'd.position', 'd.number', 'd.price_id_3d', 'd.price_id_4d')
+        .select('lg.id as game_id', 'lg.start_time', 'lg.draw_time', 'tc.sub_category', 'd.game_type', 'd.position', 'd.number', 'd.price_id_3d', 'd.price_id_4d', db.raw('SUM(d.count) AS total_count'), db.raw('SUM(d.amount) AS total_amount'), db.raw('SUM(d.winning_amount) AS total_winning'))
+        .orderBy('lg.start_time')
+        .orderBy('d.game_type')
+        .orderBy('d.number'));
+    return {
+        day,
+        rows: rows.map((r) => ({
+            ...r,
+            start: hm(String(r.start_time)),
+            end: hm(String(r.draw_time)),
+        })),
+    };
+}
+export async function todayKuberaTickets(shopId) {
+    const day = today();
+    const now = currentTime();
+    const rows = (await db('api_shop_kubera_lines as k')
+        .join('kubera_lotterygames as klg', 'klg.id', 'k.draw_id')
+        .leftJoin('kubera_draw_results as kdr', db.raw('kdr.game_name = CAST(klg.id AS CHAR)'))
+        .where('k.shop_id', shopId)
+        .where('klg.draw_date', day)
+        .groupBy('klg.id', 'klg.draw_date', 'klg.start_time', 'klg.end_time', 'k.position', 'k.number', 'kdr.id')
+        .select('klg.id as draw_id', 'klg.draw_date', 'klg.start_time', 'klg.end_time', 'kdr.id as result_id', ...'abcdefghij'.split('').map((p) => `kdr.winning_numbers_${p}`), 'k.position', 'k.number', db.raw('SUM(k.count) AS total_count'), db.raw('SUM(k.amount) AS total_amount'), db.raw('SUM(k.winning_amount) AS total_winning'))
+        .orderBy('klg.id', 'desc'));
+    return rows.map((r) => {
+        const open = r.draw_date === day && normalizeTime(String(r.end_time)) > now;
+        const winning = r[`winning_numbers_${String(r.position).toLowerCase()}`];
+        const status = open || !r.result_id ? 'Pending' : String(winning) === String(r.number) ? 'Won' : 'Lost';
+        return {
+            date: dmy(String(r.draw_date)),
+            game_start_time: hm(String(r.start_time)),
+            game_end_time: hm(String(r.end_time)),
+            selected_position: String(r.position),
+            number: String(r.number),
+            total_count: String(num(r.total_count)),
+            total_amount: m2(r.total_amount),
+            total_winning: m2(r.total_winning),
+            status,
+        };
+    });
+}
+export async function shopAccountReport(shopId, from, to) {
+    const digits = (await db('api_shop_digit_lines as d')
+        .join('lotterygames as lg', 'lg.id', 'd.draw_id')
+        .leftJoin('ticket_category as tc', db.raw('tc.id = lg.sub_category'))
+        .where('d.shop_id', shopId)
+        .whereBetween('lg.draw_date', [from, to])
+        .groupBy('lg.draw_date', 'lg.sub_category', 'lg.draw_time', 'tc.sub_category')
+        .select('lg.draw_date', 'lg.sub_category', 'lg.draw_time', 'tc.sub_category as category_name', db.raw('SUM(d.amount) AS sales'), db.raw('SUM(d.winning_amount) AS winning')));
+    const kubera = (await db('api_shop_kubera_lines as k')
+        .join('kubera_lotterygames as klg', 'klg.id', 'k.draw_id')
+        .leftJoin('ticket_category as tc', db.raw('tc.id = klg.sub_category'))
+        .where('k.shop_id', shopId)
+        .whereBetween('klg.draw_date', [from, to])
+        .groupBy('klg.draw_date', 'klg.sub_category', 'klg.draw_time', 'tc.sub_category')
+        .select('klg.draw_date', 'klg.sub_category', 'klg.draw_time', 'tc.sub_category as category_name', db.raw('SUM(k.amount) AS sales'), db.raw('SUM(k.winning_amount) AS winning')));
+    const rows = [
+        ...digits.map((r) => ({ ...r, game: 'digits' })),
+        ...kubera.map((r) => ({ ...r, game: 'kubera' })),
+    ];
+    rows.sort((a, b) => String(b.draw_date).localeCompare(String(a.draw_date)) ||
+        a.game.localeCompare(b.game) ||
+        Number(a.sub_category) - Number(b.sub_category) ||
+        normalizeTime(String(a.draw_time)).localeCompare(normalizeTime(String(b.draw_time))));
+    const days = new Map();
+    let sales = legacyMoney(0);
+    let winning = legacyMoney(0);
+    for (const r of rows) {
+        const date = String(r.draw_date);
+        const s = legacyMoney(r.sales);
+        const w = legacyMoney(r.winning);
+        const day = days.get(date) ?? { date, games: [], sales: legacyMoney(0), winning: legacyMoney(0) };
+        day.games.push({
+            game: r.game,
+            categoryName: r.category_name ?? null,
+            subCategory: String(r.sub_category),
+            drawTime: hm(String(r.draw_time)),
+            sales: s.toFixed(2),
+            winning: w.toFixed(2),
+            balance: s.minus(w).toFixed(2),
+        });
+        day.sales = day.sales.plus(s);
+        day.winning = day.winning.plus(w);
+        days.set(date, day);
+        sales = sales.plus(s);
+        winning = winning.plus(w);
+    }
+    return {
+        days: [...days.values()].map((d) => ({
+            date: d.date,
+            games: d.games,
+            totalSales: d.sales.toFixed(2),
+            totalWinning: d.winning.toFixed(2),
+            balance: d.sales.minus(d.winning).toFixed(2),
+        })),
+        total: { sales: sales.toFixed(2), winning: winning.toFixed(2), balance: sales.minus(winning).toFixed(2) },
+    };
+}
+function linesOf(game, f) {
+    const q = game === 'digits'
+        ? db('api_shop_digit_lines as l').join('lotterygames as dr', 'dr.id', 'l.draw_id')
+        : db('api_shop_kubera_lines as l').join('kubera_lotterygames as dr', 'dr.id', 'l.draw_id');
+    q.join('api_shops as s', 's.id', 'l.shop_id').whereBetween('dr.draw_date', [f.from, f.to]);
+    if (f.shopId !== undefined)
+        q.where('l.shop_id', f.shopId);
+    if (f.regionId !== undefined)
+        q.where('s.region_id', f.regionId);
+    if (f.areaId !== undefined)
+        q.where('s.area_id', f.areaId);
+    return q;
+}
+const games = (f) => (f.game === 'all' ? ['digits', 'kubera'] : [f.game]);
+/** Sales, tickets, bills, winnings and balance, grouped by shop, draw or day. */
+export async function shopSalesSummary(f, group) {
+    const parts = [];
+    for (const game of games(f)) {
+        const q = linesOf(game, f);
+        const select = [
+            db.raw('SUM(l.amount) AS sales'),
+            db.raw('SUM(l.count) AS tickets'),
+            db.raw('COUNT(*) AS line_count'),
+            db.raw('COUNT(DISTINCT l.bill_id) AS bills'),
+            db.raw('SUM(l.winning_amount) AS winnings'),
+        ];
+        if (group === 'shop') {
+            q.leftJoin('api_shop_regions as r', 'r.id', 's.region_id').leftJoin('api_shop_areas as a', 'a.id', 's.area_id');
+            q.groupBy('s.id', 's.shop_name', 's.unique_name', 'r.name', 'a.name');
+            select.push('s.id as shopId', 's.shop_name as shopName', 's.unique_name as uniqueName', 'r.name as regionName', 'a.name as areaName');
+        }
+        else if (group === 'draw') {
+            q.leftJoin('ticket_category as tc', db.raw('tc.id = dr.sub_category'));
+            q.groupBy('dr.id', 'dr.draw_date', 'dr.draw_time', 'tc.sub_category');
+            select.push('dr.id as drawId', 'dr.draw_date as drawDate', 'dr.draw_time as drawTime', 'tc.sub_category as lottery');
+            select.push(db.raw(game === 'digits'
+                ? `(SELECT COUNT(*) FROM draw_results x WHERE x.game_name = CAST(dr.id AS CHAR)) AS declared`
+                : `(SELECT COUNT(*) FROM kubera_draw_results x WHERE x.game_name = CAST(dr.id AS CHAR)) AS declared`));
+        }
+        else {
+            q.groupBy('dr.draw_date');
+            select.push('dr.draw_date as drawDate');
+        }
+        for (const row of (await q.select(select)))
+            parts.push({ ...row, game });
+    }
+    // one row per shop / day across both games; draws stay per game
+    const merged = new Map();
+    for (const p of parts) {
+        const key = group === 'shop' ? `s${p.shopId}` : group === 'day' ? `d${p.drawDate}` : `${p.game}${p.drawId}`;
+        const prev = merged.get(key);
+        const sales = legacyMoney(p.sales).plus(legacyMoney(prev?.sales));
+        const winnings = legacyMoney(p.winnings).plus(legacyMoney(prev?.winnings));
+        merged.set(key, {
+            ...(prev ?? p),
+            ...(group === 'draw' ? { game: p.game, declared: num(p.declared) > 0 } : {}),
+            ...(group !== 'draw' ? { game: prev && prev.game !== p.game ? 'all' : p.game } : {}),
+            sales: sales.toFixed(2),
+            winnings: winnings.toFixed(2),
+            balance: sales.minus(winnings).toFixed(2),
+            tickets: num(p.tickets) + num(prev?.tickets),
+            lines: num(p.line_count) + num(prev?.lines),
+            bills: num(p.bills) + num(prev?.bills),
+        });
+    }
+    const rows = [...merged.values()].map((r) => {
+        const { line_count: _ignored, ...rest } = r;
+        return rest;
+    });
+    rows.sort((a, b) => group === 'shop'
+        ? legacyMoney(b.sales).comparedTo(legacyMoney(a.sales))
+        : String(b.drawDate).localeCompare(String(a.drawDate)) ||
+            String(b.drawTime ?? '').localeCompare(String(a.drawTime ?? '')));
+    const totals = rows.reduce((t, r) => ({
+        sales: t.sales.plus(legacyMoney(r.sales)),
+        winnings: t.winnings.plus(legacyMoney(r.winnings)),
+        tickets: t.tickets + num(r.tickets),
+        bills: t.bills + num(r.bills),
+    }), { sales: legacyMoney(0), winnings: legacyMoney(0), tickets: 0, bills: 0 });
+    return {
+        rows,
+        totals: {
+            sales: totals.sales.toFixed(2),
+            winnings: totals.winnings.toFixed(2),
+            balance: totals.sales.minus(totals.winnings).toFixed(2),
+            tickets: totals.tickets,
+            bills: totals.bills,
+        },
+    };
+}
+/** Ticket lines of shops (one game), newest first, with result status. */
+export async function shopTicketLines(f, offset, limit) {
+    const q = linesOf(f.game, f)
+        .join('api_shop_bills as b', 'b.id', 'l.bill_id')
+        .leftJoin('ticket_category as tc', db.raw('tc.id = dr.sub_category'));
+    if (f.billNo)
+        q.where('b.bill_no', f.billNo);
+    if (f.drawId !== undefined)
+        q.where('l.draw_id', f.drawId);
+    const results = f.game === 'digits' ? 'draw_results' : 'kubera_draw_results';
+    q.leftJoin(`${results} as res`, db.raw('res.game_name = CAST(dr.id AS CHAR)'));
+    const total = num((await q.clone().count({ n: '*' }).first())?.n);
+    const rows = (await q
+        .clone()
+        .select('l.id', 'b.bill_no as billNo', 's.id as shopId', 's.shop_name as shopName', 'dr.id as drawId', 'dr.draw_date as drawDate', 'dr.draw_time as drawTime', 'tc.sub_category as lottery', f.game === 'digits' ? 'l.game_type as gameType' : db.raw("'KUBERA' AS gameType"), 'l.position', 'l.number', 'l.count', 'l.unit_price as unitPrice', 'l.amount', 'l.winning_amount as winnings', 'l.created_at as soldAt', db.raw('res.id IS NOT NULL AS declared'))
+        .orderBy('l.id', 'desc')
+        .offset(offset)
+        .limit(limit));
+    return {
+        total,
+        rows: rows.map(({ declared, ...r }) => ({
+            ...r,
+            count: num(r.count),
+            result: legacyMoney(r.winnings).greaterThan(0) ? 'won' : num(declared) ? 'not_won' : 'waiting',
+        })),
+    };
+}
+/** Bills of shops: number, game, draw, total, tickets and when it was sold (reserved ones too). */
+export async function shopBills(f, offset, limit) {
+    const q = db('api_shop_bills as b')
+        .join('api_shops as s', 's.id', 'b.shop_id')
+        .whereBetween('b.reserved_at', [`${f.from} 00:00:00`, `${f.to} 23:59:59`]);
+    if (f.shopId !== undefined)
+        q.where('b.shop_id', f.shopId);
+    if (f.game)
+        q.where('b.game', f.game);
+    if (f.status)
+        q.where('b.status', f.status);
+    const total = num((await q.clone().count({ n: '*' }).first())?.n);
+    const rows = await q
+        .clone()
+        .select('b.id', 'b.bill_no as billNo', 'b.game', 'b.status', 'b.draw_id as drawId', 'b.total', 'b.line_count as lines', 'b.ticket_count as tickets', 'b.reserved_at as reservedAt', 'b.sold_at as soldAt', 'b.device_time as deviceTime', 's.id as shopId', 's.shop_name as shopName')
+        .orderBy('b.id', 'desc')
+        .offset(offset)
+        .limit(limit);
+    return { total, rows };
+}
+//# sourceMappingURL=shop-reports.service.js.map

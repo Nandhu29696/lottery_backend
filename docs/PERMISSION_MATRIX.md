@@ -26,6 +26,14 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | POST | `/admin/kubera-draws/:drawId/result` | results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/kubera-draws/:drawId/result` | results.correct | ✅ | — | — | — | — | 🔒 | — | — |
 | DELETE | `/admin/kubera-draws/:drawId/result` | results.correct | ✅ | — | — | — | — | 🔒 | — | — |
+| GET | `/admin/result-sources` | results.view, results.declare, catalogue.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| PUT | `/admin/result-sources/:kind/:subCategoryId` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| GET | `/admin/draws/:drawId/result/source` | results.view, results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| GET | `/admin/kubera-draws/:drawId/result/source` | results.view, results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| POST | `/admin/draws/:drawId/result/random-draw` | results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| POST | `/admin/kubera-draws/:drawId/result/random-draw` | results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| GET | `/admin/draws/:drawId/exposure` | results.view, results.declare, reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/kubera-draws/:drawId/exposure` | results.view, results.declare, reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/deposits` | deposits.review | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/deposits/:id` | deposits.review | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/deposits/:id/proof` | deposits.review | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
@@ -109,6 +117,23 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | GET | `/admin/reports/accounts` | reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/reports/game-wise` | reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/commission-earned` | agents.view | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/shop-regions` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| POST | `/admin/shop-regions` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| PUT | `/admin/shop-regions/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| DELETE | `/admin/shop-regions/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| GET | `/admin/shop-areas` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| POST | `/admin/shop-areas` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| PUT | `/admin/shop-areas/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| DELETE | `/admin/shop-areas/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| GET | `/admin/shops` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| POST | `/admin/shops` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| PATCH | `/admin/shops/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| GET | `/admin/shop-reports/summary` | shops.view, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/shop-reports/tickets` | shops.view, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/shop-reports/bills` | shops.view, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/payback/target` | catalogue.manage, dashboard.finance, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/payback/review` | catalogue.manage, dashboard.finance, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/payback/actual` | dashboard.finance, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/audit-log` | audit.view | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/permissions` | staff.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/roles` | staff.manage | ✅ | — | — | — | — | 🔒 | — | — |

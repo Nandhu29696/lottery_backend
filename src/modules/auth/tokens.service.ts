@@ -15,10 +15,10 @@ import { getContext } from '../../logging/context.js';
  * sessions of that subject (stolen-token detection).
  */
 
-/** `staff` = manager / finance accounts in api_staff_users (phase A1). */
-export type SubjectType = 'customer' | 'agent' | 'admin' | 'staff';
+/** `staff` = manager / finance accounts in api_staff_users (phase A1); `shop` = shop counters (plan P4, api_shops). */
+export type SubjectType = 'customer' | 'agent' | 'admin' | 'staff' | 'shop';
 /** Coarse role carried in the token. Admin panel access is decided by permissions (modules/access). */
-export type Role = 'customer' | 'agent' | 'admin' | 'super_admin' | 'staff';
+export type Role = 'customer' | 'agent' | 'admin' | 'super_admin' | 'staff' | 'shop';
 
 export interface Principal {
   type: SubjectType;
