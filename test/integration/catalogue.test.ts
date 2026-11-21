@@ -6,7 +6,7 @@ import { fixedClock, setClock } from '../../src/common/time.js';
 import { env } from '../../src/config/env.js';
 import { db, pingDatabase } from '../../src/db/knex.js';
 import { castUnsigned } from '../../src/modules/catalogue/kubera-games.service.js';
-import { stripTags, upiSlotFor } from '../../src/modules/content/content.service.js';
+import { resolveUploadPublicBaseUrl, stripTags, upiSlotFor } from '../../src/modules/content/content.service.js';
 import { issueTokens } from '../../src/modules/auth/tokens.service.js';
 
 /**
@@ -51,6 +51,21 @@ describe('content helpers', () => {
 
   it('strips tags like PHP strip_tags (keeps text inside style)', () => {
     expect(stripTags('<style>p{}</style><p>Hi <b>there</b></p>')).toBe('p{}Hi there');
+  });
+
+  it('uses the public app host for production uploads when the upload host is localhost', () => {
+    expect(
+      resolveUploadPublicBaseUrl('http://localhost:4000/uploads', 'https://api.example.com', true),
+    ).toBe('https://api.example.com/uploads');
+  });
+
+  it('preserves explicit upload hosts and development localhost URLs', () => {
+    expect(
+      resolveUploadPublicBaseUrl('https://cdn.example.com/uploads', 'https://api.example.com', true),
+    ).toBe('https://cdn.example.com/uploads');
+    expect(
+      resolveUploadPublicBaseUrl('http://localhost:4000/uploads', 'http://localhost:4000', false),
+    ).toBe('http://localhost:4000/uploads');
   });
 });
 

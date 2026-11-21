@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cache } from '../../common/cache.js';
 import { currentTime, today } from '../../common/time.js';
-import { env } from '../../config/env.js';
+import { env, isProduction } from '../../config/env.js';
 import { bannersRepository } from '../../db/repositories/engagement.repository.js';
 import { upiAccountsRepository } from '../../db/repositories/wallet.repository.js';
 // ---------------------------------------------------------------------------
@@ -50,7 +50,19 @@ export async function pickUpiAccount() {
     return { ...account, slot, qrCodeUrl: uploadUrl(env.UPLOAD_DIR_QR, account.upi_qr_code) };
 }
 export function uploadUrl(folder, file) {
-    return `${env.UPLOAD_PUBLIC_BASE_URL.replace(/\/+$/, '')}/${folder}/${encodeURI(file)}`;
+    const baseUrl = resolveUploadPublicBaseUrl(env.UPLOAD_PUBLIC_BASE_URL, env.APP_PUBLIC_URL, isProduction);
+    return `${baseUrl}/${folder}/${encodeURI(file)}`;
+}
+export function resolveUploadPublicBaseUrl(uploadBaseUrl, appPublicUrl, production) {
+    const uploadUrl = new URL(uploadBaseUrl);
+    const appUrl = new URL(appPublicUrl);
+    const isLoopback = (hostname) => ['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(hostname);
+    if (production && isLoopback(uploadUrl.hostname) && !isLoopback(appUrl.hostname)) {
+        uploadUrl.protocol = appUrl.protocol;
+        uploadUrl.hostname = appUrl.hostname;
+        uploadUrl.port = appUrl.port;
+    }
+    return uploadUrl.toString().replace(/\/+$/, '');
 }
 // ---------------------------------------------------------------------------
 // Static policy pages (copies of the PHP views in backend-node/content/)
