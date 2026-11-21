@@ -204,6 +204,8 @@ describe.skipIf(!database.ok)('Phase A1: roles, permissions and approvals', () =
     expect(list.status).toBe(200);
     const mine = list.body.data.find((s: { type: string; id: number }) => s.type === 'staff' && s.id === ids.both);
     expect(mine.roles.map((r: { key: string }) => r.key).sort()).toEqual(['finance', 'manager']);
+    const one = await api('get', `/admin/staff/${ids.both}`);
+    expect(one.status).toBe(200);
     const legacy = list.body.data.find(
       (s: { type: string; id: number }) => s.type === 'admin' && s.id === ids.dashAdmin,
     );
@@ -314,6 +316,9 @@ describe.skipIf(!database.ok)('Phase A1: roles, permissions and approvals', () =
     ).toBe(true);
     expect((await api('post', `/admin/approvals/${approvalId}/approve`, t.manager).send({})).status).toBe(403);
     expect((await api('get', `/admin/approvals/${approvalId}`, t.finance)).status).toBe(404);
+    const ownRequest = await api('get', `/admin/approvals/${approvalId}`, t.manager);
+    expect(ownRequest.status).toBe(200);
+    expect(ownRequest.body.data).toMatchObject({ id: approvalId, status: 'pending' });
 
     const approved = await api('post', `/admin/approvals/${approvalId}/approve`).send({ note: 'checked' });
     expect(approved.status, JSON.stringify(approved.body)).toBe(200);

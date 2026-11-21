@@ -217,6 +217,9 @@ describe.skipIf(!database.ok)('Phase A2: account reports, agent transactions, au
     ]);
     const onlyNoAgent = await api(`/admin/reports/digit-history?${range}&agentId=0`);
     expect(onlyNoAgent.body.data.rows).toHaveLength(1);
+    const kubera = await api(`/admin/reports/kubera-history?${range}`);
+    expect(kubera.status).toBe(200);
+    expect(Array.isArray(kubera.body.data.rows)).toBe(true);
   });
 
   it('payments add the sales of all games; accounts break down by type or position', async () => {

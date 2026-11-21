@@ -147,13 +147,13 @@ describe.skipIf(!database.ok)('authentication', () => {
       expect(unknown.body.error.code).toBe('USER_NOT_FOUND');
     });
 
-    it('signs up, never returns the OTP, and logs in with the SMS code', async () => {
+    it('signs up, returns the configured OTP, and logs in with the SMS code', async () => {
       const signup = await request(app)
         .post('/api/v1/auth/customer/signup')
         .send({ name: 'V1 Test', mobile: TEST_MOBILES[1] });
       expect(signup.status).toBe(201);
       expect(signup.body.data.otp).toMatchObject({ sentTo: '******0002' });
-      expect(JSON.stringify(signup.body)).not.toMatch(/"code"|"otp":"\d+"/);
+      expect(signup.body.data.otp.code).toMatch(/^\d{6}$/);
 
       const conflict = await request(app)
         .post('/api/v1/auth/customer/signup')

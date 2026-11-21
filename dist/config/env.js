@@ -171,6 +171,8 @@ const schema = z.object({
     OTP_TTL_SECONDS: z.coerce.number().int().positive().default(300),
     OTP_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
     OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().min(0).default(60),
+    /** Testing/debugging only: include the plaintext OTP in v1 customer auth responses. */
+    API_RETURN_OTP: bool(false),
     LEGACY_RETURN_OTP: bool(true),
     OTP_DEV_BYPASS_CODE: z.string().regex(/^\d*$/).default(''),
     SMS_PROVIDER: z.enum(['console', 'authkey']).default('console'),
@@ -238,6 +240,8 @@ export function productionWarnings() {
         warnings.push('API_DOCS_ENABLED=true: the API documentation (incl. admin routes) is public');
     if (env.SMS_PROVIDER === 'console')
         warnings.push('SMS_PROVIDER=console: OTPs are only written to the log, no SMS is sent');
+    if (env.API_RETURN_OTP)
+        warnings.push('API_RETURN_OTP=true: plaintext OTPs are exposed by v1 customer auth responses');
     if (env.METRICS_ENABLED && !env.METRICS_TOKEN) {
         warnings.push('METRICS_TOKEN is empty: /metrics answers only requests from this machine');
     }

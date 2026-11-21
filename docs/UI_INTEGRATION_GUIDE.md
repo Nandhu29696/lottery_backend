@@ -1,13 +1,13 @@
 # UI integration guide — Chakrayudha Lottery API
 
-For the UI team building the customer app, the admin panel and the agent panel on the Node.js backend. Read this first; the per-endpoint details (every field, rule and a real request/response) are in `API_REFERENCE.docx` and the Postman collection.
+For the UI team building the customer app, the admin panel, the agent panel and the shop app on the Node.js backend. Read this first; the per-endpoint details (every field, rule and a real request/response) are in `API_REFERENCE.docx` and the Postman collection.
 
 ## 1. What you receive
 
 | File | What it is |
 | --- | --- |
 | `UI_INTEGRATION_GUIDE.docx` | This guide: how to log in, call, buy, pay and handle errors |
-| `API_REFERENCE.docx` | All 171 endpoints: URL, headers, request body with rules, response and error examples |
+| `API_REFERENCE.docx` | All endpoints (v1, customer-app legacy and shop-app legacy): URL, headers, request body with rules, response and error examples |
 | `chakra-api.postman_collection.json` | Every endpoint ready to run; login requests save the tokens automatically |
 | `chakra-local.postman_environment.json` | Postman variables (`baseUrl`, tokens, ids) — change `baseUrl` per server |
 | `{baseUrl}/docs` | Swagger UI of the v1 API (try requests in the browser) |
@@ -19,18 +19,20 @@ For the UI team building the customer app, the admin panel and the agent panel o
 | --- | --- |
 | Customer API (login, games, buying, tickets, results, wallet, profile, notifications) | Ready, automated tests pass |
 | Admin API (dashboard, results and payouts, deposits and withdrawals, reports, games, draws, prices, agents, customers, banners, UPI accounts, notifications, support) | Ready, automated tests pass |
-| Agent API (dashboard, own customers, own prices, commission, payouts) | Ready, automated tests pass |
+| Agent API (dashboard, own customers, their tickets and buyers, own prices with the payback limit, commission, payouts) | Ready, automated tests pass |
+| Results from the official draw or a recorded random draw; exposure per number; payback and profit (plan P2, P3) | Ready, automated tests pass. The exposure limit only reports until the owner switches it on |
+| Shop API: shop sign-in, bills, sales, today's tickets, account report; admin shops, regions and areas, shop sales (plan P4) | Ready, automated tests pass. Old shop data is not imported yet |
 | Shared server for the UI team (staging URL) | **Not yet** — deployment is the next backend phase. Until then the API runs on the backend developer's machine |
 | SMS for OTP | Not connected on development/staging: the OTP is written to the server log, and the fixed test code below works |
 | Online payment gateway | None: deposits are a UPI transfer plus an uploaded screenshot, approved by an admin (same as today) |
-| Sri Chakra shop app | Not part of this API |
+| Sri Chakra shop app (installed version) | Its 20 PHP endpoints are served at `/admin/auth/…` with the same shapes, but **only when `SHOP_LEGACY_ROUTES_ENABLED=true`** (off until the owner moves the shop app to this server). A new shop app version should use the v1 shop API (section 6) |
 
 ## 3. Which API to use
 
 | | v1 API — use this | Legacy API — do not use for new screens |
 | --- | --- | --- |
-| Path | `/api/v1/…` | `/chakra/admin/auth/…` |
-| For | All new UI: customer app, admin panel, agent panel | Only the Android app already in the Play Store (it keeps working unchanged) |
+| Path | `/api/v1/…` | `/chakra/admin/auth/…` (customer app), `/admin/auth/…` (shop app) |
+| For | All new UI: customer app, admin panel, agent panel, shop app | Only the Android apps already installed (they keep working unchanged) |
 | Security | Login token on every call | No token (old PHP behaviour) |
 | Format | JSON, standard success/error envelope, real HTTP status codes | Form fields, always HTTP 200 |
 
@@ -98,6 +100,10 @@ Rules for the UI:
 
 `POST /api/v1/auth/staff/login` `{ username, password }` returns the same tokens and `staff: { type, id, name, role, roles, permissions, mustChangePassword }`. `type` is `admin` or `staff` (admin panel) or `agent` (agent panel); inside the admin panel, build the menu from `permissions` (section 9).
 
+### Shop (mobile + device id)
+
+`POST /api/v1/auth/shop/login` `{ mobile, deviceId }` returns the same tokens and `shop: { id, shopName, mobile, uniqueName, regionId, regionName, areaId, areaName, active }`. Only **active** shops can sign in (`403 SHOP_INACTIVE`: "waiting for activation"). The device id is the one the shop registered with; after a phone change the admin sets the new one. A deactivated shop's refresh token stops working — go to the login screen.
+
 ### Using and renewing the token
 
 - Send `Authorization: Bearer <accessToken>` on every call except signup, OTP, login, refresh and logout, and the public calls `GET /api/v1/categories`, `/banners`, `/content/{page}` and `/results/…`. Games, draws and prices need the customer's token because prices depend on the customer's agent.
@@ -151,6 +157,10 @@ Send a header `Idempotency-Key: <new UUID v4>`.
 - A new purchase needs a new key. Reusing a key with a different body returns `422 IDEMPOTENCY_KEY_REUSED`.
 - `409 IDEMPOTENCY_IN_PROGRESS`: the first attempt is still running — wait a second and retry with the same key.
 
+### Exposure limit (all purchases)
+
+When the owner switches `EXPOSURE_LIMIT_MODE` to `enforce`, a number that has reached its limit for a draw cannot be sold any more: the order is refused with `409 NUMBER_LIMIT_REACHED`, and `details` lists each number with `ticketsStillAvailable`. Show it on the line ("only 3 more tickets of 1D A 5 can be sold for this draw", or "sold out for this draw"). Until then nothing is refused.
+
 ### Errors to handle on the buy screen
 
 | Code | Show / do |
@@ -158,10 +168,27 @@ Send a header `Idempotency-Key: <new UUID v4>`.
 | `INSUFFICIENT_BALANCE` (409) | "Not enough balance" + button to Add money |
 | `BOOKING_CLOSED` (409) | "Booking for this draw has closed" — reload draws |
 | `NOT_FOR_SALE` (409) | Game/draw no longer sold — reload |
+| `NUMBER_LIMIT_REACHED` (409) | Mark the lines from `details`; offer the tickets still available |
 | `PRICE_CHANGED` (409) | Reload prices, show the new total, ask to confirm |
 | `VALIDATION_FAILED` (422) | Highlight the line from `details` |
 | `PURCHASE_RATE_LIMITED` (429) | "Too many purchases, try again in a moment" — wait `Retry-After` seconds |
 | `SERVICE_BUSY` (503) | Retry automatically after `Retry-After` seconds **with the same Idempotency-Key** |
+
+### Shop sales (v1 shop API)
+
+| Step | Call |
+| --- | --- |
+| Draws on sale (digit draws, one per lottery, and the Kubera draw with price and prize) | `GET /api/v1/shop/games` |
+| Prices and prizes of a digit draw (1D, 2D, 3D / 4D tiers with `priceId`) | `GET /api/v1/shop/games/digits/{drawId}` |
+| Take a bill number (print it on the receipt) | `POST /api/v1/shop/bills` `{ game: "digits" \| "kubera" }` → `{ billNo }` |
+| Sell the bill | `POST /api/v1/shop/sales/digits` `{ drawId, billNo, lines: [{ game, position, number, count, priceId?, unitPrice? }] }` or `POST /api/v1/shop/sales/kubera` `{ drawId, billNo, lines: [{ position, number, count, unitPrice? }] }` |
+| Today's tickets | `GET /api/v1/shop/tickets/today?game=digits&subCategory=7` or `?game=kubera` |
+| Account (sales, winnings paid, balance owed, per day and draw) | `GET /api/v1/shop/account-report?from=&to=` |
+
+- Shops have no wallet: the player pays cash at the counter, and the shop pays winners at the counter.
+- A bill number can be sold **once**. On a timeout, check `GET /api/v1/shop/tickets/today` before retrying; `409 BILL_ALREADY_SOLD` means the sale went through (its `details` has the total).
+- The server prices every line. Send `unitPrice` = the price shown: if it changed, the sale is refused with `409 PRICE_CHANGED` (`details[].serverPrice`) — reload the draw.
+- Codes: `SHOP_INACTIVE` (403, sign out), `BILL_UNKNOWN` / `BILL_ALREADY_SOLD` (409, take a new bill number), `BOOKING_CLOSED` / `BOOKING_NOT_OPEN` (409), `PRICE_CHANGED` (409), `NUMBER_LIMIT_REACHED` (409), `INVALID_TICKET` (422, the line is in `details[].path`).
 
 ## 8. Wallet, uploads and images
 
@@ -216,6 +243,11 @@ Admin-panel users are the super admin, managers, finance staff and any custom ro
 | Draws and schedules (`/admin/draw-templates`, `/admin/draws`, `/admin/kubera-draws`) | `schedule.manage` | super admin, manager |
 | Bidding (`…/bidding`, CSV) / holds | `reports.bidding` / `holds.manage` | all / super admin, manager |
 | Results: view / declare / correct or delete | `results.view` / `results.declare` / `results.correct` | super admin, manager / super admin, manager (needs approval) / super admin |
+| Result sources (`/admin/result-sources`; per draw `…/result/source`, `…/result/random-draw`) | view: `results.view`, `results.declare`; change: `catalogue.manage` | all / super admin |
+| Exposure per number of a draw (`/admin/draws/{id}/exposure`, `/admin/kubera-draws/{id}/exposure`) | `results.view`, `results.declare`, `reports.bidding`, `holds.manage` | all |
+| Payback target, prize review, payback & profit (`/admin/payback/target`, `review`, `actual`) | `catalogue.manage`, `dashboard.finance`, `reports.finance` (`actual`: finance only) | super admin, finance |
+| Shops, regions and areas (`/admin/shops`, `/admin/shop-regions`, `/admin/shop-areas`): view / change | `shops.view`, `reports.finance` / `shops.manage` | super admin, finance (view) / super admin |
+| Shop sales (`/admin/shop-reports/summary`, `tickets`, `bills`; `format=csv`) | `shops.view`, `reports.finance` | super admin, finance |
 | Games, game types, prices | `catalogue.manage` | super admin |
 | Customers: view / edit / wallet / delete | `customers.view` / `customers.edit` / `customers.wallet` / `customers.delete` | all / super admin, manager / super admin, finance (needs approval) / super admin |
 | Transactions | `transactions.view` | super admin, finance |
@@ -231,6 +263,8 @@ Admin-panel users are the super admin, managers, finance staff and any custom ro
 
 The server refuses anything else with `403 FORBIDDEN`. Permissions are re-read on every request, so after a role change the same login gets the new menus — refresh the session (`GET /api/v1/auth/session`) when the app regains focus. `401 ACCOUNT_INACTIVE` means the account was disabled: go to the login page. When `staff.mustChangePassword` is `true` after login, send the user to a "choose your password" screen (`POST /api/v1/auth/staff/password`).
 
+**Declaring a result** depends on the lottery's result source (`GET …/result/source`). **Official** (state lotteries): send `officialReference` (the official draw: name, number, date — 3 to 200 characters) with the number; without it `422 VALIDATION_FAILED` on `officialReference`. **Random** (house games such as Kubera): after the draw time press "Draw the number" (`POST …/result/random-draw`; calling it again returns the same number), then declare exactly that number — another number is refused with `409 RESULT_NOT_FROM_DRAW`, declaring before drawing with `409 RESULT_NOT_DRAWN`. A random draw on an official lottery answers `409 RESULT_SOURCE_OFFICIAL`. The declare / correct response's `settlement.shop` shows what shop tickets won.
+
 **Approvals.** A result declaration by someone without `approvals.decide` (a manager) and a wallet change by finance are **not done at once**: the server answers `202` with `{ approvalRequired: true, approval: { id, status: "pending", … } }`. Show "Sent for approval" — not "Done". The super admin sees pending requests on the dashboard (`approvals.pending`) and approves or rejects them (`POST /admin/approvals/{id}/approve` / `/reject` with a `note`). The requester can withdraw a pending request (`/cancel`). `409 APPROVAL_PENDING`: a request for the same draw or customer is already waiting. A wallet change waiting for approval must be sent on its own (no name or mobile in the same request).
 
 Admin actions that change money ask for confirmation in the UI: declaring, correcting or deleting a result (pays or reverses winners), accepting deposits, completing withdrawals, agent payouts (needs an `Idempotency-Key`), editing a customer's wallet (needs a `reason`), approving a request. CSV downloads: `/admin/users.csv`, `/admin/draws/{id}/bidding.csv`.
@@ -241,7 +275,8 @@ Admin actions that change money ask for confirmation in the UI: declaring, corre
 | --- | --- |
 | Dashboard | `GET /api/v1/agent/dashboard` |
 | My customers | `GET /api/v1/agent/users` |
-| My prices | `GET` / `PUT /api/v1/agent/price-tables/{id}`, `GET` / `PATCH /api/v1/agent/kubera-prices/{id}` |
+| Tickets of my customers / who bought | `GET /api/v1/agent/tickets?game=digits\|kubera`, `GET /api/v1/agent/buyers?game=all\|digits\|kubera` (`format=csv` to download) |
+| My prices | `GET` / `PUT /api/v1/agent/price-tables/{id}`, `GET` / `PATCH /api/v1/agent/kubera-prices/{id}`; the payback limit and the admin prizes for the editor: `GET /api/v1/agent/payback/target`. A price that pays back more than the target is refused with `422 PAYBACK_ABOVE_TARGET` |
 | Commission | `GET /api/v1/agent/commissions`, `GET /api/v1/agent/commission-report` |
 | Payouts | `GET /api/v1/agent/payouts` |
 | My customers' transactions | `GET /api/v1/agent/transactions` |
@@ -256,10 +291,11 @@ Admin actions that change money ask for confirmation in the UI: declaring, corre
 | 401 | `INVALID_OTP`, `OTP_EXPIRED`, `OTP_LOCKED`, `INVALID_CREDENTIALS` | Show on the login form (`OTP_EXPIRED` / `OTP_LOCKED`: offer "Send a new OTP") |
 | 401 | `ACCOUNT_INACTIVE` | "Account disabled, contact support" — back to login |
 | 403 | `FORBIDDEN` | "You don't have access" |
+| 403 | `SHOP_INACTIVE` | Shop app: "Shop not activated" — sign out |
 | 404 | `NOT_FOUND`, `USER_NOT_FOUND` | "Not found" — go back or reload the list |
-| 409 | Business rules (`INSUFFICIENT_BALANCE`, `BOOKING_CLOSED`, `PRICE_CHANGED`, `*_EXISTS`, `*_IN_USE`, `RESULT_EXISTS`, `ALREADY_PROCESSED`, …) | Show `message`; the reference lists the codes per endpoint |
+| 409 | Business rules (`INSUFFICIENT_BALANCE`, `BOOKING_CLOSED`, `BOOKING_NOT_OPEN`, `PRICE_CHANGED`, `NUMBER_LIMIT_REACHED`, `*_EXISTS`, `*_IN_USE`, `RESULT_EXISTS`, `RESULT_NOT_DRAWN`, `RESULT_NOT_FROM_DRAW`, `RESULT_SOURCE_OFFICIAL`, `BILL_UNKNOWN`, `BILL_ALREADY_SOLD`, `ALREADY_PROCESSED`, …) | Show `message`; the reference lists the codes per endpoint |
 | 413 | `FILE_TOO_LARGE`, `PAYLOAD_TOO_LARGE` | "File too large (max 5 MB)" |
-| 422 | `VALIDATION_FAILED` | Show `details` next to the fields |
+| 422 | `VALIDATION_FAILED`, `INVALID_TICKET`, `PAYBACK_ABOVE_TARGET` | Show `details` next to the fields (or the ticket line) |
 | 429 | `RATE_LIMITED`, `OTP_RATE_LIMITED`, `OTP_COOLDOWN`, `LOGIN_RATE_LIMITED`, `PURCHASE_RATE_LIMITED`, `WALLET_RATE_LIMITED` | Wait `Retry-After` seconds; disable the button with a countdown |
 | 503 | `SERVICE_BUSY` | Retry after `Retry-After` seconds (same Idempotency-Key for purchases) |
 | 500 | `INTERNAL_ERROR` | "Something went wrong" + request id |
@@ -267,7 +303,8 @@ Admin actions that change money ask for confirmation in the UI: declaring, corre
 ## 11. Getting started in Postman
 
 - Import both Postman files and select the **Chakrayudha local** environment; set `baseUrl` to the server you were given.
-- Run the staff login request (admin or agent) or the customer OTP and verify requests in the **Auth** folder (OTP `000000`). The token is saved into the collection variables and used by every other request.
+- Run the staff login request (admin or agent) or the customer OTP and verify requests in the **Auth** folder (OTP `000000`). For the shop API set `shopMobile` and `shopDeviceId` (an active shop) and run **Shop app → Shop sign-in**. The token is saved into the collection variables and used by every other request.
+- The **Legacy shop app** folders call `/admin/auth/…` and work only on a server with `SHOP_LEGACY_ROUTES_ENABLED=true`.
 - Every request has a saved example response to compare with.
 
 ## 12. Contact

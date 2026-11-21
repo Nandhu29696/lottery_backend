@@ -2,7 +2,7 @@
  * Builds the API reference (docs/API_REFERENCE.md) and the Postman collection
  * (postman/chakra-api.postman_collection.json + environment) from:
  *   - the OpenAPI document of the /api/v1 routes (summaries, parameters, schemas),
- *   - the list of PHP-compatible legacy routes,
+ *   - the lists of PHP-compatible legacy routes (customer app and Sri Chakra shop app),
  *   - REAL request/response examples recorded while the test suite runs.
  *
  *   npm run docs:api        (runs the tests with the recorder, then this script)
@@ -67,13 +67,15 @@ interface Endpoint {
   path: string; // express style, e.g. /api/v1/admin/draws/:drawId/result
   summary: string;
   description?: string;
-  auth: 'none' | 'customer' | 'any' | 'admin' | 'superAdmin' | 'agent';
+  auth: 'none' | 'customer' | 'any' | 'admin' | 'superAdmin' | 'agent' | 'shop';
   params: Param[];
   bodySchema?: Schema;
   bodyKind?: 'json' | 'multipart' | 'form';
   idempotent: boolean;
   examples: Recorded[];
   legacy: boolean;
+  /** Sri Chakra shop app route (SHOP_LEGACY_PREFIX) */
+  shopLegacy?: boolean;
 }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -164,6 +166,81 @@ const LEGACY: [string, string, string, 'form' | 'multipart' | 'query'][] = [
   ['Legacy app: history', '/get_notification_count', 'Number of unread notifications', 'form'],
   ['Legacy app: history', '/markNotificationsasread', 'Mark notifications read (the app sends GET ?user_id=)', 'query'],
   ['Legacy app: history', '/submit_support_request', 'Send a support message', 'form'],
+];
+
+/** Plan P4: the installed Sri Chakra shop app (served only when SHOP_LEGACY_ROUTES_ENABLED). */
+const S = env.SHOP_LEGACY_PREFIX;
+const SHOP_LEGACY: [string, string, string, 'form' | 'json' | 'query'][] = [
+  [
+    'Legacy shop app: account',
+    '/shop_login',
+    'Shop sign-in with mobile + device id (`unique_id`); refused while not activated',
+    'form',
+  ],
+  [
+    'Legacy shop app: account',
+    '/register_shop',
+    'Register a shop (name, mobile, device id, region, area, 3-character code); waits for activation',
+    'form',
+  ],
+  ['Legacy shop app: account', '/get_regions', 'Active regions', 'query'],
+  ['Legacy shop app: account', '/get_areas', 'Active areas of a region', 'form'],
+  [
+    'Legacy shop app: account',
+    '/check_shop_status',
+    'Is the shop active (`status "0"` makes the app sign out)',
+    'form',
+  ],
+  ['Legacy shop app: catalogue', '/getDigitGames', 'Digit draws on sale now, one per lottery', 'form'],
+  [
+    'Legacy shop app: catalogue',
+    '/get_digitgame_details',
+    'Prices and prizes of a digit draw (1D, 2D, 3D / 4D tiers)',
+    'form',
+  ],
+  ['Legacy shop app: catalogue', '/get_kubera_active_games', 'The Kubera draw on sale with price and prize', 'form'],
+  ['Legacy shop app: catalogue', '/get_digits_sub_category', 'Digit lotteries (report tabs)', 'query'],
+  [
+    'Legacy shop app: sales',
+    '/generate_bill_no',
+    'Take the next digit bill number (unique, reserved for this shop)',
+    'form',
+  ],
+  ['Legacy shop app: sales', '/generate_bill_no_kubera', 'Take the next Kubera bill number', 'form'],
+  [
+    'Legacy shop app: sales',
+    '/add_digit_bulk_tickets',
+    'Sell a digit bill: server prices, reserved bill number, open draw, active shop (JSON)',
+    'json',
+  ],
+  ['Legacy shop app: sales', '/add_kubera_bulk_tickets', 'Sell a Kubera bill (JSON)', 'json'],
+  [
+    'Legacy shop app: sales',
+    '/add_digit_tickets',
+    'Single digit sale: not used by the app; answers "use the bulk endpoint"',
+    'json',
+  ],
+  [
+    'Legacy shop app: sales',
+    '/add_kubera_tickets',
+    'Single Kubera sale: not used by the app; answers "use the bulk endpoint"',
+    'json',
+  ],
+  ['Legacy shop app: reports', '/get_digits_today_tickets', 'Digit tickets of the shop today, by draw time', 'form'],
+  [
+    'Legacy shop app: reports',
+    '/get_kubera_today_tickets',
+    'Kubera tickets of the shop today, with Won / Lost / Pending',
+    'form',
+  ],
+  [
+    'Legacy shop app: reports',
+    '/get_shop_account_report',
+    'Sales, winnings and balance per day and draw (digits and Kubera)',
+    'form',
+  ],
+  ['Legacy shop app: reports', '/get_draw_results_by_date', 'Digit results of a date', 'form'],
+  ['Legacy shop app: reports', '/get_draw_results_kubera_by_date', 'Kubera results of a date', 'form'],
 ];
 
 // ---------------------------------------------------------------------------
@@ -321,6 +398,8 @@ const examplesFor = (method: string, route: string, legacy: boolean) =>
 
 function authFor(p: string, secured: boolean): Endpoint['auth'] {
   if (!secured) return 'none';
+  if (p === '/api/v1/auth/shop/login') return 'none';
+  if (p.startsWith('/api/v1/shop/')) return 'shop';
   if (p.startsWith('/api/v1/agent/')) return 'agent';
   if (p.startsWith('/api/v1/admin/')) return 'admin';
   if (/^\/api\/v1\/(me|orders|payment-accounts)/.test(p)) return 'customer';
@@ -371,6 +450,22 @@ for (const [group, name, summary, kind] of LEGACY) {
     legacy: true,
   });
 }
+for (const [group, name, summary, kind] of SHOP_LEGACY) {
+  const route = `${S}${name}`;
+  endpoints.push({
+    group,
+    method: kind === 'query' ? 'GET' : 'POST',
+    path: route,
+    summary,
+    auth: 'none',
+    params: [],
+    bodyKind: kind === 'query' ? undefined : kind,
+    idempotent: false,
+    examples: examplesFor('POST', route, true),
+    legacy: true,
+    shopLegacy: true,
+  });
+}
 const systemRoutes: Endpoint[] = [
   {
     group: 'System',
@@ -415,15 +510,25 @@ for (const route of systemRoutes) {
 
 for (const e of endpoints) if (e.group === 'System') e.examples = examplesFor(e.method, e.path, false);
 
+/** Legacy routes always answer HTTP 200: success or failure is the PHP `status` field of the body. */
+const legacySuccess = (x: Recorded) => {
+  const status = (x.response as { status?: unknown } | null)?.status;
+  return status === 1 || status === '1' || status === true || status === 'success';
+};
 const best = (e: Endpoint) => {
   const ok = e.examples.filter((x) => x.status < 300);
-  const withBody = ok.filter((x) => x.body || x.files);
-  return (e.method === 'GET' ? ok : withBody.length ? withBody : ok)[0];
+  const succeeded = e.legacy ? ok.filter(legacySuccess) : ok;
+  const pool = succeeded.length ? succeeded : ok;
+  const withBody = pool.filter((x) => x.body || x.files);
+  return (e.method === 'GET' ? pool : withBody.length ? withBody : pool)[0];
 };
 const failure = (e: Endpoint) =>
   e.examples.find((x) => x.status === 422) ??
   e.examples.find((x) => x.status === 409) ??
-  e.examples.find((x) => x.status >= 400 && x.status < 500 && x.status !== 429);
+  e.examples.find((x) => x.status >= 400 && x.status < 500 && x.status !== 429) ??
+  (e.legacy
+    ? e.examples.find((x) => x.status < 300 && !legacySuccess(x) && x.contentType.includes('json'))
+    : undefined);
 
 // ---------------------------------------------------------------------------
 // Postman collection (v2.1)
@@ -436,6 +541,7 @@ const TOKEN_VAR: Record<Endpoint['auth'], string | null> = {
   admin: 'adminToken',
   superAdmin: 'adminToken',
   agent: 'agentToken',
+  shop: 'shopToken',
 };
 const AUTH_TEXT: Record<Endpoint['auth'], string> = {
   none: 'None',
@@ -444,6 +550,7 @@ const AUTH_TEXT: Record<Endpoint['auth'], string> = {
   admin: 'Bearer token of an **admin-panel user** (admin or staff)',
   superAdmin: 'Bearer token of the **super admin**',
   agent: 'Bearer token of an **agent**',
+  shop: 'Bearer token of a **shop** (`POST /api/v1/auth/shop/login`)',
 };
 
 /** Auth line of an endpoint; admin routes name the permission(s) of their policy. */
@@ -681,6 +788,18 @@ function testScript(e: Endpoint, example?: Recorded): string[] {
       `if (d) { pm.collectionVariables.set('customerToken', d.accessToken); pm.collectionVariables.set('refreshToken', d.refreshToken); pm.collectionVariables.set('customerId', d.user.id); }`,
     );
   }
+  if (e.path === '/api/v1/auth/shop/login') {
+    lines.push(
+      `const d = pm.response.json().data;`,
+      `if (d) { pm.collectionVariables.set('shopToken', d.accessToken); pm.collectionVariables.set('shopId', String(d.shop.id)); }`,
+    );
+  }
+  if (e.path === `${S}/shop_login` || e.path === `${S}/register_shop`) {
+    lines.push(
+      `const b = pm.response.json();`,
+      `if (b.user_id) { pm.collectionVariables.set('shopId', String(b.user_id)); }`,
+    );
+  }
   if (e.path === '/api/v1/auth/refresh') {
     lines.push(
       `const d = pm.response.json().data;`,
@@ -722,15 +841,17 @@ const groupOrder = (g: string) =>
     ? 0
     : g.startsWith('Catalogue') || g === 'Content'
       ? 1
-      : g.startsWith('Legacy')
-        ? 9
-        : g === 'System'
-          ? 10
-          : g.startsWith('Admin')
-            ? 5
-            : g === 'Agent'
-              ? 6
-              : 3;
+      : g.startsWith('Legacy shop')
+        ? 9.5
+        : g.startsWith('Legacy')
+          ? 9
+          : g === 'System'
+            ? 10
+            : g.startsWith('Admin')
+              ? 5
+              : g === 'Agent'
+                ? 6
+                : 3;
 const groups = [...new Set(endpoints.map((e) => e.group))].sort(
   (a, b) => groupOrder(a) - groupOrder(b) || a.localeCompare(b),
 );
@@ -740,9 +861,9 @@ const collection = {
     _postman_id: randomUUID(),
     name: 'Chakrayudha Lottery API (Node.js)',
     description: [
-      'All endpoints of the Node.js backend: `/api/v1` (token-secured) and the PHP-compatible legacy routes the current Android app calls.',
+      'All endpoints of the Node.js backend: `/api/v1` (token-secured), the PHP-compatible legacy routes the current customer Android app calls, and the legacy routes of the Sri Chakra shop app (served only when `SHOP_LEGACY_ROUTES_ENABLED=true`).',
       '',
-      '**Start here:** set `baseUrl` (and the login variables), then run **Auth → Staff login** (admin), **Auth → Staff login (agent)** and **Auth → Request OTP / Verify OTP** (customer). The test scripts store the tokens in collection variables.',
+      '**Start here:** set `baseUrl` (and the login variables), then run **Auth → Staff login** (admin), **Auth → Staff login (agent)** and **Auth → Request OTP / Verify OTP** (customer) and **Shop app → Shop sign-in** (an active shop: `shopMobile` + `shopDeviceId`). The test scripts store the tokens in collection variables.',
       '',
       'Examples under each request are real responses recorded from the test suite (personal data replaced). Generated by `npm run docs:api` — do not edit by hand. Full reference: `docs/API_REFERENCE.md`.',
       '',
@@ -763,9 +884,17 @@ const collection = {
       description: 'Filled by legacy login/signup; for v1 use the SMS code (or OTP_DEV_BYPASS_CODE locally)',
     },
     { key: 'customerId', value: '' },
+    { key: 'shopMobile', value: '', description: 'Mobile of an ACTIVE shop (Shops screen of the panel)' },
+    {
+      key: 'shopDeviceId',
+      value: '',
+      description: 'Device id of the shop (the app sends the first 6 characters of the Android id)',
+    },
+    { key: 'shopId', value: '', description: 'Filled by shop sign-in (v1 or legacy)' },
     { key: 'adminToken', value: '' },
     { key: 'agentToken', value: '' },
     { key: 'customerToken', value: '' },
+    { key: 'shopToken', value: '' },
     { key: 'refreshToken', value: '' },
     { key: 'metricsToken', value: '' },
     ...[...pathVarValues.entries()].map(([key, v]) => ({ key, value: v.value, description: v.description })),
@@ -819,6 +948,16 @@ const collection = {
             },
           };
         }
+        if (e.path === '/api/v1/auth/shop/login') {
+          request = {
+            ...request,
+            body: {
+              mode: 'raw',
+              raw: JSON.stringify({ mobile: '{{shopMobile}}', deviceId: '{{shopDeviceId}}' }, null, 2),
+              options: { raw: { language: 'json' } },
+            },
+          };
+        }
         if (e.path === '/metrics')
           request = {
             ...request,
@@ -826,7 +965,10 @@ const collection = {
           };
         const items = [
           {
-            name: `${e.method} ${e.path.replace(L, '/…legacy')} — ${e.summary}`.slice(0, 120),
+            name: `${e.method} ${e.shopLegacy ? e.path.replace(S, '/…shop-legacy') : e.path.replace(L, '/…legacy')} — ${e.summary}`.slice(
+              0,
+              120,
+            ),
             request,
             response: [
               ...(ok ? [postmanResponse(e, ok, `${ok.status} success`)] : []),
@@ -893,6 +1035,8 @@ md.push(
   `| Legacy API | \`${L}/…\` — the routes the current Android app calls, same request fields and response bodies as PHP; form fields (\`application/x-www-form-urlencoded\` or multipart); always HTTP 200 with \`status\` in the body (except 5xx) |`,
   '| Authentication (v1) | `Authorization: Bearer <accessToken>`. Customers: `POST /api/v1/auth/customer/otp` → `POST /api/v1/auth/customer/otp/verify`. Admins, staff (manager, finance) and agents: `POST /api/v1/auth/staff/login` — the response lists the `roles` and `permissions` of the caller. Access tokens last 15 min; renew with `POST /api/v1/auth/refresh` (refresh tokens are single-use, 30 days) |',
   '| Authentication (legacy) | None — the app sends `user_id` (PHP behaviour, see security review) |',
+  `| Shop app legacy API | \`${S}/…\` — routes of the installed Sri Chakra shop app (plan P4): PHP request fields and response bodies; form fields, except the bulk sales which are JSON; always HTTP 200 with \`status\` in the body. **Served only when \`SHOP_LEGACY_ROUTES_ENABLED=true\`** (off by default: the app sends no token, only the shop id) |`,
+  '| Authentication (shops, v1) | `POST /api/v1/auth/shop/login` `{ mobile, deviceId }` (active shops only) → Bearer tokens for `/api/v1/shop/…`; the shop id always comes from the token |',
   '| Success (v1) | `{ "success": true, "data": …, "meta": { "page", "limit", "total", "totalPages" } }` (`meta` on paginated lists) |',
   '| Error (v1) | `{ "success": false, "error": { "code", "message", "details", "requestId" } }` with HTTP 400/401/403/404/409/422/429/503 |',
   '| Pagination | `?page=1&limit=20` (max 100) |',

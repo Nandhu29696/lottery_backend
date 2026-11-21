@@ -19,6 +19,7 @@ const { loadDigitPricing } = await import('../../src/modules/orders/digit-pricin
 const app = createApp();
 const database = await pingDatabase();
 const DAY = '2001-01-05';
+const DAY2 = '2001-01-06'; // the token API sells on its own draws
 const MOBILE = '6300000095';
 const DEVICE = 'p4dev1';
 const REGION = 'P4 Test Region';
@@ -51,8 +52,14 @@ async function cleanup() {
     await db('api_shop_areas').whereIn('region_id', regions).delete();
     await db('api_shop_regions').whereIn('id', regions).delete();
   }
-  const digit = (await db('lotterygames').where({ draw_date: DAY, sub_category: '7' }).pluck('id')) as number[];
-  const kubera = (await db('kubera_lotterygames').where({ draw_date: DAY, sub_category: '2' }).pluck('id')) as number[];
+  const digit = (await db('lotterygames')
+    .whereIn('draw_date', [DAY, DAY2])
+    .where('sub_category', '7')
+    .pluck('id')) as number[];
+  const kubera = (await db('kubera_lotterygames')
+    .whereIn('draw_date', [DAY, DAY2])
+    .where('sub_category', '2')
+    .pluck('id')) as number[];
   for (const [kind, list, results, table] of [
     ['digits', digit, 'draw_results', 'lotterygames'],
     ['kubera', kubera, 'kubera_draw_results', 'kubera_lotterygames'],
@@ -130,6 +137,9 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     const area = await api('post', '/admin/shop-areas').send({ name: 'P4 Area', regionId: ids.region });
     expect(area.status).toBe(201);
     ids.area = area.body.data.id;
+    expect((await api('get', '/admin/shop-regions')).body.data).toContainEqual(
+      expect.objectContaining({ id: ids.region, name: REGION, areas: 1 }),
+    );
 
     const regions = (await request(app).get('/admin/auth/get_regions')).body;
     expect(regions.status).toBe('1');
@@ -309,6 +319,8 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
   it('shop tickets count in the exposure of the draw', async () => {
     const exposure = await api('get', `/admin/draws/${ids.digits}/exposure`);
     expect(exposure.body.data).toMatchObject({ ticketsSoFar: 4 });
+    const kuberaExposure = await api('get', `/admin/kubera-draws/${ids.kubera}/exposure`);
+    expect(kuberaExposure.body.data).toMatchObject({ ticketsSoFar: 5 });
     expect(exposure.body.data.rows).toContainEqual(
       expect.objectContaining({ game: '1D', position: 'A', number: '5', tickets: 2 }),
     );
@@ -435,5 +447,102 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     expect(
       (await request(app).post('/api/v1/auth/refresh').send({ refreshToken: login.body.data.refreshToken })).status,
     ).toBe(401);
+  });
+
+  it('token API sells on its own draws; the remaining app and admin routes answer', async () => {
+    // a second shop registered by the admin, and the first one active again
+    const second = await api('post', '/admin/shops').send({
+      name: 'P4 Shop Two',
+      mobile: '6300000096',
+      deviceId: 'p4dev2',
+      regionId: ids.region,
+      areaId: ids.area,
+      uniqueName: 'ZQ8',
+      activate: true,
+    });
+    expect(second.status).toBe(201);
+    await db('api_shops').where('id', second.body.data.id).delete();
+    await api('patch', `/admin/shops/${ids.shop}`).send({ status: 1 });
+    expect((await api('get', `/admin/shop-areas?regionId=${ids.region}`)).body.data).toHaveLength(1);
+    const spare = await api('post', '/admin/shop-areas').send({ name: 'P4 Spare', regionId: ids.region });
+    expect(
+      (
+        await api('put', `/admin/shop-areas/${spare.body.data.id}`).send({
+          name: 'P4 Spare 2',
+          regionId: ids.region,
+          status: 0,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await api('delete', `/admin/shop-areas/${spare.body.data.id}`)).status).toBe(204);
+    const spareRegion = await api('post', '/admin/shop-regions').send({ name: `${REGION} spare` });
+    expect(
+      (await api('put', `/admin/shop-regions/${spareRegion.body.data.id}`).send({ name: `${REGION} spare`, status: 0 }))
+        .status,
+    ).toBe(200);
+    expect((await api('delete', `/admin/shop-regions/${spareRegion.body.data.id}`)).status).toBe(204);
+
+    const digitDraw = Number(
+      (
+        await db('lotterygames').insert({
+          category: '1',
+          sub_category: '7',
+          draw_date: DAY2,
+          start_time: '08:00:00',
+          end_time: '12:55:00',
+          draw_time: '13:05:00',
+          created_at: '2001-01-05 00:00:00',
+        })
+      )[0],
+    );
+    const kuberaDraw = Number(
+      (
+        await db('kubera_lotterygames').insert({
+          category: '3',
+          sub_category: '2',
+          draw_date: DAY2,
+          start_time: '09:00:00',
+          end_time: '10:17:00',
+          draw_time: '10:20:00',
+          created_at: '2001-01-05 00:00:00',
+        })
+      )[0],
+    );
+    setClock(fixedClock(`${DAY2} 09:50:00`));
+    const token = (await request(app).post('/api/v1/auth/shop/login').send({ mobile: MOBILE, deviceId: DEVICE })).body
+      .data.accessToken as string;
+    const games = await api('get', '/shop/games', token);
+    expect(games.body.data.digits).toContainEqual(expect.objectContaining({ drawId: digitDraw }));
+    const details = (await api('get', `/shop/games/digits/${digitDraw}`, token)).body.data;
+    expect(Number(details.oneD.ticketPrice)).toBe(Number(price.oneD));
+    const digitBill = (await api('post', '/shop/bills', token).send({ game: 'digits' })).body.data.billNo as string;
+    const digitSale = await api('post', '/shop/sales/digits', token).send({
+      drawId: digitDraw,
+      billNo: digitBill,
+      lines: [{ game: '1D', position: 'A', number: '9', count: 2, unitPrice: price.oneD }],
+    });
+    expect(digitSale.status).toBe(201);
+    expect(digitSale.body.data).toMatchObject({ billNo: digitBill, ticketCount: 2 });
+    const kuberaBill = (await api('post', '/shop/bills', token).send({ game: 'kubera' })).body.data.billNo as string;
+    const kuberaSale = await api('post', '/shop/sales/kubera', token).send({
+      drawId: kuberaDraw,
+      billNo: kuberaBill,
+      lines: [{ position: 'C', number: '1', count: 1 }],
+    });
+    expect(kuberaSale.status).toBe(201);
+    expect((await api('get', '/shop/tickets/today?game=digits&subCategory=7', token)).body.data).toHaveLength(1);
+    expect((await api('get', '/shop/tickets/today?game=kubera', token)).body.data).toHaveLength(1);
+
+    // the remaining shop-app routes
+    const list = await shopApi('getDigitGames', { user_id: ids.shop });
+    expect(list.body.status).toBe('1');
+    expect(list.body.digits_list).toContainEqual(
+      expect.objectContaining({ ticket_id: String(digitDraw), date: '06-01-2001' }),
+    );
+    expect((await request(app).get('/admin/auth/get_digits_sub_category')).body.status).toBe(1);
+    expect((await shopApi('get_draw_results_by_date', { date: DAY })).body.status).toBe(true);
+    expect((await shopApi('get_draw_results_kubera_by_date', { date: DAY })).body.status).toBe(true);
+    expect((await shopJson('add_digit_tickets', { userId: ids.shop })).body.status).toBe(0);
+    expect((await shopJson('add_kubera_tickets', { userId: ids.shop })).body.status).toBe(false);
   });
 });

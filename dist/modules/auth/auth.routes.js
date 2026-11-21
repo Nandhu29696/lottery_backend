@@ -5,6 +5,7 @@ import { validate } from '../../common/validate.js';
 import { ErrorResponse, registry } from '../../docs/openapi.js';
 import { authenticate, principalOf } from '../../middleware/auth.js';
 import { loginAccountLimiter, loginLimiter, otpLimiter, refreshLimiter } from '../../middleware/rate-limit.js';
+import { env } from '../../config/env.js';
 import { loginStaff, maskMobile, requestCustomerOtp, resolvePrincipal, signupCustomer, verifyCustomerOtp, } from './auth.service.js';
 import { revokeRefreshToken, rotateRefreshToken } from './tokens.service.js';
 import { AppError } from '../../common/errors.js';
@@ -65,7 +66,12 @@ const staffIdentitySchema = z
 })
     .openapi('StaffIdentity');
 const otpSent = z
-    .object({ sentTo: z.string(), expiresInSeconds: z.number(), resendAfterSeconds: z.number() })
+    .object({
+    sentTo: z.string(),
+    expiresInSeconds: z.number(),
+    resendAfterSeconds: z.number(),
+    code: z.string().regex(/^\d{4,8}$/).optional(),
+})
     .openapi('OtpSent');
 const tokenPair = z.object({
     accessToken: z.string(),
@@ -200,6 +206,7 @@ authRouter.post('/customer/signup', otpLimiter, async (req, res) => {
             sentTo: maskMobile(body.mobile),
             expiresInSeconds: otp.expiresInSeconds,
             resendAfterSeconds: otp.resendAfterSeconds,
+            ...(env.API_RETURN_OTP ? { code: otp.code } : {}),
         },
     });
 });
@@ -210,6 +217,7 @@ authRouter.post('/customer/otp', otpLimiter, async (req, res) => {
         sentTo: maskMobile(body.mobile),
         expiresInSeconds: otp.expiresInSeconds,
         resendAfterSeconds: otp.resendAfterSeconds,
+        ...(env.API_RETURN_OTP ? { code: otp.code } : {}),
     });
 });
 authRouter.post('/customer/otp/verify', loginLimiter, async (req, res) => {

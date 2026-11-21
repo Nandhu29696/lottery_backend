@@ -56,6 +56,7 @@ const kuberaSale = z.object({
         .min(1)
         .max(1000),
 });
+const drawParam = z.object({ drawId: z.coerce.number().int().positive() });
 const todayQuery = z.object({
     game: z.enum(['digits', 'kubera']).default('digits'),
     subCategory: z.coerce.number().int().positive().optional(),
@@ -70,7 +71,12 @@ documentRoutes('Shop app', [
     },
     { method: 'get', path: '/api/v1/shop/me', summary: 'My shop: name, code, region, area, status' },
     { method: 'get', path: '/api/v1/shop/games', summary: 'Digit draws and the Kubera draw on sale now' },
-    { method: 'get', path: '/api/v1/shop/games/digits/{drawId}', summary: 'Prices and prizes of a digit draw' },
+    {
+        method: 'get',
+        path: '/api/v1/shop/games/digits/{drawId}',
+        summary: 'Prices and prizes of a digit draw',
+        params: drawParam,
+    },
     {
         method: 'post',
         path: '/api/v1/shop/bills',
@@ -147,7 +153,7 @@ shopSelfRouter.get('/shop/games', ...shopOnly, async (req, res) => {
 });
 shopSelfRouter.get('/shop/games/digits/:drawId', ...shopOnly, async (req, res) => {
     await requireActiveShop(principalOf(req).id);
-    const { drawId } = validate(z.object({ drawId: z.coerce.number().int().positive() }), req.params);
+    const { drawId } = validate(drawParam, req.params);
     const g = await shopDigitGameDetails(drawId);
     sendOk(res, { drawId: g.draw.id, lottery: g.lottery, oneD: g.oneD, twoD: g.twoD, threeD: g.threeD, fourD: g.fourD });
 });

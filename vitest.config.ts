@@ -19,6 +19,7 @@ export default defineConfig({
       OTP_DEV_BYPASS_CODE: '',
       OTP_RESEND_COOLDOWN_SECONDS: '0',
       LEGACY_RETURN_OTP: 'true',
+      API_RETURN_OTP: 'true',
       RATE_LIMIT_GLOBAL_MAX: '100000',
       RATE_LIMIT_OTP_MAX: '100000',
       RATE_LIMIT_LOGIN_MAX: '100000',
