@@ -41,6 +41,14 @@ async function cleanup() {
   );
   if (userIds.length) {
     await db('transactions').whereIn('user_name', userIds.map(String)).delete();
+    const depositIds = (
+      (await db('recharge_request').select('id').whereIn('user_id', userIds)) as { id: number }[]
+    ).map((request) => request.id);
+    if (depositIds.length) {
+      await db('api_deposit_account_acceptances').whereIn('recharge_request_id', depositIds).delete();
+      await db('api_deposit_request_settings').whereIn('recharge_request_id', depositIds).delete();
+      await db('api_deposit_transaction_ids').whereIn('recharge_request_id', depositIds).delete();
+    }
     await db('recharge_request').whereIn('user_id', userIds).delete();
     await db('bank_accounts').whereIn('user_id', userIds).delete();
     await db('tbl_user_financial').whereIn('user_id', userIds).delete();

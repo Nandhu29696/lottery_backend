@@ -263,6 +263,8 @@ const PLACEHOLDER: [RegExp, Json][] = [
 ];
 function scrub(value: unknown, key = ''): Json {
   if (key) {
+    // OTP returned as `code` when API_RETURN_OTP=true (error codes are words, so they stay)
+    if (key === 'code' && typeof value === 'string' && /^\d{4,8}$/.test(value)) return '123456';
     const rule = PLACEHOLDER.find(([re]) => re.test(key));
     if (rule && value !== null && value !== undefined && typeof value !== 'object') {
       if (/^name$/i.test(key) && typeof value === 'string' && !/\s|[a-z]/i.test(value)) return value as Json;

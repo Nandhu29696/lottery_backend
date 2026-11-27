@@ -1,6 +1,6 @@
 # API reference — Chakrayudha Lottery (Node.js backend)
 
-Generated 2026-11-18 by `npm run docs:api` from the code (OpenAPI), the legacy route list and **real request/response examples recorded while the test suite runs**. Personal data in the examples is replaced by placeholders. Do not edit by hand — regenerate. Postman: `postman/chakra-api.postman_collection.json` (+ `postman/chakra-local.postman_environment.json`).
+Generated 2026-11-26 by `npm run docs:api` from the code (OpenAPI), the legacy route list and **real request/response examples recorded while the test suite runs**. Personal data in the examples is replaced by placeholders. Do not edit by hand — regenerate. Postman: `postman/chakra-api.postman_collection.json` (+ `postman/chakra-local.postman_environment.json`).
 
 ## Conventions
 
@@ -369,11 +369,12 @@ Example:
 {
   "success": true,
   "data": {
-    "userId": 582,
+    "userId": 639,
     "otp": {
       "sentTo": "******0002",
       "expiresInSeconds": 300,
-      "resendAfterSeconds": 0
+      "resendAfterSeconds": 0,
+      "code": "123456"
     }
   }
 }
@@ -387,7 +388,7 @@ Example:
   "error": {
     "code": "MOBILE_EXISTS",
     "message": "Mobile number already exists",
-    "requestId": "e9fefd05-e2f3-4db8-a7da-9d96bbd9bb2e"
+    "requestId": "30563aff-032c-493d-9518-45a6f6e91e17"
   }
 }
 ```
@@ -427,7 +428,8 @@ Example:
   "data": {
     "sentTo": "******8843",
     "expiresInSeconds": 300,
-    "resendAfterSeconds": 60
+    "resendAfterSeconds": 60,
+    "code": "123456"
   }
 }
 ```
@@ -446,7 +448,7 @@ Example:
         "message": "Enter a valid 10-digit mobile number"
       }
     ],
-    "requestId": "a69f1a5e-bf6f-4c58-a804-3a8d46229b2a"
+    "requestId": "0208fd9c-8810-4013-a287-42b54bcee8a3"
   }
 }
 ```
@@ -493,7 +495,7 @@ Example:
     "expiresIn": 900,
     "refreshExpiresIn": 2592000,
     "user": {
-      "id": 582,
+      "id": 639,
       "name": "Sample Name",
       "mobile": "9876543210",
       "agentId": null
@@ -510,7 +512,7 @@ Example:
   "error": {
     "code": "INVALID_OTP",
     "message": "Invalid OTP",
-    "requestId": "a4b1f854-90d0-408e-a146-7e3510f14aef"
+    "requestId": "49b8e35d-0947-459d-9e6e-d7bc02dd0ad4"
   }
 }
 ```
@@ -557,28 +559,17 @@ Example:
     "expiresIn": 900,
     "refreshExpiresIn": 2592000,
     "staff": {
-      "type": "staff",
-      "id": 202,
+      "type": "agent",
+      "id": 139,
       "name": "Sample Name",
-      "role": "staff",
-      "roles": [
-        {
-          "id": 2,
-          "key": "manager",
-          "name": "Sample Name"
-        }
-      ],
-      "permissions": [
-        "dashboard.operations",
-        "schedule.manage"
-      ],
+      "role": "agent",
+      "roles": [],
+      "permissions": [],
       "mustChangePassword": "••••••"
     }
   }
 }
 ```
-
-_Lists shortened to 2 entries._
 
 **Error example — HTTP 401**
 
@@ -588,7 +579,7 @@ _Lists shortened to 2 entries._
   "error": {
     "code": "INVALID_CREDENTIALS",
     "message": "Invalid username or password",
-    "requestId": "e30dd9db-a90b-4b66-98da-6a73073be716"
+    "requestId": "4febf384-8f68-4416-8f6a-9af507e67831"
   }
 }
 ```
@@ -651,7 +642,7 @@ Example:
         "message": "The current password is not correct"
       }
     ],
-    "requestId": "af221538-3104-4729-a903-505b62b271cc"
+    "requestId": "84fcb8f2-13ea-4fe9-b91c-34da1b41b790"
   }
 }
 ```
@@ -706,7 +697,7 @@ Example:
   "error": {
     "code": "TOKEN_REUSED",
     "message": "Session is no longer valid, please log in again",
-    "requestId": "574a6465-9ab6-4234-bbf7-f7babd3ea601"
+    "requestId": "649d04c9-b5c8-4415-9de4-d288a3e30161"
   }
 }
 ```
@@ -761,7 +752,7 @@ Identity of the current access token (admin and staff: with roles and permission
   "success": true,
   "data": {
     "type": "staff",
-    "id": 204,
+    "id": 229,
     "role": "staff",
     "name": "Sample Name",
     "roles": [
@@ -795,7 +786,7 @@ _Lists shortened to 2 entries._
   "error": {
     "code": "UNAUTHORIZED",
     "message": "Authentication required",
-    "requestId": "f21b8c97-dec2-4668-9e49-e01e14e8aa7b"
+    "requestId": "2f87d34c-89b2-4a18-8170-a3c840bf28d7"
   }
 }
 ```
@@ -990,7 +981,7 @@ _Lists shortened to 2 entries._
   "error": {
     "code": "UNAUTHORIZED",
     "message": "Authentication required",
-    "requestId": "c29d84d2-562f-4fb1-ab5f-2dd9205a0268"
+    "requestId": "25ff1762-9315-49c0-b598-019ecf204661"
   }
 }
 ```
@@ -1094,7 +1085,7 @@ _Lists shortened to 2 entries._
   "error": {
     "code": "UNAUTHORIZED",
     "message": "Authentication required",
-    "requestId": "27e4ef3c-4c2a-4159-8a53-6ee57e24be24"
+    "requestId": "59feab9d-7f13-4c4d-ad04-43db12b51f58"
   }
 }
 ```
@@ -1145,7 +1136,13 @@ Upcoming state lottery draws of a sub-category
 ```json
 {
   "success": true,
-  "data": []
+  "data": [
+    {
+      "drawId": 2458,
+      "drawDate": "2026-11-26",
+      "drawTime": "23:59:00"
+    }
+  ]
 }
 ```
 
@@ -1157,7 +1154,7 @@ Upcoming state lottery draws of a sub-category
   "error": {
     "code": "NOT_FOUND",
     "message": "Unknown state lottery",
-    "requestId": "8315b072-f697-4a4c-8fd5-af14fa33222c"
+    "requestId": "f414de65-9ab2-4900-bf48-bddc33ed5e33"
   }
 }
 ```
@@ -1259,7 +1256,7 @@ Policy page as HTML (terms, privacy, legal)
         "message": "Invalid option: expected one of \"terms\"|\"privacy\"|\"legal\""
       }
     ],
-    "requestId": "809d3e0f-a877-4a65-bdbb-107be5ea1f68"
+    "requestId": "51e35143-d7b1-46cf-b3a8-c6f08b0832ea"
   }
 }
 ```
@@ -1285,7 +1282,7 @@ My profile and balances
 {
   "success": true,
   "data": {
-    "id": 579,
+    "id": 641,
     "name": "Sample Name",
     "mobile": "9876543210",
     "agentId": null,
@@ -1356,7 +1353,7 @@ Example fields:
         "message": "Too small: expected string to have >=2 characters"
       }
     ],
-    "requestId": "c6be2585-8791-43d9-9c66-bb0f1b8a3b95"
+    "requestId": "7b5e91f8-8bf5-44a9-a8f2-f1005077d661"
   }
 }
 ```
@@ -1392,12 +1389,12 @@ Request: `GET /api/v1/me/transactions?type=Withdrawal&limit=1`
   "success": true,
   "data": [
     {
-      "id": 958,
-      "reference": "TXN1A1EFACC7F0000153550A",
+      "id": 1040,
+      "reference": "TXN1A218D1E045000161D917",
       "type": "Withdrawal",
       "amount": "500.00",
       "status": "Failed",
-      "date": "2026-11-18 22:50:40"
+      "date": "2026-11-26 22:35:37"
     }
   ],
   "meta": {
@@ -1502,7 +1499,7 @@ Example:
         "message": "Invalid IFSC code"
       }
     ],
-    "requestId": "ed51578d-8e0d-4a3e-82eb-31016ce01025"
+    "requestId": "18181e23-7e3c-4fbd-be2b-201cec84ff6d"
   }
 }
 ```
@@ -1591,7 +1588,7 @@ My lines in one draw with result and winnings
     "totalWinnings": "161200.00",
     "lines": [
       {
-        "id": 4940,
+        "id": 5068,
         "type": "1D",
         "position": "A",
         "number": "2",
@@ -1602,7 +1599,7 @@ My lines in one draw with result and winnings
         "status": "won"
       },
       {
-        "id": 4941,
+        "id": 5069,
         "type": "1D",
         "position": "B",
         "number": "9",
@@ -1627,7 +1624,7 @@ _Lists shortened to 2 entries._
   "error": {
     "code": "NOT_FOUND",
     "message": "No tickets for this draw",
-    "requestId": "437be782-8f3d-4846-8555-d61a88812052"
+    "requestId": "10166006-794a-4004-886e-55315b3f4ee9"
   }
 }
 ```
@@ -1660,7 +1657,7 @@ My Kubera lines with status (scope: all, today, winning)
   "success": true,
   "data": [
     {
-      "id": 685,
+      "id": 739,
       "drawId": 50,
       "drawDate": "2025-10-25",
       "drawTime": "13:17:00",
@@ -1673,7 +1670,7 @@ My Kubera lines with status (scope: all, today, winning)
       "purchasedAt": "2025-10-25 12:40:00"
     },
     {
-      "id": 684,
+      "id": 738,
       "drawId": 50,
       "drawDate": "2025-10-25",
       "drawTime": "13:17:00",
@@ -1713,7 +1710,7 @@ My unread notifications
   "success": true,
   "data": [
     {
-      "id": 978,
+      "id": 1086,
       "title": "New",
       "message": "Third",
       "sentAt": "2026-11-03 10:00:00"
@@ -1803,7 +1800,7 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 104
+    "id": 114
   }
 }
 ```
@@ -1879,7 +1876,7 @@ Example:
 {
   "success": true,
   "data": {
-    "transactionId": "TXN1A1EFAC2B0B00071E9546",
+    "transactionId": "TXN1A218D0F7F00007D26E86",
     "drawId": 1722,
     "drawNo": "1722301020260800",
     "total": "124.00",
@@ -1922,7 +1919,7 @@ _Lists shortened to 2 entries._
   "error": {
     "code": "IDEMPOTENCY_KEY_REUSED",
     "message": "This Idempotency-Key was already used for a different request",
-    "requestId": "7536ab4b-1253-4e5f-80b0-3a3d7ab7b270"
+    "requestId": "6aac6d03-573d-4745-a541-66714e1ccebc"
   }
 }
 ```
@@ -1983,7 +1980,7 @@ Example:
 {
   "success": true,
   "data": {
-    "transactionId": "TXN1A1EFAC35BA00094B109F",
+    "transactionId": "TXN1A218D100E800090B1CD9",
     "drawId": 4518,
     "total": "52.00",
     "ticketCount": 4,
@@ -2025,7 +2022,7 @@ _Lists shortened to 2 entries._
       "opensAt": "2026-10-29 19:40:00",
       "closesAt": "2026-10-30 10:17:00"
     },
-    "requestId": "25951b9b-c915-49fb-b994-5e90dd304ae4"
+    "requestId": "85d8bc69-8014-4fbe-88d3-b410f4d0b8fa"
   }
 }
 ```
@@ -2119,7 +2116,7 @@ Payback limit for my own prize tables, and the admin prizes my customers are pai
   "error": {
     "code": "FORBIDDEN",
     "message": "You do not have access to this resource",
-    "requestId": "169b5ff8-9ec7-467f-a69f-8ba4f250cb44"
+    "requestId": "7ed3916f-4b39-47b4-8b7d-cc3022904656"
   }
 }
 ```
@@ -2166,7 +2163,7 @@ Actual payback of declared draws: sales, winnings, agent commission and profit b
 
 **Response — HTTP 200**
 
-Request: `GET /api/v1/admin/payback/actual?from=2025-11-18&to=2026-11-18&group=game`
+Request: `GET /api/v1/admin/payback/actual?from=2025-11-18&to=2026-11-18&group=day`
 
 ```json
 {
@@ -2174,7 +2171,7 @@ Request: `GET /api/v1/admin/payback/actual?from=2025-11-18&to=2026-11-18&group=g
   "data": {
     "from": "2025-11-18",
     "to": "2026-11-18",
-    "group": "game",
+    "group": "day",
     "target": 70,
     "totals": {
       "tickets": 10015,
@@ -2191,30 +2188,30 @@ Request: `GET /api/v1/admin/payback/actual?from=2025-11-18&to=2026-11-18&group=g
     "pendingSales": "14015663.00",
     "rows": [
       {
-        "key": "1D",
-        "label": "1D",
-        "tickets": 5390,
-        "sales": "6461521.00",
-        "winnings": "52900.00",
-        "commission": "8716.00",
-        "profit": "6399905.00",
-        "paybackPercent": 0.8,
-        "commissionPercent": 0.1,
-        "marginPercent": 99,
+        "key": "2025-11-24",
+        "label": "2025-11-24",
+        "tickets": 12,
+        "sales": "78.00",
+        "winnings": "0.00",
+        "commission": "0.00",
+        "profit": "78.00",
+        "paybackPercent": 0,
+        "commissionPercent": 0,
+        "marginPercent": 100,
         "target": 70,
         "aboveTarget": false
       },
       {
-        "key": "3D",
-        "label": "3D",
-        "tickets": 1408,
-        "sales": "2279314.00",
-        "winnings": "1107600.00",
-        "commission": "53014.00",
-        "profit": "1118700.00",
-        "paybackPercent": 48.6,
-        "commissionPercent": 2.3,
-        "marginPercent": 49.1,
+        "key": "2025-11-25",
+        "label": "2025-11-25",
+        "tickets": 24,
+        "sales": "117.00",
+        "winnings": "0.00",
+        "commission": "0.00",
+        "profit": "117.00",
+        "paybackPercent": 0,
+        "commissionPercent": 0,
+        "marginPercent": 100,
         "target": 70,
         "aboveTarget": false
       }
@@ -2241,7 +2238,7 @@ Request: `GET /api/v1/admin/payback/actual?from=2024-01-01&to=2026-01-01`
         "message": "At most 366 days per report"
       }
     ],
-    "requestId": "a6a9d289-d79a-40b5-9449-9b798aca0feb"
+    "requestId": "9925cff3-08a1-49a6-84ac-f43657899959"
   }
 }
 ```
@@ -2309,7 +2306,7 @@ Request: `GET /api/v1/results/digits?date=bad`
         "message": "Use YYYY-MM-DD"
       }
     ],
-    "requestId": "628839b8-03ef-459b-b6df-fbe96536cea1"
+    "requestId": "5cde97cb-8796-40ac-a26c-6f24583dc921"
   }
 }
 ```
@@ -2390,16 +2387,16 @@ Request: `GET /api/v1/results/digits/history?subCategoryId=6&limit=3`
   "success": true,
   "data": [
     {
-      "drawId": 1586,
-      "drawDate": "2026-10-16",
-      "drawTime": "15:10:00",
-      "winningNumber": "9949"
+      "drawId": 2446,
+      "drawDate": "2026-11-20",
+      "drawTime": "00:05:00",
+      "winningNumber": "2224"
     },
     {
-      "drawId": 1532,
-      "drawDate": "2026-10-10",
-      "drawTime": "15:10:00",
-      "winningNumber": "0567"
+      "drawId": 2447,
+      "drawDate": "2026-11-19",
+      "drawTime": "23:59:00",
+      "winningNumber": "1112"
     }
   ]
 }
@@ -2450,13 +2447,13 @@ Example:
     "expiresIn": 900,
     "refreshExpiresIn": 2592000,
     "shop": {
-      "id": 23,
+      "id": 35,
       "shopName": "P4 Shop",
       "mobile": "9876543210",
       "uniqueName": "ZQ9",
-      "regionId": 42,
+      "regionId": 57,
       "regionName": "P4 Test Region",
-      "areaId": 24,
+      "areaId": 34,
       "areaName": "P4 Area",
       "active": true
     }
@@ -2483,13 +2480,13 @@ My shop: name, code, region, area, status
 {
   "success": true,
   "data": {
-    "id": 23,
+    "id": 35,
     "shopName": "P4 Shop",
     "mobile": "9876543210",
     "uniqueName": "ZQ9",
-    "regionId": 42,
+    "regionId": 57,
     "regionName": "P4 Test Region",
-    "areaId": 24,
+    "areaId": 34,
     "areaName": "P4 Area",
     "active": true
   }
@@ -2504,7 +2501,7 @@ My shop: name, code, region, area, status
   "error": {
     "code": "FORBIDDEN",
     "message": "You do not have access to this resource",
-    "requestId": "db7ff622-98e0-409a-a5b1-ee92ecffd749"
+    "requestId": "cda8469e-2d33-4e03-b235-a18303bdc083"
   }
 }
 ```
@@ -2530,7 +2527,7 @@ Digit draws and the Kubera draw on sale now
   "data": {
     "digits": [
       {
-        "drawId": 2410,
+        "drawId": 2500,
         "subCategoryId": 7,
         "lottery": "Dear lottery",
         "drawDate": "2001-01-06",
@@ -2541,7 +2538,7 @@ Digit draws and the Kubera draw on sale now
       }
     ],
     "kubera": {
-      "drawId": 6286,
+      "drawId": 6583,
       "drawDate": "2001-01-06",
       "drawTime": "10:20:00",
       "endTime": "10:17:00",
@@ -2577,7 +2574,7 @@ Prices and prizes of a digit draw
 {
   "success": true,
   "data": {
-    "drawId": 2410,
+    "drawId": 2500,
     "lottery": "Dear lottery",
     "oneD": {
       "ticketPrice": "13",
@@ -2660,7 +2657,7 @@ Example:
   "success": true,
   "data": {
     "game": "digits",
-    "billNo": "261118ZQ90001"
+    "billNo": "261126ZQ90001"
   }
 }
 ```
@@ -2673,7 +2670,7 @@ Example:
   "error": {
     "code": "SHOP_INACTIVE",
     "message": "Shop Not Activated Yet",
-    "requestId": "cd2849d1-2187-48a0-8446-a58dea310221"
+    "requestId": "6b9151c1-3b96-46d7-88d4-31b1284ede68"
   }
 }
 ```
@@ -2709,7 +2706,7 @@ Example:
 
 ```json
 {
-  "drawId": 2410,
+  "drawId": 2500,
   "billNo": "010106ZQ90001",
   "lines": [
     {
@@ -2730,7 +2727,7 @@ Example:
   "success": true,
   "data": {
     "billNo": "010106ZQ90001",
-    "drawId": 2410,
+    "drawId": 2500,
     "total": "26.00",
     "lineCount": 1,
     "ticketCount": 2,
@@ -2768,7 +2765,7 @@ Example:
 
 ```json
 {
-  "drawId": 6286,
+  "drawId": 6583,
   "billNo": "010106ZQ90001",
   "lines": [
     {
@@ -2787,7 +2784,7 @@ Example:
   "success": true,
   "data": {
     "billNo": "010106ZQ90001",
-    "drawId": 6286,
+    "drawId": 6583,
     "total": "13.00",
     "lineCount": 1,
     "ticketCount": 1,
@@ -2825,7 +2822,7 @@ Request: `GET /api/v1/shop/tickets/today?game=digits&subCategory=7`
   "success": true,
   "data": [
     {
-      "drawId": 2410,
+      "drawId": 2500,
       "start": "08:00 AM",
       "end": "01:05 PM",
       "game": "1D",
@@ -2888,19 +2885,19 @@ Request: `GET /api/v1/shop/account-report?from=2001-01-05&to=2001-01-05`
             "subCategory": "2",
             "drawTime": "10:20 AM",
             "sales": "65.00",
-            "winning": "0.00",
-            "balance": "65.00"
+            "winning": "100.00",
+            "balance": "-35.00"
           }
         ],
         "totalSales": "174.00",
-        "totalWinning": "1200.00",
-        "balance": "-1026.00"
+        "totalWinning": "1300.00",
+        "balance": "-1126.00"
       }
     ],
     "total": {
       "sales": "174.00",
-      "winning": "1200.00",
-      "balance": "-1026.00"
+      "winning": "1300.00",
+      "balance": "-1126.00"
     }
   }
 }
@@ -2932,13 +2929,13 @@ Shop regions with their number of areas and shops
       "name": "Sample Name",
       "createdAt": "2026-11-18 20:27:49",
       "areas": 1,
-      "shops": 0,
+      "shops": 2,
       "status": 1
     },
     {
-      "id": 42,
+      "id": 57,
       "name": "Sample Name",
-      "createdAt": "2026-11-18 22:49:38",
+      "createdAt": "2026-11-26 22:34:14",
       "areas": 1,
       "shops": 0,
       "status": 1
@@ -2981,7 +2978,7 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 42
+    "id": 57
   }
 }
 ```
@@ -3000,7 +2997,7 @@ Example:
         "message": "A region with this name already exists"
       }
     ],
-    "requestId": "b36e6f35-16aa-41f0-b323-0135106219bb"
+    "requestId": "2784c422-b7a0-4b62-a175-78c66505104d"
   }
 }
 ```
@@ -3046,7 +3043,7 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 44
+    "id": 59
   }
 }
 ```
@@ -3081,7 +3078,7 @@ Delete an unused region
   "error": {
     "code": "IN_USE",
     "message": "This region still has areas or shops; deactivate it instead",
-    "requestId": "305880ae-8a2a-4123-8f13-cd0a73125632"
+    "requestId": "a34e1744-ec42-4722-970d-6e976c3ec09a"
   }
 }
 ```
@@ -3107,16 +3104,16 @@ Areas (of one region)
 
 **Response — HTTP 200**
 
-Request: `GET /api/v1/admin/shop-areas?regionId=42`
+Request: `GET /api/v1/admin/shop-areas?regionId=57`
 
 ```json
 {
   "success": true,
   "data": [
     {
-      "id": 24,
+      "id": 34,
       "name": "Sample Name",
-      "regionId": 42,
+      "regionId": 57,
       "regionName": "P4 Test Region",
       "shops": 1,
       "status": 1
@@ -3151,7 +3148,7 @@ Example:
 ```json
 {
   "name": "Sample Name",
-  "regionId": 42
+  "regionId": 57
 }
 ```
 
@@ -3161,7 +3158,7 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 24
+    "id": 34
   }
 }
 ```
@@ -3198,7 +3195,7 @@ Example:
 ```json
 {
   "name": "Sample Name",
-  "regionId": 42,
+  "regionId": 57,
   "status": 0
 }
 ```
@@ -3209,7 +3206,7 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 25
+    "id": 35
   }
 }
 ```
@@ -3269,18 +3266,18 @@ Request: `GET /api/v1/admin/shops?q=9876543210`
   "success": true,
   "data": [
     {
-      "id": 23,
+      "id": 35,
       "shopName": "P4 Shop",
       "mobile": "9876543210",
       "uniqueName": "ZQ9",
-      "regionId": 42,
+      "regionId": 57,
       "regionName": "P4 Test Region",
-      "areaId": 24,
+      "areaId": 34,
       "areaName": "P4 Area",
       "status": 1,
       "statusReason": null,
-      "createdAt": "2026-11-18 22:49:39",
-      "lastLoginAt": "2026-11-18 22:49:35",
+      "createdAt": "2026-11-26 22:34:15",
+      "lastLoginAt": "2026-11-26 22:34:12",
       "legacyId": null
     }
   ],
@@ -3325,8 +3322,8 @@ Example:
   "name": "Sample Name",
   "mobile": "9876543210",
   "deviceId": "p4dev2",
-  "regionId": 42,
-  "areaId": 24,
+  "regionId": 57,
+  "areaId": 34,
   "uniqueName": "ZQ8",
   "activate": true
 }
@@ -3338,13 +3335,13 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 24,
+    "id": 36,
     "shopName": "P4 Shop Two",
     "mobile": "9876543210",
     "uniqueName": "ZQ8",
-    "regionId": 42,
+    "regionId": 57,
     "regionName": "P4 Test Region",
-    "areaId": 24,
+    "areaId": 34,
     "areaName": "P4 Area",
     "status": 1
   }
@@ -3395,7 +3392,7 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 23,
+    "id": 35,
     "action": "shop.activate"
   }
 }
@@ -3429,7 +3426,7 @@ What shops sold: bills, tickets, sales, winnings and balance owed, per shop, dra
 
 **Response — HTTP 200**
 
-Request: `GET /api/v1/admin/shop-reports/summary?from=2001-01-05&to=2001-01-05&shopId=23`
+Request: `GET /api/v1/admin/shop-reports/summary?from=2001-01-05&to=2001-01-05&shopId=35`
 
 ```json
 {
@@ -3444,21 +3441,21 @@ Request: `GET /api/v1/admin/shop-reports/summary?from=2001-01-05&to=2001-01-05&s
         "sales": "174.00",
         "tickets": 9,
         "bills": 2,
-        "winnings": "1200.00",
-        "shopId": 23,
+        "winnings": "1300.00",
+        "shopId": 35,
         "shopName": "P4 Shop",
         "uniqueName": "ZQ9",
         "regionName": "P4 Test Region",
         "areaName": "P4 Area",
         "game": "all",
-        "balance": "-1026.00",
+        "balance": "-1126.00",
         "lines": 5
       }
     ],
     "totals": {
       "sales": "174.00",
-      "winnings": "1200.00",
-      "balance": "-1026.00",
+      "winnings": "1300.00",
+      "balance": "-1126.00",
       "tickets": 9,
       "bills": 2
     }
@@ -3497,18 +3494,18 @@ Shop ticket lines with bill, draw, number, count, amount and result (CSV)
 
 **Response — HTTP 200**
 
-Request: `GET /api/v1/admin/shop-reports/tickets?from=2001-01-05&to=2001-01-05&shopId=23&game=digits`
+Request: `GET /api/v1/admin/shop-reports/tickets?from=2001-01-05&to=2001-01-05&shopId=35&game=digits`
 
 ```json
 {
   "success": true,
   "data": [
     {
-      "id": "61",
+      "id": "88",
       "billNo": "010105ZQ90007",
-      "shopId": 23,
+      "shopId": 35,
       "shopName": "P4 Shop",
-      "drawId": 2409,
+      "drawId": 2499,
       "drawDate": "2001-01-05",
       "drawTime": "13:05:00",
       "lottery": "Dear lottery",
@@ -3523,11 +3520,11 @@ Request: `GET /api/v1/admin/shop-reports/tickets?from=2001-01-05&to=2001-01-05&s
       "result": "won"
     },
     {
-      "id": "60",
+      "id": "87",
       "billNo": "010105ZQ90007",
-      "shopId": 23,
+      "shopId": 35,
       "shopName": "P4 Shop",
-      "drawId": 2409,
+      "drawId": 2499,
       "drawDate": "2001-01-05",
       "drawTime": "13:05:00",
       "lottery": "Dear lottery",
@@ -3585,40 +3582,40 @@ Bill numbers handed out and sold, with totals (CSV)
 
 **Response — HTTP 200**
 
-Request: `GET /api/v1/admin/shop-reports/bills?from=2001-01-05&to=2001-01-05&shopId=23&status=sold`
+Request: `GET /api/v1/admin/shop-reports/bills?from=2001-01-05&to=2001-01-05&shopId=35&status=sold`
 
 ```json
 {
   "success": true,
   "data": [
     {
-      "id": "248",
+      "id": "332",
       "billNo": "010105ZQ90002",
       "game": "kubera",
       "status": "sold",
-      "drawId": 6285,
+      "drawId": 6582,
       "total": "65.00",
       "lines": 2,
       "tickets": 5,
       "reservedAt": "2001-01-05 09:45:00",
       "soldAt": "2001-01-05 09:45:00",
       "deviceTime": "2001-01-05 09:45:00",
-      "shopId": 23,
+      "shopId": 35,
       "shopName": "P4 Shop"
     },
     {
-      "id": "246",
+      "id": "330",
       "billNo": "010105ZQ90007",
       "game": "digits",
       "status": "sold",
-      "drawId": 2409,
+      "drawId": 2499,
       "total": "109.00",
       "lines": 3,
       "tickets": 4,
       "reservedAt": "2001-01-05 09:40:00",
       "soldAt": "2001-01-05 09:40:00",
       "deviceTime": "1999-01-01 00:00:00",
-      "shopId": 23,
+      "shopId": 35,
       "shopName": "P4 Shop"
     }
   ],
@@ -3671,7 +3668,7 @@ UPI account to pay a deposit into (rotates by time slot)
   "error": {
     "code": "UNAUTHORIZED",
     "message": "Authentication required",
-    "requestId": "d899f6ad-ccb0-451e-a9e3-4a41b867af77"
+    "requestId": "0ace4542-6f89-4aa4-981d-6f9e1e9ee1e4"
   }
 }
 ```
@@ -3703,12 +3700,12 @@ My deposit requests
   "success": true,
   "data": [
     {
-      "id": 135,
+      "id": 145,
       "amount": "250.50",
-      "upiTransactionId": "UPI95d5749b-5c2",
+      "upiTransactionId": "UPId7d55281-4ad",
       "accountId": 6,
       "status": "pending",
-      "createdAt": "2026-11-18 22:50:43"
+      "createdAt": "2026-11-26 22:35:40"
     }
   ],
   "meta": {
@@ -3749,7 +3746,7 @@ Example fields:
 {
   "amount": "250.50",
   "payerName": "Sample Name",
-  "upiTransactionId": "UPI95d5749b-5c2",
+  "upiTransactionId": "UPId7d55281-4ad",
   "accountId": "6"
 }
 ```
@@ -3762,7 +3759,7 @@ Files: `proof` (image/webp)
 {
   "success": true,
   "data": {
-    "id": 135,
+    "id": 145,
     "status": "pending",
     "amount": "250.50"
   }
@@ -3783,7 +3780,7 @@ Files: `proof` (image/webp)
         "message": "A payment screenshot is required"
       }
     ],
-    "requestId": "04495bf5-862d-4d1e-ac31-61ca3fa8e928"
+    "requestId": "e4528da5-6be9-49e1-8982-a00f6324da47"
   }
 }
 ```
@@ -3856,8 +3853,8 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 961,
-    "reference": "TXN1A1EFACD5FC000336D419",
+    "id": 1043,
+    "reference": "TXN1A218D1EEDD0003DE1FC1",
     "amount": "150.00",
     "status": "Pending"
   }
@@ -3878,7 +3875,7 @@ Example:
         "message": "Amount must be between 100 and 100000"
       }
     ],
-    "requestId": "f441e65a-3ef8-4873-adc7-5e19b14d5ff5"
+    "requestId": "a46a5b15-4731-461f-9095-2ddf3b6e8139"
   }
 }
 ```
@@ -3914,7 +3911,7 @@ Digit tickets sold per draw, position, number and 3D/4D tier, with totals (PHP A
 
 **Response — HTTP 200**
 
-Request: `GET /api/v1/admin/reports/digit-tickets?from=2001-02-01&to=2001-02-01`
+Request: `GET /api/v1/admin/reports/digit-tickets?from=2025-11-18&to=2026-11-18&agentId=12`
 
 ```json
 {
@@ -3922,57 +3919,59 @@ Request: `GET /api/v1/admin/reports/digit-tickets?from=2001-02-01&to=2001-02-01`
   "data": {
     "rows": [
       {
-        "drawId": 2434,
+        "drawId": 1652,
         "subCategoryId": 7,
         "category": "Dear lottery",
-        "drawDate": "2001-02-01",
-        "drawTime": "13:05:00",
-        "startTime": "08:00:00",
-        "endTime": "12:55:00",
+        "drawDate": "2026-10-22",
+        "drawTime": "20:05:00",
+        "startTime": "18:05:00",
+        "endTime": "19:55:00",
         "position": "A",
         "number": "5",
         "gameType": "1D",
         "tierId": null,
         "tierName": null,
-        "count": 3,
-        "sales": "30.00",
-        "winnings": "100.00",
-        "balance": "-70.00"
+        "count": 4,
+        "sales": "52.00",
+        "winnings": "400.00",
+        "balance": "-348.00"
       },
       {
-        "drawId": 2434,
+        "drawId": 1652,
         "subCategoryId": 7,
         "category": "Dear lottery",
-        "drawDate": "2001-02-01",
-        "drawTime": "13:05:00",
-        "startTime": "08:00:00",
-        "endTime": "12:55:00",
-        "position": "AB",
-        "number": "12",
-        "gameType": "2D",
-        "tierId": null,
-        "tierName": null,
-        "count": 3,
-        "sales": "30.00",
+        "drawDate": "2026-10-22",
+        "drawTime": "20:05:00",
+        "startTime": "18:05:00",
+        "endTime": "19:55:00",
+        "position": "ABC",
+        "number": "578",
+        "gameType": "3D",
+        "tierId": 8,
+        "tierName": "3D Diamond",
+        "count": 1,
+        "sales": "70.00",
         "winnings": "0.00",
-        "balance": "30.00"
+        "balance": "70.00"
       }
     ],
     "totals": {
-      "count": 6,
-      "sales": "60.00",
-      "winnings": "100.00",
-      "balance": "-40.00"
+      "count": 19673,
+      "sales": "393657.00",
+      "winnings": "2551100.00",
+      "balance": "-2157443.00"
     }
   },
   "meta": {
     "page": 1,
     "limit": 20,
-    "total": 2,
-    "totalPages": 1
+    "total": 2291,
+    "totalPages": 115
   }
 }
 ```
+
+_Lists shortened to 2 entries._
 
 **Error example — HTTP 422**
 
@@ -3990,7 +3989,7 @@ Request: `GET /api/v1/admin/reports/digit-tickets?from=2001-02-02&to=2001-02-01`
         "message": "The end date is before the start date"
       }
     ],
-    "requestId": "ae45bacd-5e71-467a-a54c-087e268b69cd"
+    "requestId": "2c3fac14-7373-476b-987e-3bf9e862b409"
   }
 }
 ```
@@ -4024,40 +4023,24 @@ Kubera tickets sold per draw, position and number, with totals (PHP Accounts →
 
 **Response — HTTP 200**
 
-Request: `GET /api/v1/admin/reports/kubera-tickets?from=2001-02-01&to=2001-02-01`
+Request: `GET /api/v1/admin/reports/kubera-tickets?from=2025-11-18&to=2026-11-18&agentId=12`
 
 ```json
 {
   "success": true,
   "data": {
-    "rows": [
-      {
-        "drawId": 6331,
-        "subCategoryId": 2,
-        "category": "Kubera Win Win",
-        "drawDate": "2001-02-01",
-        "drawTime": "10:20:00",
-        "startTime": "10:00:00",
-        "endTime": "10:17:00",
-        "position": "B",
-        "number": "7",
-        "count": 4,
-        "sales": "40.00",
-        "winnings": "0.00",
-        "balance": "40.00"
-      }
-    ],
+    "rows": [],
     "totals": {
-      "count": 4,
-      "sales": "40.00",
+      "count": 0,
+      "sales": "0.00",
       "winnings": "0.00",
-      "balance": "40.00"
+      "balance": "0.00"
     }
   },
   "meta": {
     "page": 1,
     "limit": 20,
-    "total": 1,
+    "total": 0,
     "totalPages": 1
   }
 }
@@ -4214,7 +4197,7 @@ Request: `GET /api/v1/admin/reports/payments?from=2001-02-01&to=2001-02-01&game=
   "data": {
     "rows": [
       {
-        "userId": 585,
+        "userId": 644,
         "customerName": "Sample Name",
         "customerMobile": "9876543210",
         "count": 2,
@@ -4224,7 +4207,7 @@ Request: `GET /api/v1/admin/reports/payments?from=2001-02-01&to=2001-02-01&game=
         "allGamesSales": "20.00"
       },
       {
-        "userId": 586,
+        "userId": 645,
         "customerName": "Sample Name",
         "customerMobile": "9876543210",
         "count": 1,
@@ -4552,14 +4535,14 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 125,
+    "id": 139,
     "name": "Sample Name",
     "phone": "9876543210",
     "email": "user@example.com",
     "username": "Sample Name",
-    "referralCode": "E4B99484",
+    "referralCode": "AFD6F78A",
     "status": "active",
-    "createdAt": "2026-11-18 22:49:15",
+    "createdAt": "2026-11-26 22:33:32",
     "customers": 0,
     "totalSales": "0.00",
     "commissionBalance": "0.00"
@@ -4581,7 +4564,7 @@ Example:
         "message": "Username already exists."
       }
     ],
-    "requestId": "4167e85d-afd2-4399-aec8-790e6a2cc305"
+    "requestId": "992c1c38-b307-4d5a-8e85-9e269fae66bb"
   }
 }
 ```
@@ -4611,14 +4594,14 @@ One agent
 {
   "success": true,
   "data": {
-    "id": 126,
+    "id": 140,
     "name": "Sample Name",
     "phone": "9876543210",
     "email": "user@example.com",
     "username": "Sample Name",
-    "referralCode": "56BC3252",
+    "referralCode": "FEBDDFC2",
     "status": "active",
-    "createdAt": "2026-11-18 22:50:28",
+    "createdAt": "2026-11-26 22:35:11",
     "customers": 0,
     "totalSales": "0.00",
     "commissionBalance": "0.00"
@@ -4668,14 +4651,14 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 126,
+    "id": 140,
     "name": "Sample Name",
     "phone": "9876543210",
     "email": "user@example.com",
     "username": "Sample Name",
-    "referralCode": "56BC3252",
+    "referralCode": "FEBDDFC2",
     "status": "active",
-    "createdAt": "2026-11-18 22:50:28",
+    "createdAt": "2026-11-26 22:35:11",
     "customers": 0,
     "totalSales": "0.00",
     "commissionBalance": "0.00"
@@ -4708,7 +4691,7 @@ Delete an agent without unpaid commission (customers move to no agent)
 {
   "success": true,
   "data": {
-    "id": 125,
+    "id": 139,
     "deleted": true,
     "customersMoved": 1
   }
@@ -4726,7 +4709,7 @@ Delete an agent without unpaid commission (customers move to no agent)
     "details": {
       "commissionBalance": "10.00"
     },
-    "requestId": "eb927661-d811-4eb9-9dd5-81fb948af665"
+    "requestId": "40ebcba2-5b2b-4333-bb12-62cc915feb11"
   }
 }
 ```
@@ -4764,14 +4747,14 @@ The agent's customers
   "success": true,
   "data": [
     {
-      "id": 570,
+      "id": 629,
       "name": "Sample Name",
       "mobile": "9876543210",
       "wallet": "0.00",
       "winnings": "0.00",
-      "agentId": 125,
+      "agentId": 139,
       "agentName": "Sample Name",
-      "agentReferralCode": "E4B99484",
+      "agentReferralCode": "AFD6F78A",
       "referralCode": null,
       "profileImageUrl": null,
       "updatedAt": ""
@@ -4821,8 +4804,8 @@ Digit and Kubera commission rules
         "winCom2d": "0",
         "tiers3d": [
           {
-            "ruleId": 176,
-            "priceSelectionId": 568,
+            "ruleId": 187,
+            "priceSelectionId": 632,
             "label": "3d diamond",
             "ticketCom": "3",
             "winAbcCom": 10,
@@ -4835,11 +4818,11 @@ Digit and Kubera commission rules
     ],
     "kubera": [
       {
-        "id": 58,
+        "id": 63,
         "subCategoryId": 2,
         "ticketCommission": "2.00",
         "winCommission": "5.00",
-        "createdAt": "2026-11-18 22:50:34"
+        "createdAt": "2026-11-26 22:35:16"
       }
     ]
   }
@@ -4898,7 +4881,7 @@ Example:
   "winCom2d": "4",
   "tiers3d": [
     {
-      "priceSelectionId": 564,
+      "priceSelectionId": 628,
       "ticketCom": "5",
       "winAbcCom": 50,
       "winBcCom": 10,
@@ -4907,7 +4890,7 @@ Example:
   ],
   "tiers4d": [
     {
-      "priceSelectionId": 273,
+      "priceSelectionId": 305,
       "ticketCom": "6",
       "winAbcdCom": 100
     }
@@ -4923,16 +4906,16 @@ Example:
   "data": {
     "digits": [
       {
-        "subCategoryId": 61,
-        "lotteryId": 266,
+        "subCategoryId": 66,
+        "lotteryId": 296,
         "com1d": "1",
         "com2d": "2",
         "winCom1d": "3",
         "winCom2d": "4",
         "tiers3d": [
           {
-            "ruleId": 173,
-            "priceSelectionId": 564,
+            "ruleId": 184,
+            "priceSelectionId": 628,
             "label": "P9 Diamond",
             "ticketCom": "5",
             "winAbcCom": 50,
@@ -4942,8 +4925,8 @@ Example:
         ],
         "tiers4d": [
           {
-            "ruleId": 174,
-            "priceSelectionId": 273,
+            "ruleId": 185,
+            "priceSelectionId": 305,
             "label": "P9 4D Gold",
             "ticketCom": "6",
             "winAbcdCom": 100,
@@ -4973,7 +4956,7 @@ Example:
         "message": "Not one of the agent's 3D tiers"
       }
     ],
-    "requestId": "c934de8b-9d15-4b8c-a244-c847cecaaf2f"
+    "requestId": "27c36a9c-64dc-40b6-9b4d-56a400557cc7"
   }
 }
 ```
@@ -5004,7 +4987,7 @@ Remove the digit commission rules of a sub-category
 {
   "success": true,
   "data": {
-    "agentId": 126,
+    "agentId": 140,
     "subCategoryId": 7,
     "deleted": 1
   }
@@ -5055,8 +5038,8 @@ Example:
   "data": {
     "digits": [
       {
-        "subCategoryId": 61,
-        "lotteryId": 266,
+        "subCategoryId": 66,
+        "lotteryId": 296,
         "com1d": "9",
         "com2d": "0",
         "winCom1d": "0",
@@ -5067,11 +5050,11 @@ Example:
     ],
     "kubera": [
       {
-        "id": 57,
+        "id": 62,
         "subCategoryId": 2,
         "ticketCommission": "2.00",
         "winCommission": "5.00",
-        "createdAt": "2026-11-18 22:49:23"
+        "createdAt": "2026-11-26 22:33:39"
       }
     ]
   }
@@ -5104,7 +5087,7 @@ Remove the Kubera commission of a sub-category
 {
   "success": true,
   "data": {
-    "agentId": 126,
+    "agentId": 140,
     "subCategoryId": 2,
     "deleted": 1
   }
@@ -5150,10 +5133,10 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 131,
-    "agent_id": 125,
-    "date": "2026-11-18",
-    "time": "22:49:20",
+    "id": 147,
+    "agent_id": 139,
+    "date": "2026-11-26",
+    "time": "22:33:37",
     "payout_amount": "30.00",
     "balanceAfter": "70.00"
   }
@@ -5178,7 +5161,7 @@ Example:
         "message": "Amount must be greater than 0"
       }
     ],
-    "requestId": "20f1e361-937b-4b93-9982-3617a3e3cbd3"
+    "requestId": "fbc6c914-1b52-4fbd-9e69-85c9dfc6afbc"
   }
 }
 ```
@@ -5206,7 +5189,7 @@ Payout history
 
 **Response — HTTP 200**
 
-Request: `GET /api/v1/admin/agent-payouts?agentId=125`
+Request: `GET /api/v1/admin/agent-payouts?agentId=139`
 
 ```json
 {
@@ -5214,19 +5197,19 @@ Request: `GET /api/v1/admin/agent-payouts?agentId=125`
   "data": {
     "payouts": [
       {
-        "id": 134,
-        "agentId": 125,
+        "id": 150,
+        "agentId": 139,
         "agentName": "Sample Name",
-        "date": "2026-11-18",
-        "time": "22:49:21",
+        "date": "2026-11-26",
+        "time": "22:33:37",
         "amount": "20.00"
       },
       {
-        "id": 133,
-        "agentId": 125,
+        "id": 149,
+        "agentId": 139,
         "agentName": "Sample Name",
-        "date": "2026-11-18",
-        "time": "22:49:20",
+        "date": "2026-11-26",
+        "time": "22:33:37",
         "amount": "20.00"
       }
     ],
@@ -5302,24 +5285,24 @@ Request: `GET /api/v1/admin/approvals?status=pending`
   "success": true,
   "data": [
     {
-      "id": 133,
+      "id": 153,
       "type": "result.declare.digits",
       "status": "pending",
       "entity": {
         "type": "lotterygames",
-        "id": "2406"
+        "id": "2498"
       },
       "payload": {
-        "drawId": 2406,
+        "drawId": 2498,
         "winningNumber": "1234",
         "officialReference": "Dear lottery official draw (test)"
       },
       "reason": null,
       "requestedBy": {
         "type": "staff",
-        "id": 202
+        "id": 227
       },
-      "requestedAt": "2026-11-18 22:48:53",
+      "requestedAt": "2026-11-26 22:33:55",
       "decidedBy": null,
       "decidedAt": null,
       "decisionNote": null,
@@ -5354,7 +5337,37 @@ One approval request
 | --- | --- | --- |
 | `id` | integer | id |
 
-**Response** — no recorded example yet (not exercised by the test suite); see the conventions above for the envelope.
+**Response — HTTP 200**
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 153,
+    "type": "result.declare.digits",
+    "status": "pending",
+    "entity": {
+      "type": "lotterygames",
+      "id": "2498"
+    },
+    "payload": {
+      "drawId": 2498,
+      "winningNumber": "1234",
+      "officialReference": "Dear lottery official draw (test)"
+    },
+    "reason": null,
+    "requestedBy": {
+      "type": "staff",
+      "id": 227
+    },
+    "requestedAt": "2026-11-26 22:33:55",
+    "decidedBy": null,
+    "decidedAt": null,
+    "decisionNote": null,
+    "result": null
+  }
+}
+```
 
 **Error example — HTTP 404**
 
@@ -5364,7 +5377,7 @@ One approval request
   "error": {
     "code": "NOT_FOUND",
     "message": "Request not found",
-    "requestId": "490d780d-da0c-4732-890b-313e60da49ae"
+    "requestId": "827e1fab-e0cc-4542-b945-0db46d90591d"
   }
 }
 ```
@@ -5408,32 +5421,32 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 133,
+    "id": 153,
     "type": "result.declare.digits",
     "status": "approved",
     "entity": {
       "type": "lotterygames",
-      "id": "2406"
+      "id": "2498"
     },
     "payload": {
-      "drawId": 2406,
+      "drawId": 2498,
       "winningNumber": "1234",
       "officialReference": "Dear lottery official draw (test)"
     },
     "reason": null,
     "requestedBy": {
       "type": "staff",
-      "id": 202
+      "id": 227
     },
-    "requestedAt": "2026-11-18 22:48:53",
+    "requestedAt": "2026-11-26 22:33:55",
     "decidedBy": {
       "type": "admin",
       "id": 1
     },
-    "decidedAt": "2026-11-18 22:48:53",
+    "decidedAt": "2026-11-26 22:33:55",
     "decisionNote": "checked",
     "result": {
-      "settlementId": 314,
+      "settlementId": 364,
       "totalWinnings": "0.00",
       "totalAgentCommission": "0.00",
       "winningLines": 0,
@@ -5455,7 +5468,7 @@ Example:
   "error": {
     "code": "ALREADY_DECIDED",
     "message": "This request is no longer pending",
-    "requestId": "30e8ed3a-2cde-4bf3-a505-02b04a42d992"
+    "requestId": "be24bd6b-6a4f-40b3-a5d7-bf31f0f90e40"
   }
 }
 ```
@@ -5499,39 +5512,39 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 135,
+    "id": 155,
     "type": "result.declare.kubera",
     "status": "rejected",
     "entity": {
       "type": "kubera_lotterygames",
-      "id": "6263"
+      "id": "6581"
     },
     "payload": {
-      "drawId": 6263,
+      "drawId": 6581,
       "numbers": {
-        "A": "5",
-        "B": "9",
-        "C": "7",
-        "D": "2",
-        "E": "1",
-        "F": "1",
-        "G": "4",
-        "H": "9",
-        "I": "6",
-        "J": "4"
+        "A": "8",
+        "B": "6",
+        "C": "0",
+        "D": "1",
+        "E": "0",
+        "F": "5",
+        "G": "5",
+        "H": "5",
+        "I": "2",
+        "J": "7"
       }
     },
     "reason": null,
     "requestedBy": {
       "type": "staff",
-      "id": 202
+      "id": 227
     },
-    "requestedAt": "2026-11-18 22:48:55",
+    "requestedAt": "2026-11-26 22:33:57",
     "decidedBy": {
       "type": "admin",
       "id": 1
     },
-    "decidedAt": "2026-11-18 22:48:56",
+    "decidedAt": "2026-11-26 22:33:58",
     "decisionNote": "declared already",
     "result": null
   }
@@ -5552,7 +5565,7 @@ Example:
         "message": "Invalid input: expected string, received undefined"
       }
     ],
-    "requestId": "04594a04-2f50-485e-9c19-a203b3e7224d"
+    "requestId": "12790213-ac2f-4c8e-b76f-d6191fa7cc7f"
   }
 }
 ```
@@ -5582,15 +5595,15 @@ Withdraw my own pending request
 {
   "success": true,
   "data": {
-    "id": 137,
+    "id": 157,
     "type": "customer.wallet_adjust",
     "status": "cancelled",
     "entity": {
       "type": "users",
-      "id": "568"
+      "id": "630"
     },
     "payload": {
-      "userId": 568,
+      "userId": 630,
       "fromWallet": "120.00",
       "toWallet": "0",
       "reason": "cleanup"
@@ -5598,14 +5611,14 @@ Withdraw my own pending request
     "reason": "cleanup",
     "requestedBy": {
       "type": "staff",
-      "id": 203
+      "id": 228
     },
-    "requestedAt": "2026-11-18 22:48:57",
+    "requestedAt": "2026-11-26 22:33:58",
     "decidedBy": {
       "type": "staff",
-      "id": 203
+      "id": 228
     },
-    "decidedAt": "2026-11-18 22:48:57",
+    "decidedAt": "2026-11-26 22:33:58",
     "decisionNote": null,
     "result": null
   }
@@ -5620,7 +5633,7 @@ Withdraw my own pending request
   "error": {
     "code": "FORBIDDEN",
     "message": "Only the person who asked can cancel this request",
-    "requestId": "3e4cbdbd-2fa3-46eb-88c5-6f684691360e"
+    "requestId": "38d7a2cb-5441-4d33-8a06-069725050b29"
   }
 }
 ```
@@ -5703,7 +5716,7 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 61,
+    "id": 66,
     "kind": "digits",
     "name": "Sample Name"
   }
@@ -5724,7 +5737,7 @@ Example:
         "message": "This category already exists"
       }
     ],
-    "requestId": "5c605db3-20ae-49e3-b7fa-d3ddd14a00d0"
+    "requestId": "917bde49-a9ac-4090-9cea-968617aff7d6"
   }
 }
 ```
@@ -5768,7 +5781,7 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 62,
+    "id": 67,
     "kind": "digits",
     "name": "Sample Name"
   }
@@ -5800,7 +5813,7 @@ Delete an unused sub-category
 {
   "success": true,
   "data": {
-    "id": 61,
+    "id": 66,
     "deleted": true
   }
 }
@@ -5823,7 +5836,7 @@ Delete an unused sub-category
       "gameTypes": 3,
       "stateLimits": 0
     },
-    "requestId": "82c16fba-2389-4f37-b633-08acc141beeb"
+    "requestId": "967f3b89-8ccc-44f4-9398-9d6534276e5b"
   }
 }
 ```
@@ -5900,7 +5913,7 @@ Example:
 
 ```json
 {
-  "subCategoryId": 61,
+  "subCategoryId": 66,
   "gameType": "3D",
   "name": "Sample Name"
 }
@@ -5912,11 +5925,11 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 117,
-    "subCategoryId": 61,
+    "id": 128,
+    "subCategoryId": 66,
     "gameType": "3D",
     "name": "Sample Name",
-    "createdAt": "2026-11-18 22:49:11"
+    "createdAt": "2026-11-26 22:33:29"
   }
 }
 ```
@@ -5935,7 +5948,7 @@ Example:
         "message": "Unknown digits sub-category"
       }
     ],
-    "requestId": "d7420d08-f02c-442b-b511-fb688ccbe739"
+    "requestId": "b1ee2f62-8cfa-44c1-94c6-bd0283f226ed"
   }
 }
 ```
@@ -5981,11 +5994,11 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 120,
-    "subCategoryId": 62,
+    "id": 131,
+    "subCategoryId": 67,
     "gameType": "3D",
     "name": "Sample Name",
-    "createdAt": "2026-11-18 22:50:27"
+    "createdAt": "2026-11-26 22:35:10"
   }
 }
 ```
@@ -6015,7 +6028,7 @@ Delete an unused game type
 {
   "success": true,
   "data": {
-    "id": 117,
+    "id": 128,
     "deleted": true
   }
 }
@@ -6188,7 +6201,7 @@ Example:
 
 ```json
 {
-  "subCategoryId": 61,
+  "subCategoryId": 66,
   "agentId": 0,
   "price1d": "10",
   "win1d": "100",
@@ -6196,14 +6209,14 @@ Example:
   "win2d": "1000",
   "tiers3d": [
     {
-      "typeId": 117,
+      "typeId": 128,
       "ticketPrice": "70",
       "winAbc": "25000",
       "winBc": "1000",
       "winC": "100"
     },
     {
-      "typeId": 118,
+      "typeId": 129,
       "ticketPrice": "35",
       "winAbc": "10000",
       "winBc": "500",
@@ -6212,7 +6225,7 @@ Example:
   ],
   "tiers4d": [
     {
-      "typeId": 119,
+      "typeId": 130,
       "ticketPrice": "100",
       "winAbcd": "500000",
       "winBcd": "5000",
@@ -6229,8 +6242,8 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 266,
-    "subCategoryId": 61,
+    "id": 296,
+    "subCategoryId": 66,
     "subCategoryName": "Node Phase9 Test Lottery",
     "agentId": 0,
     "price1d": "10",
@@ -6239,8 +6252,8 @@ Example:
     "win2d": "1000",
     "tiers3d": [
       {
-        "id": 555,
-        "typeId": 117,
+        "id": 619,
+        "typeId": 128,
         "typeName": "P9 Diamond",
         "label": "P9 Diamond",
         "ticketPrice": "70",
@@ -6249,8 +6262,8 @@ Example:
         "winC": "100"
       },
       {
-        "id": 556,
-        "typeId": 118,
+        "id": 620,
+        "typeId": 129,
         "typeName": "P9 Silver",
         "label": "P9 Silver",
         "ticketPrice": "35",
@@ -6261,8 +6274,8 @@ Example:
     ],
     "tiers4d": [
       {
-        "id": 269,
-        "typeId": 119,
+        "id": 301,
+        "typeId": 130,
         "typeName": "P9 4D Gold",
         "label": "P9 4D Gold",
         "ticketPrice": "100",
@@ -6272,7 +6285,7 @@ Example:
         "winD": "50"
       }
     ],
-    "createdAt": "2026-11-18 22:49:12"
+    "createdAt": "2026-11-26 22:33:30"
   }
 }
 ```
@@ -6291,7 +6304,7 @@ Example:
         "message": "Not a 3D game type of this sub-category"
       }
     ],
-    "requestId": "e1257131-712b-4006-a32f-4819448f3e37"
+    "requestId": "d15efed4-7b6e-4607-a30f-325ada2f09e6"
   }
 }
 ```
@@ -6321,8 +6334,8 @@ One digit price table with its tiers
 {
   "success": true,
   "data": {
-    "id": 266,
-    "subCategoryId": 61,
+    "id": 296,
+    "subCategoryId": 66,
     "subCategoryName": "Node Phase9 Test Lottery",
     "agentId": 0,
     "price1d": "10",
@@ -6331,8 +6344,8 @@ One digit price table with its tiers
     "win2d": "1000",
     "tiers3d": [
       {
-        "id": 555,
-        "typeId": 117,
+        "id": 619,
+        "typeId": 128,
         "typeName": "P9 Diamond",
         "label": "P9 Diamond",
         "ticketPrice": "70",
@@ -6341,8 +6354,8 @@ One digit price table with its tiers
         "winC": "100"
       },
       {
-        "id": 556,
-        "typeId": 118,
+        "id": 620,
+        "typeId": 129,
         "typeName": "P9 Silver",
         "label": "P9 Silver",
         "ticketPrice": "35",
@@ -6353,8 +6366,8 @@ One digit price table with its tiers
     ],
     "tiers4d": [
       {
-        "id": 269,
-        "typeId": 119,
+        "id": 301,
+        "typeId": 130,
         "typeName": "P9 4D Gold",
         "label": "P9 4D Gold",
         "ticketPrice": "100",
@@ -6364,7 +6377,7 @@ One digit price table with its tiers
         "winD": "50"
       }
     ],
-    "createdAt": "2026-11-18 22:49:12"
+    "createdAt": "2026-11-26 22:33:30"
   }
 }
 ```
@@ -6422,22 +6435,22 @@ Example:
   "win2d": "1000",
   "tiers3d": [
     {
-      "id": 555,
-      "typeId": 117,
+      "id": 619,
+      "typeId": 128,
       "ticketPrice": "75",
       "winAbc": "25000",
       "winBc": "1000",
       "winC": "100"
     },
     {
-      "typeId": 118,
+      "typeId": 129,
       "ticketPrice": "40"
     }
   ],
   "tiers4d": [
     {
-      "id": 269,
-      "typeId": 119,
+      "id": 301,
+      "typeId": 130,
       "ticketPrice": "100",
       "winAbcd": "500000",
       "winBcd": "5000",
@@ -6454,8 +6467,8 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 266,
-    "subCategoryId": 61,
+    "id": 296,
+    "subCategoryId": 66,
     "subCategoryName": "Node Phase9 Test Lottery",
     "agentId": 0,
     "price1d": "10",
@@ -6464,8 +6477,8 @@ Example:
     "win2d": "1000",
     "tiers3d": [
       {
-        "id": 555,
-        "typeId": 117,
+        "id": 619,
+        "typeId": 128,
         "typeName": "P9 Diamond",
         "label": "P9 Diamond",
         "ticketPrice": "75",
@@ -6474,8 +6487,8 @@ Example:
         "winC": "100"
       },
       {
-        "id": 557,
-        "typeId": 118,
+        "id": 621,
+        "typeId": 129,
         "typeName": "P9 Silver",
         "label": "P9 Silver",
         "ticketPrice": "40",
@@ -6486,8 +6499,8 @@ Example:
     ],
     "tiers4d": [
       {
-        "id": 269,
-        "typeId": 119,
+        "id": 301,
+        "typeId": 130,
         "typeName": "P9 4D Gold",
         "label": "P9 4D Gold",
         "ticketPrice": "100",
@@ -6497,7 +6510,7 @@ Example:
         "winD": "50"
       }
     ],
-    "createdAt": "2026-11-18 22:49:12"
+    "createdAt": "2026-11-26 22:33:30"
   }
 }
 ```
@@ -6512,12 +6525,12 @@ Example:
     "message": "A removed tier has tickets in draws without a result; keep it until the draw is settled",
     "details": {
       "tiers3d": [
-        556
+        620
       ],
       "tiers4d": [],
       "openTickets": 1
     },
-    "requestId": "eab80287-001d-42c3-bb12-e02004033d5a"
+    "requestId": "97e92ae7-8c94-4423-a2bd-8e9108ca82c5"
   }
 }
 ```
@@ -6547,7 +6560,7 @@ Delete a digit price table
 {
   "success": true,
   "data": {
-    "id": 266,
+    "id": 296,
     "deleted": true
   }
 }
@@ -6623,7 +6636,7 @@ Example:
 ```json
 {
   "subCategoryId": 2,
-  "agentId": 126,
+  "agentId": 140,
   "ticketName": "A-J",
   "price": "14",
   "winAmount": "150"
@@ -6636,14 +6649,14 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 30,
+    "id": 32,
     "subCategoryId": 2,
-    "agentId": 126,
+    "agentId": 140,
     "ticketName": "A-J",
     "price": "14.00",
     "winAmount": "150.00",
-    "createdAt": "2026-11-18 22:50:33",
-    "updatedAt": "2026-11-18 22:50:33"
+    "createdAt": "2026-11-26 22:35:15",
+    "updatedAt": "2026-11-26 22:35:15"
   }
 }
 ```
@@ -6689,14 +6702,14 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 30,
+    "id": 32,
     "subCategoryId": 2,
-    "agentId": 126,
+    "agentId": 140,
     "ticketName": "A-J",
     "price": "15.00",
     "winAmount": "150.00",
-    "createdAt": "2026-11-18 22:50:33",
-    "updatedAt": "2026-11-18 22:50:33"
+    "createdAt": "2026-11-26 22:35:15",
+    "updatedAt": "2026-11-26 22:35:15"
   }
 }
 ```
@@ -6726,7 +6739,7 @@ Delete a Kubera price
 {
   "success": true,
   "data": {
-    "id": 30,
+    "id": 32,
     "deleted": true
   }
 }
@@ -6763,7 +6776,7 @@ Customers (filter by agent; agentId=0 = no agent)
   "success": true,
   "data": [
     {
-      "id": 570,
+      "id": 629,
       "name": "Sample Name",
       "mobile": "9876543210",
       "wallet": "0.00",
@@ -6776,7 +6789,7 @@ Customers (filter by agent; agentId=0 = no agent)
       "updatedAt": ""
     },
     {
-      "id": 569,
+      "id": 628,
       "name": "Sample Name",
       "mobile": "9876543210",
       "wallet": "0.00",
@@ -6792,7 +6805,7 @@ Customers (filter by agent; agentId=0 = no agent)
   "meta": {
     "page": 1,
     "limit": 20,
-    "total": 28,
+    "total": 29,
     "totalPages": 2
   }
 }
@@ -6858,7 +6871,7 @@ Customer with bank account and totals
 {
   "success": true,
   "data": {
-    "id": 577,
+    "id": 637,
     "name": "Sample Name",
     "mobile": "9876543210",
     "wallet": "0.00",
@@ -6910,43 +6923,32 @@ Example:
 
 ```json
 {
-  "wallet": "150.00",
-  "reason": "refund"
+  "wallet": "500",
+  "reason": "manual correction test"
 }
 ```
 
-**Response — HTTP 202**
+**Response — HTTP 200**
 
 ```json
 {
   "success": true,
   "data": {
-    "approvalRequired": true,
-    "approval": {
-      "id": 136,
-      "type": "customer.wallet_adjust",
-      "status": "pending",
-      "entity": {
-        "type": "users",
-        "id": "568"
-      },
-      "payload": {
-        "userId": 568,
-        "fromWallet": "100.00",
-        "toWallet": "150.00",
-        "reason": "refund"
-      },
-      "reason": "refund",
-      "requestedBy": {
-        "type": "staff",
-        "id": 203
-      },
-      "requestedAt": "2026-11-18 22:48:56",
-      "decidedBy": null,
-      "decidedAt": null,
-      "decisionNote": null,
-      "result": null
-    }
+    "id": 628,
+    "name": "Sample Name",
+    "mobile": "9876543210",
+    "wallet": "500.00",
+    "winnings": "0.00",
+    "agentId": null,
+    "agentName": null,
+    "agentReferralCode": null,
+    "referralCode": null,
+    "profileImageUrl": null,
+    "updatedAt": "2026-11-26 22:33:38",
+    "bankAccount": null,
+    "totalWithdrawn": "0.00",
+    "pendingWithdrawals": 0,
+    "pendingDeposits": 0
   }
 }
 ```
@@ -6961,11 +6963,11 @@ Example:
     "message": "Request validation failed",
     "details": [
       {
-        "path": "wallet",
-        "message": "Send the wallet change on its own: it needs super admin approval"
+        "path": "reason",
+        "message": "A reason is required to change the wallet"
       }
     ],
-    "requestId": "9041225d-d46a-4a84-97f9-48726b8e2d5e"
+    "requestId": "a88f39b3-a5e2-454b-97e0-24a17234ac2d"
   }
 }
 ```
@@ -6995,7 +6997,7 @@ Delete a customer without balance or pending requests
 {
   "success": true,
   "data": {
-    "id": 569,
+    "id": 628,
     "deleted": true
   }
 }
@@ -7015,7 +7017,7 @@ Delete a customer without balance or pending requests
       "pendingWithdrawals": 0,
       "pendingDeposits": 0
     },
-    "requestId": "b76f6633-b5b9-46fd-b04b-f2537fc58bdb"
+    "requestId": "f319c6b2-ad12-4c26-a5ea-9eca3d166d8e"
   }
 }
 ```
@@ -7052,33 +7054,33 @@ All wallet transactions
   "success": true,
   "data": [
     {
-      "id": 366,
-      "transactionId": "TXN6ADA15905C0ED",
-      "userId": 28,
+      "id": 997,
+      "transactionId": "TXN1A212731FBC000252DEA1",
+      "userId": 599,
       "customerName": "Sample Name",
       "customerMobile": "9876543210",
       "type": "Ticket Purchase",
-      "amount": "156.00",
+      "amount": "78.00",
       "status": "Completed",
-      "date": "2026-10-22 19:24:24"
+      "date": "2026-11-25 16:54:24"
     },
     {
-      "id": 365,
-      "transactionId": "TXN6ADA1576D9BB6",
-      "userId": 28,
+      "id": 996,
+      "transactionId": "TXN1A21272C6930001FDD613",
+      "userId": 599,
       "customerName": "Sample Name",
       "customerMobile": "9876543210",
       "type": "Ticket Purchase",
-      "amount": "420.00",
+      "amount": "195.00",
       "status": "Completed",
-      "date": "2026-10-22 19:23:58"
+      "date": "2026-11-25 16:54:01"
     }
   ],
   "meta": {
     "page": 1,
     "limit": 20,
-    "total": 366,
-    "totalPages": 19
+    "total": 381,
+    "totalPages": 20
   }
 }
 ```
@@ -7172,10 +7174,10 @@ Files: `image` (image/png)
 {
   "success": true,
   "data": {
-    "id": 32,
+    "id": 38,
     "title": "Phase9 test banner",
     "description": "",
-    "imageUrl": "http://localhost:4000/uploads/banners/1795022364_promoone.png",
+    "imageUrl": "http://localhost:4000/uploads/banners/1795712621_promoone.png",
     "startDate": "2099-01-01",
     "endDate": "2099-12-31",
     "status": "active"
@@ -7191,7 +7193,7 @@ Files: `image` (image/png)
   "error": {
     "code": "INVALID_FILE",
     "message": "File type not allowed. Accepted: jpg, jpeg, png, gif, webp",
-    "requestId": "f70328d1-ca57-4d9e-8b93-ae50077a29a7"
+    "requestId": "494056b9-bc64-4faa-8141-9d44ed1ea63a"
   }
 }
 ```
@@ -7240,10 +7242,10 @@ Example fields:
 {
   "success": true,
   "data": {
-    "id": 32,
+    "id": 38,
     "title": "Phase9 test banner",
     "description": "",
-    "imageUrl": "http://localhost:4000/uploads/banners/1795022364_promoone.png",
+    "imageUrl": "http://localhost:4000/uploads/banners/1795712621_promoone.png",
     "startDate": "2099-01-01",
     "endDate": "2099-12-31",
     "status": "inactive"
@@ -7276,7 +7278,7 @@ Delete a banner
 {
   "success": true,
   "data": {
-    "id": 32,
+    "id": 38,
     "deleted": true
   }
 }
@@ -7305,7 +7307,7 @@ UPI accounts used for deposits
       "id": 6,
       "name": "Sample Name",
       "upiId": "sample@okaxis",
-      "timeSlot": "06:00 PM - 08:00 PM",
+      "timeSlot": "12:00 PM - 03:00 PM",
       "qrCodeUrl": "http://localhost:4000/uploads/qr_image/adb00965214057f45fb2fae6a873b9ac.jpeg"
     }
   ]
@@ -7352,11 +7354,11 @@ Files: `qrCode` (image/png)
 {
   "success": true,
   "data": {
-    "id": 59,
+    "id": 66,
     "name": "Sample Name",
     "upiId": "sample@okaxis",
     "timeSlot": "06:00 AM - 09:00 AM",
-    "qrCodeUrl": "http://localhost:4000/uploads/qr_image/ec91e9d13d88652799ff10d2179711f4.png"
+    "qrCodeUrl": "http://localhost:4000/uploads/qr_image/56f8d4b8e0ba6864dacb3eedeed0d6b1.png"
   }
 }
 ```
@@ -7375,7 +7377,7 @@ Files: `qrCode` (image/png)
         "message": "Invalid option: expected one of \"06:00 AM - 09:00 AM\"|\"09:00 AM - 12:00 PM\"|\"12:00 PM - 03:00 PM\"|\"03:00 PM - 06:00 PM\"|\"06:00 PM - 08:00 PM\"|\"08:00 PM - 10:00 PM\"|\"10:00 PM - 02:00 AM\"|\"02:00 AM - 06:00 AM\""
       }
     ],
-    "requestId": "a5f0033b-1507-4bef-8f61-fec93b8e9e0d"
+    "requestId": "ec7c4e1c-0885-4b11-9e65-3ca7e972d175"
   }
 }
 ```
@@ -7422,11 +7424,11 @@ Example fields:
 {
   "success": true,
   "data": {
-    "id": 60,
+    "id": 67,
     "name": "Sample Name",
     "upiId": "sample@okaxis",
     "timeSlot": "09:00 AM - 12:00 PM",
-    "qrCodeUrl": "http://localhost:4000/uploads/qr_image/eae0f375c2139de6d0599385e0d93402.png"
+    "qrCodeUrl": "http://localhost:4000/uploads/qr_image/a229c5e51ec639a6af54d7f00b38199f.png"
   }
 }
 ```
@@ -7456,7 +7458,7 @@ Delete a UPI account
 {
   "success": true,
   "data": {
-    "id": 59,
+    "id": 66,
     "deleted": true
   }
 }
@@ -7491,18 +7493,18 @@ Request: `GET /api/v1/admin/notifications?limit=100`
   "success": true,
   "data": [
     {
-      "id": 944,
-      "title": "phase9-test-daf982c3",
+      "id": 1052,
+      "title": "phase9-test-8fe22f20",
       "message": "hello all",
-      "sentDate": "2026-11-18 22:49:25",
-      "recipients": 27,
+      "sentDate": "2026-11-26 22:33:41",
+      "recipients": 28,
       "read": 0
     },
     {
-      "id": 943,
-      "title": "phase9-test-daf982c3",
+      "id": 1051,
+      "title": "phase9-test-8fe22f20",
       "message": "hello one",
-      "sentDate": "2026-11-18 22:49:25",
+      "sentDate": "2026-11-26 22:33:41",
       "recipients": 1,
       "read": 0
     }
@@ -7510,7 +7512,7 @@ Request: `GET /api/v1/admin/notifications?limit=100`
   "meta": {
     "page": 1,
     "limit": 100,
-    "total": 5,
+    "total": 6,
     "totalPages": 1
   }
 }
@@ -7543,9 +7545,9 @@ Example:
 
 ```json
 {
-  "title": "phase9-test-daf982c3",
+  "title": "phase9-test-8fe22f20",
   "message": "hello one",
-  "userId": 570
+  "userId": 629
 }
 ```
 
@@ -7555,9 +7557,9 @@ Example:
 {
   "success": true,
   "data": {
-    "title": "phase9-test-daf982c3",
+    "title": "phase9-test-8fe22f20",
     "message": "hello one",
-    "sentDate": "2026-11-18 22:49:25",
+    "sentDate": "2026-11-26 22:33:41",
     "recipients": 1
   }
 }
@@ -7603,7 +7605,7 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 975,
+    "id": 1083,
     "updated": 1
   }
 }
@@ -7640,8 +7642,8 @@ Delete a broadcast (broadcast=false: only this copy)
 {
   "success": true,
   "data": {
-    "id": 944,
-    "deleted": 27
+    "id": 1052,
+    "deleted": 28
   }
 }
 ```
@@ -7669,10 +7671,21 @@ Customer support requests
 
 **Response — HTTP 200**
 
+Request: `GET /api/v1/admin/support-requests?limit=5`
+
 ```json
 {
   "success": true,
   "data": [
+    {
+      "id": 106,
+      "userId": 599,
+      "customerName": "Sample Name",
+      "customerMobile": "9876543210",
+      "message": "QA test message from staging",
+      "createdAt": "2026-11-20 14:32:11",
+      "read": false
+    },
     {
       "id": 5,
       "userId": 4,
@@ -7681,22 +7694,13 @@ Customer support requests
       "message": "I can't withdraw my money",
       "createdAt": "2025-10-26 03:03:23",
       "read": true
-    },
-    {
-      "id": 4,
-      "userId": 2,
-      "customerName": null,
-      "customerMobile": null,
-      "message": "issue",
-      "createdAt": "2025-10-26 02:57:43",
-      "read": true
     }
   ],
   "meta": {
     "page": 1,
-    "limit": 20,
-    "total": 5,
-    "totalPages": 1
+    "limit": 5,
+    "total": 6,
+    "totalPages": 2
   }
 }
 ```
@@ -7727,7 +7731,7 @@ Example:
 ```json
 {
   "ids": [
-    102
+    112
   ]
 }
 ```
@@ -7771,7 +7775,7 @@ Digit draw: cap per number and the numbers that would cost most (EXPOSURE_LIMIT_
   "success": true,
   "data": {
     "kind": "digits",
-    "drawId": 2409,
+    "drawId": 2499,
     "mode": "report",
     "cap": "235393.27",
     "capPercent": 70,
@@ -7818,7 +7822,7 @@ _Lists shortened to 2 entries._
   "error": {
     "code": "NOT_FOUND",
     "message": "Draw not found",
-    "requestId": "025a7f63-47e6-4996-afc3-dc1837b6e61b"
+    "requestId": "e947be57-089b-4335-828c-ea90eb82672b"
   }
 }
 ```
@@ -7849,7 +7853,7 @@ Kubera draw: cap per number and the numbers that would cost most
   "success": true,
   "data": {
     "kind": "kubera",
-    "drawId": 6285,
+    "drawId": 6582,
     "mode": "report",
     "cap": "10000.00",
     "capPercent": 70,
@@ -7913,80 +7917,8 @@ Job schedule, mode and recent runs
 Request: `GET /api/v1/admin/jobs?job=digit-draws`
 
 ```json
-{
-  "success": true,
-  "data": {
-    "mode": "shadow",
-    "jobs": [
-      {
-        "name": "Sample Name",
-        "description": "Create the digit draws of the day from the draw templates",
-        "time": "00:05",
-        "graceMinutes": 1434
-      },
-      {
-        "name": "Sample Name",
-        "description": "Create the 21 Kubera draws of the next day",
-        "time": "19:40",
-        "graceMinutes": 259
-      }
-    ],
-    "runs": [
-      {
-        "id": "7624",
-        "job": "digit-draws",
-        "runKey": "manual-20990203002200-66807f",
-        "status": "succeeded",
-        "startedAt": "2099-02-03 00:22:00",
-        "finishedAt": "2099-02-03 00:22:00",
-        "error": null,
-        "details": {
-          "mode": "live",
-          "expected": 9,
-          "created": 9,
-          "createdDraws": [
-            {
-              "templateId": 1,
-              "category": "1",
-              "sub_category": "6",
-              "draw_date": "2099-02-04",
-              "start_time": "15:15:00",
-              "end_time": "15:00:00",
-              "draw_time": "15:10:00"
-            },
-            {
-              "templateId": 2,
-              "category": "1",
-              "sub_category": "7",
-              "draw_date": "2099-02-03",
-              "start_time": "08:00:00",
-              "end_time": "12:55:00",
-              "draw_time": "13:05:00"
-            }
-          ]
-        }
-      },
-      {
-        "id": "7618",
-        "job": "digit-draws",
-        "runKey": "2099-02-03",
-        "status": "succeeded",
-        "startedAt": "2099-02-03 00:53:00",
-        "finishedAt": "2099-02-03 00:53:00",
-        "error": null,
-        "details": {
-          "mode": "shadow",
-          "expected": 9,
-          "missing": [],
-          "duplicated": []
-        }
-      }
-    ]
-  }
-}
+"{\"success\":true,\"data\":{\"mode\":\"shadow\",\"jobs\":[{\"name\":\"digit-draws\",\"description\":\"Create the digit draws of the day from the draw templates\",\"time\":\"00:05\",\"graceMinutes\":1434},{\"name\":\"kubera-draws\",\"description\":\"Create the 21 Kubera draws of the next day\",\"time\":\"19:40\",\"graceMinutes\":259},{\"name\":\"earnings-reset\",\"description\":\"Reset the admin's earnings of the day (admin.Earned_amount = 0)\",\"time\":\"00:05\",\"graceMinutes\":60},{\"name\":\"cleanup\",\"description\":\"Delete expired OTP / token / idempotency rows; report orphaned upload files\",\"time\":\"03:30\",\"graceMinutes\":1229}],\"runs\":[{\"id\":\"55209\",\"job\":\"digit-draws\",\"runKey\":\"manual-20990203002200-edb209\",\"status\":\"succeeded\",\"startedAt\":\"2099-02-03 00:22:00\",\"finishedAt\":\"2099-02-03 00:22:00\",\"error\":null,\"details\":{\"mode\":\"live\",\"expected\":9,\"created\":9,\"createdDraws\":[{\"templateId\":1,\"category\":\"1\",\"sub_category\":\"6\",\"draw_date\":\"2099-02-04\",\"start_time\":\"15:15:00\",\"end_time\":\"15:00:00\",\"draw_time\":\"15:10:00\"},{\"templateId\":2,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2099-02-03\",\"start_time\":\"08:00:00\",\"end_time\":\"12:55:00\",\"draw_time\":\"13:05:00\"},{\"templateId\":3,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2099-02-03\",\"start_time\":\"13:05:00\",\"end_time\":\"17:55:00\",\"draw_time\":\"18:05:00\"},{\"templateId\":4,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2099-02-03\",\"start_time\":\"18:05:00\",\"end_time\":\"19:55:00\",\"draw_time\":\"20:05:00\"},{\"templateId\":5,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2099-02-03\",\"start_time\":\"06:00:00\",\"end_time\":\"10:10:00\",\"draw_time\":\"10:20:00\"},{\"templateId\":6,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2099-02-03\",\"start_time\":\"10:25:00\",\"end_time\":\"12:10:00\",\"draw_time\":\"12:20:00\"},{\"templateId\":7,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2099-02-03\",\"start_time\":\"12:25:00\",\"end_time\":\"14:10:00\",\"draw_time\":\"14:20:00\"},{\"templateId\":8,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2099-02-03\",\"start_time\":\"14:25:00\",\"end_time\":\"17:10:00\",\"draw_time\":\"17:20:00\"},{\"templateId\":9,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2099-02-03\",\"start_time\":\"17:25:00\",\"end_time\":\"19:10:00\",\"draw_time\":\"19:20:00\"}]}},{\"id\":\"55203\",\"job\":\"digit-draws\",\"runKey\":\"2099-02-03\",\"status\":\"succeeded\",\"startedAt\":\"2099-02-03 00:53:00\",\"finishedAt\":\"2099-02-03 00:53:00\",\"error\":null,\"details\":{\"mode\":\"shadow\",\"expected\":9,\"missing\":[],\"duplicated\":[]}},{\"id\":\"55197\",\"job\":\"digit-draws\",\"runKey\":\"manual-20261126223559-e1c1ce\",\"status\":\"failed\",\"startedAt\":\"2026-11-26 22:35:59\",\"finishedAt\":\"2026-11-26 22:35:59\",\"error\":\"1 expected draw(s) missing, 0 duplicated\",\"details\":{\"mode\":\"shadow\",\"expected\":9,\"missing\":[{\"templateId\":1,\"category\":\"1\",\"sub_category\":\"6\",\"draw_date\":\"2099-02-02\",\"start_time\":\"15:15:00\",\"end_time\":\"15:00:00\",\"draw_time\":\"15:10:00\"}],\"duplicated\":[]}},{\"id\":\"55196\",\"job\":\"digit-draws\",\"runKey\":\"manual-20261126223559-221db3\",\"status\":\"succeeded\",\"startedAt\":\"2026-11-26 22:35:59\",\"finishedAt\":\"2026-11-26 22:35:59\",\"error\":null,\"details\":{\"mode\":\"shadow\",\"expected\":9,\"missing\":[],\"duplicated\":[]}},{\"id\":\"55195\",\"job\":\"digit-draws\",\"runKey\":\"manual-20261126223559-46153f\",\"status\":\"succeeded\",\"startedAt\":\"2026-11-26 22:35:59\",\"finishedAt\":\"2026-11-26 22:35:59\",\"error\":null,\"details\":{\"mode\":\"live\",\"expected\":9,\"created\":0,\"createdDraws\":[]}},{\"id\":\"55194\",\"job\":\"digit-draws\",\"runKey\":\"manual-20261126223558-71b61c\",\"status\":\"succeeded\",\"startedAt\":\"2026-11-26 22:35:58\",\"finishedAt\":\"2026-11-26 22:35:58\",\"error\":null,\"details\":{\"mode\":\"live\",\"expected\":9,\"created\":9,\"createdDraws\":[{\"templateId\":1,\"category\":\"1\",\"sub_category\":\"6\",\"draw_date\":\"2099-02-02\",\"start_time\":\"15:15:00\",\"end_time\":\"15:00:00\",\"draw_time\":\"15:10:00\"},{\"templateId\":2,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2099-02-01\",\"start_time\":\"08:00:00\",\"end_time\":\"12:55:00\",\"draw_time\":\"13:05:00\"},{\"templateId\":3,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2099-02-01\",\"start_time\":\"13:05:00\",\"end_time\":\"17:55:00\",\"draw_time\":\"18:05:00\"},{\"templateId\":4,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2099-02-01\",\"start_time\":\"18:05:00\",\"end_time\":\"19:55:00\",\"draw_time\":\"20:05:00\"},{\"templateId\":5,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2099-02-01\",\"start_time\":\"06:00:00\",\"end_time\":\"10:10:00\",\"draw_time\":\"10:20:00\"},{\"templateId\":6,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2099-02-01\",\"start_time\":\"10:25:00\",\"end_time\":\"12:10:00\",\"draw_time\":\"12:20:00\"},{\"templateId\":7,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2099-02-01\",\"start_time\":\"12:25:00\",\"end_time\":\"14:10:00\",\"draw_time\":\"14:20:00\"},{\"templateId\":8,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2099-02-01\",\"start_time\":\"14:25:00\",\"end_time\":\"17:10:00\",\"draw_time\":\"17:20:00\"},{\"templateId\":9,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2099-02-01\",\"start_time\":\"17:25:00\",\"end_time\":\"19:10:00\",\"draw_time\":\"19:20:00\"}]}},{\"id\":\"49698\",\"job\":\"digit-draws\",\"runKey\":\"2026-11-26\",\"status\":\"failed\",\"startedAt\":\"2026-11-26 22:32:26\",\"finishedAt\":\"2026-11-26 22:32:26\",\"error\":\"9 expected draw(s) missing, 0 duplicated\",\"details\":{\"mode\":\"shadow\",\"expected\":9,\"missing\":[{\"templateId\":1,\"category\":\"1\",\"sub_category\":\"6\",\"draw_date\":\"2026-11-27\",\"start_time\":\"15:15:00\",\"end_time\":\"15:00:00\",\"draw_time\":\"15:10:00\"},{\"templateId\":2,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-26\",\"start_time\":\"08:00:00\",\"end_time\":\"12:55:00\",\"draw_time\":\"13:05:00\"},{\"templateId\":3,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-26\",\"start_time\":\"13:05:00\",\"end_time\":\"17:55:00\",\"draw_time\":\"18:05:00\"},{\"templateId\":4,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-26\",\"start_time\":\"18:05:00\",\"end_time\":\"19:55:00\",\"draw_time\":\"20:05:00\"},{\"templateId\":5,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-26\",\"start_time\":\"06:00:00\",\"end_time\":\"10:10:00\",\"draw_time\":\"10:20:00\"},{\"templateId\":6,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-26\",\"start_time\":\"10:25:00\",\"end_time\":\"12:10:00\",\"draw_time\":\"12:20:00\"},{\"templateId\":7,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-26\",\"start_time\":\"12:25:00\",\"end_time\":\"14:10:00\",\"draw_time\":\"14:20:00\"},{\"templateId\":8,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-26\",\"start_time\":\"14:25:00\",\"end_time\":\"17:10:00\",\"draw_time\":\"17:20:00\"},{\"templateId\":9,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-26\",\"start_time\":\"17:25:00\",\"end_time\":\"19:10:00\",\"draw_time\":\"19:20:00\"}],\"duplicated\":[]}},{\"id\":\"43725\",\"job\":\"digit-draws\",\"runKey\":\"2026-11-25\",\"status\":\"failed\",\"startedAt\":\"2026-11-25 23:50:52\",\"finishedAt\":\"2026-11-25 23:50:52\",\"error\":\"9 expected draw(s) missing, 0 duplicated\",\"details\":{\"mode\":\"shadow\",\"expected\":9,\"missing\":[{\"templateId\":1,\"category\":\"1\",\"sub_category\":\"6\",\"draw_date\":\"2026-11-26\",\"start_time\":\"15:15:00\",\"end_time\":\"15:00:00\",\"draw_time\":\"15:10:00\"},{\"templateId\":2,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-25\",\"start_time\":\"08:00:00\",\"end_time\":\"12:55:00\",\"draw_time\":\"13:05:00\"},{\"templateId\":3,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-25\",\"start_time\":\"13:05:00\",\"end_time\":\"17:55:00\",\"draw_time\":\"18:05:00\"},{\"templateId\":4,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-25\",\"start_time\":\"18:05:00\",\"end_time\":\"19:55:00\",\"draw_time\":\"20:05:00\"},{\"templateId\":5,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-25\",\"start_time\":\"06:00:00\",\"end_time\":\"10:10:00\",\"draw_time\":\"10:20:00\"},{\"templateId\":6,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-25\",\"start_time\":\"10:25:00\",\"end_time\":\"12:10:00\",\"draw_time\":\"12:20:00\"},{\"templateId\":7,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-25\",\"start_time\":\"12:25:00\",\"end_time\":\"14:10:00\",\"draw_time\":\"14:20:00\"},{\"templateId\":8,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-25\",\"start_time\":\"14:25:00\",\"end_time\":\"17:10:00\",\"draw_time\":\"17:20:00\"},{\"templateId\":9,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-25\",\"start_time\":\"17:25:00\",\"end_time\":\"19:10:00\",\"draw_time\":\"19:20:00\"}],\"duplicated\":[]}},{\"id\":\"37756\",\"job\":\"digit-draws\",\"runKey\":\"2026-11-24\",\"status\":\"failed\",\"startedAt\":\"2026-11-24 23:51:00\",\"finishedAt\":\"2026-11-24 23:51:00\",\"error\":\"9 expected draw(s) missing, 0 duplicated\",\"details\":{\"mode\":\"shadow\",\"expected\":9,\"missing\":[{\"templateId\":1,\"category\":\"1\",\"sub_category\":\"6\",\"draw_date\":\"2026-11-25\",\"start_time\":\"15:15:00\",\"end_time\":\"15:00:00\",\"draw_time\":\"15:10:00\"},{\"templateId\":2,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-24\",\"start_time\":\"08:00:00\",\"end_time\":\"12:55:00\",\"draw_time\":\"13:05:00\"},{\"templateId\":3,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-24\",\"start_time\":\"13:05:00\",\"end_time\":\"17:55:00\",\"draw_time\":\"18:05:00\"},{\"templateId\":4,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-24\",\"start_time\":\"18:05:00\",\"end_time\":\"19:55:00\",\"draw_time\":\"20:05:00\"},{\"templateId\":5,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-24\",\"start_time\":\"06:00:00\",\"end_time\":\"10:10:00\",\"draw_time\":\"10:20:00\"},{\"templateId\":6,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-24\",\"start_time\":\"10:25:00\",\"end_time\":\"12:10:00\",\"draw_time\":\"12:20:00\"},{\"templateId\":7,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-24\",\"start_time\":\"12:25:00\",\"end_time\":\"14:10:00\",\"draw_time\":\"14:20:00\"},{\"templateId\":8,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-24\",\"start_time\":\"14:25:00\",\"end_time\":\"17:10:00\",\"draw_time\":\"17:20:00\"},{\"templateId\":9,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-24\",\"start_time\":\"17:25:00\",\"end_time\":\"19:10:00\",\"draw_time\":\"19:20:00\"}],\"duplicated\":[]}},{\"id\":\"31786\",\"job\":\"digit-draws\",\"runKey\":\"2026-11-23\",\"status\":\"failed\",\"startedAt\":\"2026-11-23 23:50:29\",\"finishedAt\":\"2026-11-23 23:50:29\",\"error\":\"9 expected draw(s) missing, 0 duplicated\",\"details\":{\"mode\":\"shadow\",\"expected\":9,\"missing\":[{\"templateId\":1,\"category\":\"1\",\"sub_category\":\"6\",\"draw_date\":\"2026-11-24\",\"start_time\":\"15:15:00\",\"end_time\":\"15:00:00\",\"draw_time\":\"15:10:00\"},{\"templateId\":2,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-23\",\"start_time\":\"08:00:00\",\"end_time\":\"12:55:00\",\"draw_time\":\"13:05:00\"},{\"templateId\":3,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-23\",\"start_time\":\"13:05:00\",\"end_time\":\"17:55:00\",\"draw_time\":\"18:05:00\"},{\"templateId\":4,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-23\",\"start_time\":\"18:05:00\",\"end_time\":\"19:55:00\",\"draw_time\":\"20:05:00\"},{\"templateId\":5,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-23\",\"start_time\":\"06:00:00\",\"end_time\":\"10:10:00\",\"draw_time\":\"10:20:00\"},{\"templateId\":6,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-23\",\"start_time\":\"10:25:00\",\"end_time\":\"12:10:00\",\"draw_time\":\"12:20:00\"},{\"templateId\":7,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-23\",\"start_time\":\"12:25:00\",\"end_time\":\"14:10:00\",\"draw_time\":\"14:20:00\"},{\"templateId\":8,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-23\",\"start_time\":\"14:25:00\",\"end_time\":\"17:10:00\",\"draw_time\":\"17:20:00\"},{\"templateId\":9,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-23\",\"start_time\":\"17:25:00\",\"end_time\":\"19:10:00\",\"draw_time\":\"19:20:00\"}],\"duplicated\":[]}},{\"id\":\"25814\",\"job\":\"digit-draws\",\"runKey\":\"2026-11-22\",\"status\":\"failed\",\"startedAt\":\"2026-11-22 23:51:29\",\"finishedAt\":\"2026-11-22 23:51:29\",\"error\":\"9 expected draw(s) missing, 0 duplicated\",\"details\":{\"mode\":\"shadow\",\"expected\":9,\"missing\":[{\"templateId\":1,\"category\":\"1\",\"sub_category\":\"6\",\"draw_date\":\"2026-11-23\",\"start_time\":\"15:15:00\",\"end_time\":\"15:00:00\",\"draw_time\":\"15:10:00\"},{\"templateId\":2,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-22\",\"start_time\":\"08:00:00\",\"end_time\":\"12:55:00\",\"draw_time\":\"13:05:00\"},{\"templateId\":3,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-22\",\"start_time\":\"13:05:00\",\"end_time\":\"17:55:00\",\"draw_time\":\"18:05:00\"},{\"templateId\":4,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-22\",\"start_time\":\"18:05:00\",\"end_time\":\"19:55:00\",\"draw_time\":\"20:05:00\"},{\"templateId\":5,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-22\",\"start_time\":\"06:00:00\",\"end_time\":\"10:10:00\",\"draw_time\":\"10:20:00\"},{\"templateId\":6,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-22\",\"start_time\":\"10:25:00\",\"end_time\":\"12:10:00\",\"draw_time\":\"12:20:00\"},{\"templateId\":7,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-22\",\"start_time\":\"12:25:00\",\"end_time\":\"14:10:00\",\"draw_time\":\"14:20:00\"},{\"templateId\":8,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-22\",\"start_time\":\"14:25:00\",\"end_time\":\"17:10:00\",\"draw_time\":\"17:20:00\"},{\"templateId\":9,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-22\",\"start_time\":\"17:25:00\",\"end_time\":\"19:10:00\",\"draw_time\":\"19:20:00\"}],\"duplicated\":[]}},{\"id\":\"19840\",\"job\":\"digit-draws\",\"runKey\":\"2026-11-21\",\"status\":\"failed\",\"startedAt\":\"2026-11-21 23:49:59\",\"finishedAt\":\"2026-11-21 23:49:59\",\"error\":\"9 expected draw(s) missing, 0 duplicated\",\"details\":{\"mode\":\"shadow\",\"expected\":9,\"missing\":[{\"templateId\":1,\"category\":\"1\",\"sub_category\":\"6\",\"draw_date\":\"2026-11-22\",\"start_time\":\"15:15:00\",\"end_time\":\"15:00:00\",\"draw_time\":\"15:10:00\"},{\"templateId\":2,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-21\",\"start_time\":\"08:00:00\",\"end_time\":\"12:55:00\",\"draw_time\":\"13:05:00\"},{\"templateId\":3,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-21\",\"start_time\":\"13:05:00\",\"end_time\":\"17:55:00\",\"draw_time\":\"18:05:00\"},{\"templateId\":4,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-21\",\"start_time\":\"18:05:00\",\"end_time\":\"19:55:00\",\"draw_time\":\"20:05:00\"},{\"templateId\":5,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-21\",\"start_time\":\"06:00:00\",\"end_time\":\"10:10:00\",\"draw_time\":\"10:20:00\"},{\"templateId\":6,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-21\",\"start_time\":\"10:25:00\",\"end_time\":\"12:10:00\",\"draw_time\":\"12:20:00\"},{\"templateId\":7,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-21\",\"start_time\":\"12:25:00\",\"end_time\":\"14:10:00\",\"draw_time\":\"14:20:00\"},{\"templateId\":8,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-21\",\"start_time\":\"14:25:00\",\"end_time\":\"17:10:00\",\"draw_time\":\"17:20:00\"},{\"templateId\":9,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-21\",\"start_time\":\"17:25:00\",\"end_time\":\"19:10:00\",\"draw_time\":\"19:20:00\"}],\"duplicated\":[]}},{\"id\":\"13868\",\"job\":\"digit-draws\",\"runKey\":\"2026-11-20\",\"status\":\"failed\",\"startedAt\":\"2026-11-20 23:50:22\",\"finishedAt\":\"2026-11-20 23:50:22\",\"error\":\"9 expected draw(s) missing, 0 duplicated\",\"details\":{\"mode\":\"shadow\",\"expected\":9,\"missing\":[{\"templateId\":1,\"category\":\"1\",\"sub_category\":\"6\",\"draw_date\":\"2026-11-21\",\"start_time\":\"15:15:00\",\"end_time\":\"15:00:00\",\"draw_time\":\"15:10:00\"},{\"templateId\":2,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-20\",\"start_time\":\"08:00:00\",\"end_time\":\"12:55:00\",\"draw_time\":\"13:05:00\"},{\"templateId\":3,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-20\",\"start_time\":\"13:05:00\",\"end_time\":\"17:55:00\",\"draw_time\":\"18:05:00\"},{\"templateId\":4,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-20\",\"start_time\":\"18:05:00\",\"end_time\":\"19:55:00\",\"draw_time\":\"20:05:00\"},{\"templateId\":5,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-20\",\"start_time\":\"06:00:00\",\"end_time\":\"10:10:00\",\"draw_time\":\"10:20:00\"},{\"templateId\":6,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-20\",\"start_time\":\"10:25:00\",\"end_time\":\"12:10:00\",\"draw_time\":\"12:20:00\"},{\"templateId\":7,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-20\",\"start_time\":\"12:25:00\",\"end_time\":\"14:10:00\",\"draw_time\":\"14:20:00\"},{\"templateId\":8,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-20\",\"start_time\":\"14:25:00\",\"end_time\":\"17:10:00\",\"draw_time\":\"17:20:00\"},{\"templateId\":9,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-20\",\"start_time\":\"17:25:00\",\"end_time\":\"19:10:00\",\"draw_time\":\"19:20:00\"}],\"duplicated\":[]}},{\"id\":\"7898\",\"job\":\"digit-draws\",\"runKey\":\"2026-11-19\",\"status\":\"failed\",\"startedAt\":\"2026-11-19 23:50:51\",\"finishedAt\":\"2026-11-19 23:50:51\",\"error\":\"9 expected draw(s) missing, 0 duplicated\",\"details\":{\"mode\":\"shadow\",\"expected\":9,\"missing\":[{\"templateId\":1,\"category\":\"1\",\"sub_category\":\"6\",\"draw_date\":\"2026-11-20\",\"start_time\":\"15:15:00\",\"end_time\":\"15:00:00\",\"draw_time\":\"15:10:00\"},{\"templateId\":2,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-19\",\"start_time\":\"08:00:00\",\"end_time\":\"12:55:00\",\"draw_time\":\"13:05:00\"},{\"templateId\":3,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-19\",\"start_time\":\"13:05:00\",\"end_time\":\"17:55:00\",\"draw_time\":\"18:05:00\"},{\"templateId\":4,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-19\",\"start_time\":\"18:05:00\",\"end_time\":\"19:55:00\",\"draw_time\":\"20:05:00\"},{\"templateId\":5,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-19\",\"start_time\":\"06:00:00\",\"end_time\":\"10:10:00\",\"draw_time\":\"10:20:00\"},{\"templateId\":6,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-19\",\"start_time\":\"10:25:00\",\"end_time\":\"12:10:00\",\"draw_time\":\"12:20:00\"},{\"templateId\":7,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-19\",\"start_time\":\"12:25:00\",\"end_time\":\"14:10:00\",\"draw_time\":\"14:20:00\"},{\"templateId\":8,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-19\",\"start_time\":\"14:25:00\",\"end_time\":\"17:10:00\",\"draw_time\":\"17:20:00\"},{\"templateId\":9,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-19\",\"start_time\":\"17:25:00\",\"end_time\":\"19:10:00\",\"draw_time\":\"19:20:00\"}],\"duplicated\":[]}},{\"id\":\"1549\",\"job\":\"digit-draws\",\"runKey\":\"2026-11-18\",\"status\":\"failed\",\"startedAt\":\"2026-11-18 23:52:21\",\"finishedAt\":\"2026-11-18 23:52:21\",\"error\":\"9 expected draw(s) missing, 0 duplicated\",\"details\":{\"mode\":\"shadow\",\"expected\":9,\"missing\":[{\"templateId\":1,\"category\":\"1\",\"sub_category\":\"6\",\"draw_date\":\"2026-11-19\",\"start_time\":\"15:15:00\",\"end_time\":\"15:00:00\",\"draw_time\":\"15:10:00\"},{\"templateId\":2,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-18\",\"start_time\":\"08:00:00\",\"end_time\":\"12:55:00\",\"draw_time\":\"13:05:00\"},{\"templateId\":3,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-18\",\"start_time\":\"13:05:00\",\"end_time\":\"17:55:00\",\"draw_time\":\"18:05:00\"},{\"templateId\":4,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-18\",\"start_time\":\"18:05:00\",\"end_time\":\"19:55:00\",\"draw_time\":\"20:05:00\"},{\"templateId\":5,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-18\",\"start_time\":\"06:00:00\",\"end_time\":\"10:10:00\",\"draw_time\":\"10:20:00\"},{\"templateId\":6,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-18\",\"start_time\":\"10:25:00\",\"end_time\":\"12:10:00\",\"draw_time\":\"12:20:00\"},{\"templateId\":7,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-18\",\"start_time\":\"12:25:00\",\"end_time\":\"14:10:00\",\"draw_time\":\"14:20:00\"},{\"templateId\":8,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-18\",\"start_time\":\"14:25:00\",\"end_time\":\"17:10:00\",\"draw_time\":\"17:20:00\"},{\"templateId\":9,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-18\",\"start_time\":\"17:25:00\",\"end_time\":\"19:10:00\",\"draw_time\":\"19:20:00\"}],\"duplicated\":[]}},{\"id\":\"1\",\"job\":\"digit-draws\",\"runKey\":\"2026-11-17\",\"status\":\"failed\",\"startedAt\":\"2026-11-17 23:47:52\",\"finishedAt\":\"2026-11-17 23:47:52\",\"error\":\"9 expected draw(s) missing, 0 duplicated\",\"details\":{\"mode\":\"shadow\",\"expected\":9,\"missing\":[{\"templateId\":1,\"category\":\"1\",\"sub_category\":\"6\",\"draw_date\":\"2026-11-18\",\"start_time\":\"15:15:00\",\"end_time\":\"15:00:00\",\"draw_time\":\"15:10:00\"},{\"templateId\":2,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-17\",\"start_time\":\"08:00:00\",\"end_time\":\"12:55:00\",\"draw_time\":\"13:05:00\"},{\"templateId\":3,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-17\",\"start_time\":\"13:05:00\",\"end_time\":\"17:55:00\",\"draw_time\":\"18:05:00\"},{\"templateId\":4,\"category\":\"1\",\"sub_category\":\"7\",\"draw_date\":\"2026-11-17\",\"start_time\":\"18:05:00\",\"end_time\":\"19:55:00\",\"draw_time\":\"20:05:00\"},{\"templateId\":5,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11-17\",\"start_time\":\"06:00:00\",\"end_time\":\"10:10:00\",\"draw_time\":\"10:20:00\"},{\"templateId\":6,\"category\":\"1\",\"sub_category\":\"8\",\"draw_date\":\"2026-11"
 ```
-
-_Lists shortened to 2 entries._
 
 ---
 
@@ -8030,17 +7962,17 @@ Example:
   "success": true,
   "data": {
     "job": "kubera-draws",
-    "runKey": "manual-20261118225115-db4fec",
+    "runKey": "manual-20261126223602-3ea076",
     "mode": "shadow",
     "status": "succeeded",
-    "runId": 7631,
+    "runId": 55216,
     "details": {
       "drawDate": "2099-02-02",
       "subCategories": 1,
       "draws": 21,
       "problems": []
     },
-    "durationMs": 83
+    "durationMs": 90
   }
 }
 ```
@@ -8059,7 +7991,7 @@ Example:
         "message": "Invalid option: expected one of \"digit-draws\"|\"kubera-draws\"|\"earnings-reset\"|\"cleanup\""
       }
     ],
-    "requestId": "34bcce28-364c-4211-9f73-88a0464b63ee"
+    "requestId": "219bfb8a-3e2a-4c0a-97df-c4afadc99ac4"
   }
 }
 ```
@@ -8092,35 +8024,56 @@ Dashboard of my role: operations / finance / approvals sections by permission, t
   "success": true,
   "data": {
     "operations": {
-      "customers": 27,
+      "customers": 28,
       "digitDraws": {
-        "today": 0,
-        "awaitingResult": 0
+        "today": 5,
+        "awaitingResult": 4
       },
       "kuberaDraws": {
-        "today": 0,
-        "awaitingResult": 0
+        "today": 21,
+        "awaitingResult": 21
       },
-      "unreadSupportRequests": 0,
+      "unreadSupportRequests": 1,
       "today": {
         "tickets": {
           "digits": 0,
           "kubera": 0
         }
       },
-      "drawsToday": []
+      "drawsToday": [
+        {
+          "kind": "digits",
+          "drawId": 2456,
+          "lottery": "kerala lottery",
+          "startTime": "00:00:00",
+          "endTime": "00:10:00",
+          "drawTime": "00:10:30",
+          "status": "awaiting_result",
+          "tickets": 0
+        },
+        {
+          "kind": "digits",
+          "drawId": 2454,
+          "lottery": "kerala lottery",
+          "startTime": "23:17:01",
+          "endTime": "00:19:01",
+          "drawTime": "00:20:01",
+          "status": "upcoming",
+          "tickets": 0
+        }
+      ]
     },
     "trend": {
-      "from": "2026-11-05",
-      "to": "2026-11-18",
+      "from": "2026-11-13",
+      "to": "2026-11-26",
       "points": [
         {
-          "date": "2026-11-05",
+          "date": "2026-11-13",
           "digitsTickets": 0,
           "kuberaTickets": 0
         },
         {
-          "date": "2026-11-06",
+          "date": "2026-11-14",
           "digitsTickets": 0,
           "kuberaTickets": 0
         }
@@ -8148,7 +8101,7 @@ Request: `GET /api/v1/admin/dashboard?days=3`
         "message": "Too small: expected number to be >=7"
       }
     ],
-    "requestId": "4307cfe0-7394-4a12-b150-db1c04de254c"
+    "requestId": "697b364d-fcec-4e42-b864-25ee8595bb92"
   }
 }
 ```
@@ -8179,18 +8132,18 @@ Agent dashboard: own customers, commission balance, payouts and daily trend
   "success": true,
   "data": {
     "customers": 2,
-    "draws": 1699,
-    "results": 35,
+    "draws": 1714,
+    "results": 37,
     "commissionEarned": "511.00",
     "totalSales": "2440.00",
     "commissionBalance": "511.00",
     "paidOut": "210.00",
     "trend": {
-      "from": "2026-11-05",
-      "to": "2026-11-18",
+      "from": "2026-11-13",
+      "to": "2026-11-26",
       "points": [
         {
-          "date": "2026-11-05",
+          "date": "2026-11-13",
           "digitsTickets": 0,
           "kuberaTickets": 0,
           "digitsSales": "0.00",
@@ -8198,7 +8151,7 @@ Agent dashboard: own customers, commission balance, payouts and daily trend
           "winnings": "0.00"
         },
         {
-          "date": "2026-11-06",
+          "date": "2026-11-14",
           "digitsTickets": 0,
           "kuberaTickets": 0,
           "digitsSales": "0.00",
@@ -8221,7 +8174,7 @@ _Lists shortened to 2 entries._
   "error": {
     "code": "FORBIDDEN",
     "message": "You do not have access to this resource",
-    "requestId": "d236b0e7-f58f-4ebc-a28a-4443177b67ca"
+    "requestId": "cbb5e949-877e-4b5e-998c-516bba0e58da"
   }
 }
 ```
@@ -8254,7 +8207,7 @@ Tickets sold per number/position/tier, with holds
 
 **Response — HTTP 200**
 
-Request: `GET /api/v1/admin/draws/3/bidding?userId=583`
+Request: `GET /api/v1/admin/draws/3/bidding?userId=643`
 
 ```json
 {
@@ -8318,7 +8271,7 @@ Bidding report as CSV
 
 **Response — HTTP 200**
 
-Request: `GET /api/v1/admin/draws/3/bidding.csv?userId=583`
+Request: `GET /api/v1/admin/draws/3/bidding.csv?userId=643`
 
 `text/csv; charset=utf-8`
 
@@ -8395,7 +8348,7 @@ Example:
         "message": "Unknown 3D/4D type"
       }
     ],
-    "requestId": "79598b91-83c2-462a-a5eb-b37b99161e60"
+    "requestId": "d7c5ae91-b05e-4801-85fb-06eb4e8905ab"
   }
 }
 ```
@@ -8428,7 +8381,7 @@ Kubera tickets sold per position and number
 
 **Response — HTTP 200**
 
-Request: `GET /api/v1/admin/kubera-draws/50/bidding?userId=583`
+Request: `GET /api/v1/admin/kubera-draws/50/bidding?userId=643`
 
 ```json
 {
@@ -8567,7 +8520,7 @@ Example:
   "error": {
     "code": "NOT_FOUND",
     "message": "Lottery not found",
-    "requestId": "4790400b-e48c-4f36-8b88-5cc512355693"
+    "requestId": "6b7f4150-f5fa-4713-be69-fdc67187204a"
   }
 }
 ```
@@ -8612,8 +8565,8 @@ Result source of a digit draw and its recorded draw
         "type": "admin",
         "id": 1
       },
-      "recordedAt": "2026-11-18 22:51:02",
-      "updatedAt": "2026-11-18 22:51:05"
+      "recordedAt": "2026-11-26 22:35:48",
+      "updatedAt": "2026-11-26 22:35:51"
     }
   }
 }
@@ -8681,14 +8634,14 @@ Draw the random number of a house-game digit draw (once; recorded)
   "success": true,
   "data": {
     "method": "random",
-    "value": "9422",
+    "value": "4363",
     "officialReference": null,
     "rng": "node:crypto.randomInt",
     "recordedBy": {
       "type": "admin",
       "id": 1
     },
-    "recordedAt": "2026-11-18 22:51:02",
+    "recordedAt": "2026-11-26 22:35:48",
     "updatedAt": null,
     "alreadyDrawn": false
   }
@@ -8703,7 +8656,7 @@ Draw the random number of a house-game digit draw (once; recorded)
   "error": {
     "code": "RESULT_SOURCE_OFFICIAL",
     "message": "This lottery takes its result from the official draw",
-    "requestId": "d4375151-b074-4e6e-b343-4b320105716b"
+    "requestId": "0c59659a-5d7d-4948-8113-927172f914c9"
   }
 }
 ```
@@ -8734,14 +8687,14 @@ Draw the random Kubera numbers of a draw (once; recorded)
   "success": true,
   "data": {
     "method": "random",
-    "value": "A=5,B=9,C=7,D=2,E=1,F=1,G=4,H=9,I=6,J=4",
+    "value": "A=8,B=6,C=0,D=1,E=0,F=5,G=5,H=5,I=2,J=7",
     "officialReference": null,
     "rng": "node:crypto.randomInt",
     "recordedBy": {
       "type": "staff",
-      "id": 202
+      "id": 227
     },
-    "recordedAt": "2026-11-18 22:48:54",
+    "recordedAt": "2026-11-26 22:33:56",
     "updatedAt": null,
     "alreadyDrawn": false
   }
@@ -8777,13 +8730,13 @@ What declaring this digit result would pay (read-only; nothing is changed)
 
 **Response — HTTP 200**
 
-Request: `GET /api/v1/admin/draws/2437/result/preview?winningNumber=1123`
+Request: `GET /api/v1/admin/draws/2525/result/preview?winningNumber=1123`
 
 ```json
 {
   "success": true,
   "data": {
-    "drawId": 2437,
+    "drawId": 2525,
     "drawAt": "2001-03-01 13:05:00",
     "drawFinished": true,
     "resultDeclared": false,
@@ -8798,7 +8751,7 @@ Request: `GET /api/v1/admin/draws/2437/result/preview?winningNumber=1123`
 
 **Error example — HTTP 422**
 
-Request: `GET /api/v1/admin/draws/2437/result/preview?winningNumber=12a4`
+Request: `GET /api/v1/admin/draws/2525/result/preview?winningNumber=12a4`
 
 ```json
 {
@@ -8812,7 +8765,7 @@ Request: `GET /api/v1/admin/draws/2437/result/preview?winningNumber=12a4`
         "message": "The winning number has 4 digits"
       }
     ],
-    "requestId": "d45f3851-5967-4283-923d-956b24b624ea"
+    "requestId": "38fd22dd-d0a4-4b5a-adda-a3b0f7c430ca"
   }
 }
 ```
@@ -8844,13 +8797,13 @@ What declaring this Kubera result would pay (read-only; nothing is changed)
 
 **Response — HTTP 200**
 
-Request: `GET /api/v1/admin/kubera-draws/6333/result/preview?numbers=1000000000`
+Request: `GET /api/v1/admin/kubera-draws/6630/result/preview?numbers=1000000000`
 
 ```json
 {
   "success": true,
   "data": {
-    "drawId": 6333,
+    "drawId": 6630,
     "drawAt": "2001-03-01 10:20:00",
     "drawFinished": true,
     "resultDeclared": false,
@@ -8865,7 +8818,7 @@ Request: `GET /api/v1/admin/kubera-draws/6333/result/preview?numbers=1000000000`
 
 **Error example — HTTP 422**
 
-Request: `GET /api/v1/admin/kubera-draws/6333/result/preview?numbers=123456789`
+Request: `GET /api/v1/admin/kubera-draws/6630/result/preview?numbers=123456789`
 
 ```json
 {
@@ -8879,7 +8832,7 @@ Request: `GET /api/v1/admin/kubera-draws/6333/result/preview?numbers=123456789`
         "message": "Ten digits, one per position A to J"
       }
     ],
-    "requestId": "7898cc00-3bb0-4caf-b14d-57a2c33f878a"
+    "requestId": "4ed58231-ef2c-4ef3-8c22-d429bc221573"
   }
 }
 ```
@@ -8912,18 +8865,18 @@ Result, payout summary and winners of a digit draw
 
 **Response — HTTP 200**
 
-Request: `GET /api/v1/admin/draws/2411/result?limit=3`
+Request: `GET /api/v1/admin/draws/2501/result?limit=3`
 
 ```json
 {
   "success": true,
   "data": {
-    "drawId": 2411,
+    "drawId": 2501,
     "result": {
       "winningNumber": "4123"
     },
     "settlement": {
-      "id": 320,
+      "id": 370,
       "status": "settled",
       "totalWinnings": "232400.00",
       "totalAgentCommission": "250.00",
@@ -8933,8 +8886,8 @@ Request: `GET /api/v1/admin/draws/2411/result?limit=3`
     },
     "winners": [
       {
-        "id": 4938,
-        "user_id": 576,
+        "id": 5066,
+        "user_id": 636,
         "user_name": "Sample Name",
         "game_type": "4D",
         "selected_position": "ABCD",
@@ -8944,8 +8897,8 @@ Request: `GET /api/v1/admin/draws/2411/result?limit=3`
         "winning_amount": "200000.00"
       },
       {
-        "id": 4936,
-        "user_id": 576,
+        "id": 5064,
+        "user_id": 636,
         "user_name": "Sample Name",
         "game_type": "3D",
         "selected_position": "ABC",
@@ -9010,24 +8963,24 @@ Example:
   "data": {
     "approvalRequired": true,
     "approval": {
-      "id": 133,
+      "id": 153,
       "type": "result.declare.digits",
       "status": "pending",
       "entity": {
         "type": "lotterygames",
-        "id": "2406"
+        "id": "2498"
       },
       "payload": {
-        "drawId": 2406,
+        "drawId": 2498,
         "winningNumber": "1234",
         "officialReference": "Dear lottery official draw (test)"
       },
       "reason": null,
       "requestedBy": {
         "type": "staff",
-        "id": 202
+        "id": 227
       },
-      "requestedAt": "2026-11-18 22:48:53",
+      "requestedAt": "2026-11-26 22:33:55",
       "decidedBy": null,
       "decidedAt": null,
       "decisionNote": null,
@@ -9051,7 +9004,7 @@ Example:
         "message": "Give the official draw this result comes from"
       }
     ],
-    "requestId": "00a640dc-f5d4-41d9-a594-6c109a85afe1"
+    "requestId": "eb81212f-c7d8-44b9-b1a9-6b56687b1b7b"
   }
 }
 ```
@@ -9097,7 +9050,7 @@ Example:
 {
   "success": true,
   "data": {
-    "drawId": 2409,
+    "drawId": 2499,
     "winningNumber": "0000",
     "previousNumber": "4512",
     "reversal": {
@@ -9107,7 +9060,7 @@ Example:
       "negativeBalances": []
     },
     "settlement": {
-      "settlementId": 318,
+      "settlementId": 368,
       "totalWinnings": "0.00",
       "totalAgentCommission": "0.00",
       "winningLines": 0,
@@ -9129,7 +9082,7 @@ Example:
   "error": {
     "code": "LEGACY_SETTLEMENT",
     "message": "This result was paid by the PHP system and cannot be corrected exactly",
-    "requestId": "9ee79581-a818-47ca-a350-2b223a8b24ca"
+    "requestId": "0f23bdbb-77ad-479d-ab0a-8ba99fe9ed8f"
   }
 }
 ```
@@ -9159,7 +9112,7 @@ Delete a digit result and reverse its payout
 {
   "success": true,
   "data": {
-    "drawId": 2411,
+    "drawId": 2501,
     "deletedNumber": "9993",
     "reversal": {
       "reversed": true,
@@ -9167,7 +9120,7 @@ Delete a digit result and reverse its payout
       "usersAffected": 2,
       "negativeBalances": [
         {
-          "userId": 576,
+          "userId": 636,
           "amount": "-290.00"
         }
       ]
@@ -9208,7 +9161,7 @@ Result, payout summary and winners of a Kubera draw
 {
   "success": true,
   "data": {
-    "drawId": 6287,
+    "drawId": 6584,
     "result": {
       "numbers": {
         "A": "3",
@@ -9224,7 +9177,7 @@ Result, payout summary and winners of a Kubera draw
       }
     },
     "settlement": {
-      "id": 324,
+      "id": 374,
       "status": "settled",
       "totalWinnings": "300.00",
       "totalAgentCommission": "10.00",
@@ -9234,8 +9187,8 @@ Result, payout summary and winners of a Kubera draw
     },
     "winners": [
       {
-        "id": 681,
-        "user_id": 575,
+        "id": 735,
+        "user_id": 635,
         "user_name": "Sample Name",
         "game_type": "kubera",
         "selected_position": "A",
@@ -9245,8 +9198,8 @@ Result, payout summary and winners of a Kubera draw
         "winning_amount": "200.00"
       },
       {
-        "id": 682,
-        "user_id": 576,
+        "id": 736,
+        "user_id": 636,
         "user_name": "Sample Name",
         "game_type": "kubera",
         "selected_position": "C",
@@ -9307,16 +9260,16 @@ Example:
 ```json
 {
   "numbers": {
-    "A": "5",
-    "B": "9",
-    "C": "7",
-    "D": "2",
-    "E": "1",
-    "F": "1",
-    "G": "4",
-    "H": "9",
-    "I": "6",
-    "J": "4"
+    "A": "8",
+    "B": "6",
+    "C": "0",
+    "D": "1",
+    "E": "0",
+    "F": "5",
+    "G": "5",
+    "H": "5",
+    "I": "2",
+    "J": "7"
   }
 }
 ```
@@ -9329,34 +9282,34 @@ Example:
   "data": {
     "approvalRequired": true,
     "approval": {
-      "id": 135,
+      "id": 155,
       "type": "result.declare.kubera",
       "status": "pending",
       "entity": {
         "type": "kubera_lotterygames",
-        "id": "6263"
+        "id": "6581"
       },
       "payload": {
-        "drawId": 6263,
+        "drawId": 6581,
         "numbers": {
-          "A": "5",
-          "B": "9",
-          "C": "7",
-          "D": "2",
-          "E": "1",
-          "F": "1",
-          "G": "4",
-          "H": "9",
-          "I": "6",
-          "J": "4"
+          "A": "8",
+          "B": "6",
+          "C": "0",
+          "D": "1",
+          "E": "0",
+          "F": "5",
+          "G": "5",
+          "H": "5",
+          "I": "2",
+          "J": "7"
         }
       },
       "reason": null,
       "requestedBy": {
         "type": "staff",
-        "id": 202
+        "id": 227
       },
-      "requestedAt": "2026-11-18 22:48:55",
+      "requestedAt": "2026-11-26 22:33:57",
       "decidedBy": null,
       "decidedAt": null,
       "decisionNote": null,
@@ -9374,7 +9327,7 @@ Example:
   "error": {
     "code": "RESULT_NOT_DRAWN",
     "message": "Draw the random number for this draw first; only it can be declared",
-    "requestId": "3080e517-04d0-4a6b-b7de-91a6be4bc2fa"
+    "requestId": "cf0fa4e5-c81c-4088-8543-14d6b0750316"
   }
 }
 ```
@@ -9441,7 +9394,7 @@ Example:
 {
   "success": true,
   "data": {
-    "drawId": 6287,
+    "drawId": 6584,
     "numbers": {
       "A": "3",
       "B": "6",
@@ -9461,7 +9414,7 @@ Example:
       "negativeBalances": []
     },
     "settlement": {
-      "settlementId": 325,
+      "settlementId": 375,
       "totalWinnings": "700.00",
       "totalAgentCommission": "50.00",
       "winningLines": 3,
@@ -9484,9 +9437,9 @@ Example:
     "code": "RESULT_NOT_FROM_DRAW",
     "message": "Only the number drawn by the server can be declared for this draw",
     "details": {
-      "drawn": "A=2,B=2,C=5,D=0,E=4,F=2,G=3,H=9,I=8,J=1"
+      "drawn": "A=5,B=7,C=6,D=9,E=4,F=1,G=2,H=5,I=0,J=2"
     },
-    "requestId": "3f13036f-eb27-415b-81f2-465ad060b77f"
+    "requestId": "33530901-3763-4119-a735-7675b358b264"
   }
 }
 ```
@@ -9516,7 +9469,7 @@ Delete a Kubera result and reverse its payout
 {
   "success": true,
   "data": {
-    "drawId": 6287,
+    "drawId": 6584,
     "reversal": {
       "reversed": true,
       "totalWinnings": "700.00",
@@ -9609,7 +9562,7 @@ Example:
 
 ```json
 {
-  "subCategoryId": 61,
+  "subCategoryId": 66,
   "startDate": "2099-01-01",
   "startTime": "08:00",
   "endTime": "12:55",
@@ -9623,8 +9576,8 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 62,
-    "subCategoryId": 61,
+    "id": 67,
+    "subCategoryId": 66,
     "startDate": "2099-01-01",
     "startTime": "08:00:00",
     "endTime": "12:55:00",
@@ -9647,7 +9600,7 @@ Example:
         "message": "Booking must close at or before the draw time"
       }
     ],
-    "requestId": "19a753b3-ae60-42c1-88fe-58133d0e2be7"
+    "requestId": "efc04f00-7cbc-40e7-a775-14c7df8377b7"
   }
 }
 ```
@@ -9694,8 +9647,8 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 62,
-    "subCategoryId": 61,
+    "id": 67,
+    "subCategoryId": 66,
     "startDate": "2099-01-01",
     "startTime": "08:00:00",
     "endTime": "12:50:00",
@@ -9729,7 +9682,7 @@ Delete a draw template
 {
   "success": true,
   "data": {
-    "id": 63,
+    "id": 68,
     "deleted": true
   }
 }
@@ -9765,24 +9718,24 @@ Digit draws with result status and tickets sold
   "success": true,
   "data": [
     {
-      "id": 1721,
+      "id": 2456,
       "subCategoryId": 6,
       "subCategoryName": "kerala lottery",
-      "drawDate": "2026-10-31",
-      "startTime": "15:15:00",
-      "endTime": "15:00:00",
-      "drawTime": "15:10:00",
+      "drawDate": "2026-11-26",
+      "startTime": "00:00:00",
+      "endTime": "00:10:00",
+      "drawTime": "00:10:30",
       "resultDeclared": false,
       "ticketsSold": 0
     },
     {
-      "id": 1725,
-      "subCategoryId": 8,
-      "subCategoryName": "shurabi lottery ",
-      "drawDate": "2026-10-30",
-      "startTime": "06:00:00",
-      "endTime": "10:10:00",
-      "drawTime": "10:20:00",
+      "id": 2454,
+      "subCategoryId": 6,
+      "subCategoryName": "kerala lottery",
+      "drawDate": "2026-11-26",
+      "startTime": "23:17:01",
+      "endTime": "00:19:01",
+      "drawTime": "00:20:01",
       "resultDeclared": false,
       "ticketsSold": 0
     }
@@ -9790,8 +9743,8 @@ Digit draws with result status and tickets sold
   "meta": {
     "page": 1,
     "limit": 20,
-    "total": 1700,
-    "totalPages": 85
+    "total": 1714,
+    "totalPages": 86
   }
 }
 ```
@@ -9825,7 +9778,7 @@ Example:
 
 ```json
 {
-  "subCategoryId": 61,
+  "subCategoryId": 66,
   "drawDate": "2099-01-03",
   "startTime": "08:00",
   "endTime": "12:55",
@@ -9839,8 +9792,8 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 2408,
-    "subCategoryId": 61,
+    "id": 2497,
+    "subCategoryId": 66,
     "drawDate": "2099-01-03",
     "startTime": "08:00:00",
     "endTime": "12:55:00",
@@ -9857,7 +9810,7 @@ Example:
   "error": {
     "code": "DRAW_EXISTS",
     "message": "Game Alredy created.",
-    "requestId": "556458d7-ddc1-49b2-9164-ac258849937a"
+    "requestId": "9f2ead0f-756b-4451-b578-b02c26a8d74b"
   }
 }
 ```
@@ -9904,8 +9857,8 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 2408,
-    "subCategoryId": 61,
+    "id": 2497,
+    "subCategoryId": 66,
     "drawDate": "2099-01-03",
     "startTime": "08:00:00",
     "endTime": "12:55:00",
@@ -9939,7 +9892,7 @@ Delete a draw without tickets or result
 {
   "success": true,
   "data": {
-    "id": 2407,
+    "id": 2496,
     "deleted": true
   }
 }
@@ -9957,7 +9910,7 @@ Delete a draw without tickets or result
       "tickets": 1,
       "hasResult": false
     },
-    "requestId": "32041c26-0ea3-42ee-9a0f-1e0180879cb7"
+    "requestId": "d8726ff6-7230-4505-8927-00560eac14b5"
   }
 }
 ```
@@ -9994,7 +9947,7 @@ Request: `GET /api/v1/admin/kubera-draws?from=2099-01-01&to=2099-01-01&limit=100
   "success": true,
   "data": [
     {
-      "id": 6264,
+      "id": 6560,
       "subCategoryId": 2,
       "subCategoryName": "Kubera Win Win",
       "drawDate": "2099-01-01",
@@ -10005,7 +9958,7 @@ Request: `GET /api/v1/admin/kubera-draws?from=2099-01-01&to=2099-01-01&limit=100
       "ticketsSold": 0
     },
     {
-      "id": 6265,
+      "id": 6561,
       "subCategoryId": 2,
       "subCategoryName": "Kubera Win Win",
       "drawDate": "2099-01-01",
@@ -10081,7 +10034,7 @@ Example:
   "error": {
     "code": "DRAWS_EXIST",
     "message": "Games Alredy created for the date.",
-    "requestId": "09be102b-156f-4b20-96da-1010abd94b00"
+    "requestId": "98689e04-4560-4207-ae00-cbac6e329ed9"
   }
 }
 ```
@@ -10128,7 +10081,7 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 6288,
+    "id": 6585,
     "subCategoryId": 2,
     "drawDate": "2099-03-01",
     "startTime": "09:00:00",
@@ -10163,7 +10116,7 @@ Delete a Kubera draw without tickets or result
 {
   "success": true,
   "data": {
-    "id": 6289,
+    "id": 6586,
     "deleted": true
   }
 }
@@ -10236,7 +10189,7 @@ Roles with their permissions and number of holders
         "dashboard.finance"
       ],
       "allPermissions": true,
-      "holders": 0
+      "holders": 1
     },
     {
       "id": 2,
@@ -10298,7 +10251,7 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 31,
+    "id": 35,
     "key": "a1test_support",
     "name": "Sample Name",
     "description": null,
@@ -10327,7 +10280,7 @@ Example:
         "message": "Unknown permission: nope"
       }
     ],
-    "requestId": "9a4c8a5f-a008-4a7b-bcad-4a7e1fc04f54"
+    "requestId": "3350d79b-51e1-4fff-b683-c0ee572bbfc6"
   }
 }
 ```
@@ -10375,7 +10328,7 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 31,
+    "id": 35,
     "key": "a1test_support",
     "name": "Sample Name",
     "description": null,
@@ -10397,7 +10350,7 @@ Example:
   "error": {
     "code": "ROLE_LOCKED",
     "message": "The super admin role always has every permission",
-    "requestId": "cdfc1e9c-799c-4d18-9ec1-f8c47535a726"
+    "requestId": "c110be20-f38a-499e-a9a6-ceb2dde98c8c"
   }
 }
 ```
@@ -10427,7 +10380,7 @@ Delete a role nobody holds (system roles cannot be deleted)
 {
   "success": true,
   "data": {
-    "id": 31,
+    "id": 35,
     "deleted": true
   }
 }
@@ -10444,7 +10397,7 @@ Delete a role nobody holds (system roles cannot be deleted)
     "details": {
       "holders": 1
     },
-    "requestId": "7bd2c5aa-49bf-4aac-a044-84114c99437b"
+    "requestId": "8006b981-03bc-4892-aeb3-5619c0a75199"
   }
 }
 ```
@@ -10560,7 +10513,7 @@ Example:
   "data": {
     "staff": {
       "type": "staff",
-      "id": 202,
+      "id": 227,
       "username": "Sample Name",
       "name": "Sample Name",
       "mobile": null,
@@ -10577,7 +10530,7 @@ Example:
       "rolesFromLegacy": false,
       "mustChangePassword": "••••••",
       "lastLoginAt": null,
-      "createdAt": "2026-11-18 22:48:52"
+      "createdAt": "2026-11-26 22:33:53"
     }
   }
 }
@@ -10601,7 +10554,7 @@ Example:
         "message": "Use at least one digit"
       }
     ],
-    "requestId": "6e5d5beb-1e60-49a1-abc4-88aa4f80a58c"
+    "requestId": "218ec6ec-bdd8-46d0-8dea-f1b47e14d489"
   }
 }
 ```
@@ -10632,7 +10585,7 @@ One staff account
   "success": true,
   "data": {
     "type": "staff",
-    "id": 204,
+    "id": 229,
     "username": "Sample Name",
     "name": "Sample Name",
     "mobile": null,
@@ -10654,7 +10607,7 @@ One staff account
     "rolesFromLegacy": false,
     "mustChangePassword": "••••••",
     "lastLoginAt": null,
-    "createdAt": "2026-11-18 22:48:53"
+    "createdAt": "2026-11-26 22:33:54"
   }
 }
 ```
@@ -10705,7 +10658,7 @@ Example:
   "success": true,
   "data": {
     "type": "staff",
-    "id": 202,
+    "id": 227,
     "username": "Sample Name",
     "name": "Sample Name",
     "mobile": null,
@@ -10721,8 +10674,8 @@ Example:
     "legacyRole": null,
     "rolesFromLegacy": false,
     "mustChangePassword": "••••••",
-    "lastLoginAt": "2026-11-18 22:48:50",
-    "createdAt": "2026-11-18 22:48:52"
+    "lastLoginAt": "2026-11-26 22:33:52",
+    "createdAt": "2026-11-26 22:33:53"
   }
 }
 ```
@@ -10768,7 +10721,7 @@ Example:
   "data": {
     "staff": {
       "type": "staff",
-      "id": 204,
+      "id": 229,
       "username": "Sample Name",
       "name": "Sample Name",
       "mobile": null,
@@ -10789,8 +10742,8 @@ Example:
       "legacyRole": null,
       "rolesFromLegacy": false,
       "mustChangePassword": "••••••",
-      "lastLoginAt": "2026-11-18 22:49:03",
-      "createdAt": "2026-11-18 22:48:53"
+      "lastLoginAt": "2026-11-26 22:34:04",
+      "createdAt": "2026-11-26 22:33:54"
     },
     "generatedPassword": "••••••"
   }
@@ -10839,7 +10792,7 @@ Example:
   "success": true,
   "data": {
     "type": "admin",
-    "id": 79,
+    "id": 90,
     "username": "Sample Name",
     "name": "Sample Name",
     "mobile": null,
@@ -10897,7 +10850,7 @@ Request: `GET /api/v1/admin/audit-log?entityType=a2test`
   "success": true,
   "data": [
     {
-      "id": 3439,
+      "id": 3963,
       "actor": {
         "type": "system",
         "id": "a2"
@@ -10911,10 +10864,10 @@ Request: `GET /api/v1/admin/audit-log?entityType=a2test`
       "after": null,
       "requestId": null,
       "ip": "10.0.0.1",
-      "createdAt": "2026-11-18 22:51:48"
+      "createdAt": "2026-11-26 22:36:42"
     },
     {
-      "id": 3438,
+      "id": 3962,
       "actor": {
         "type": "system",
         "id": "a2"
@@ -10928,7 +10881,7 @@ Request: `GET /api/v1/admin/audit-log?entityType=a2test`
       "after": null,
       "requestId": null,
       "ip": "10.0.0.1",
-      "createdAt": "2026-11-18 22:51:48"
+      "createdAt": "2026-11-26 22:36:42"
     }
   ],
   "meta": {
@@ -10970,35 +10923,35 @@ Deposit requests
   "success": true,
   "data": [
     {
-      "id": 40,
-      "userId": 24,
+      "id": 138,
+      "userId": 599,
       "customerName": "Sample Name",
       "payerName": "Sample Name",
       "amount": "300.00",
-      "upiTransactionId": "3423432424234234",
+      "upiTransactionId": "98535345345mvdkment3",
       "accountId": 6,
       "hasProof": true,
       "status": "pending",
-      "createdAt": "2026-10-28 23:30:18"
+      "createdAt": "2026-11-25 16:56:31"
     },
     {
-      "id": 39,
-      "userId": 24,
+      "id": 137,
+      "userId": 599,
       "customerName": "Sample Name",
       "payerName": "Sample Name",
       "amount": "300.00",
-      "upiTransactionId": "875435345345353",
+      "upiTransactionId": "QA1234567890",
       "accountId": 6,
       "hasProof": true,
-      "status": "pending",
-      "createdAt": "2026-10-28 23:22:41"
+      "status": "accepted",
+      "createdAt": "2026-11-20 19:27:19"
     }
   ],
   "meta": {
     "page": 1,
     "limit": 20,
-    "total": 40,
-    "totalPages": 2
+    "total": 42,
+    "totalPages": 3
   }
 }
 ```
@@ -11044,8 +10997,8 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 133,
-    "userId": 578,
+    "id": 143,
+    "userId": 640,
     "status": 1,
     "credited": "500.00"
   }
@@ -11060,7 +11013,7 @@ Example:
   "error": {
     "code": "ALREADY_PROCESSED",
     "message": "This recharge request has already been processed.",
-    "requestId": "38e30171-85c8-45e8-a4b6-80a4d01d592a"
+    "requestId": "2393f591-8413-4fd5-bbdf-9ed9832d68df"
   }
 }
 ```
@@ -11120,6 +11073,15 @@ Withdrawal requests
   "success": true,
   "data": [
     {
+      "id": 985,
+      "reference": "TXN1A1F9422814000319CC05",
+      "userId": 599,
+      "customerName": "Sample Name",
+      "amount": "100.00",
+      "status": "Completed",
+      "date": "2026-11-20 19:30:24"
+    },
+    {
       "id": 364,
       "reference": "TXN549665739",
       "userId": 13,
@@ -11127,21 +11089,12 @@ Withdrawal requests
       "amount": "1930479.00",
       "status": "Completed",
       "date": "2026-10-22 13:44:20"
-    },
-    {
-      "id": 184,
-      "reference": "TXN205882001",
-      "userId": 26,
-      "customerName": "Sample Name",
-      "amount": "2000.00",
-      "status": "Completed",
-      "date": "2026-07-28 15:46:04"
     }
   ],
   "meta": {
     "page": 1,
     "limit": 20,
-    "total": 8,
+    "total": 9,
     "totalPages": 1
   }
 }
@@ -11188,8 +11141,8 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 959,
-    "userId": 578,
+    "id": 1041,
+    "userId": 640,
     "status": "Completed",
     "amount": "300.00",
     "balances": {
@@ -11208,7 +11161,7 @@ Example:
   "error": {
     "code": "ALREADY_PROCESSED",
     "message": "This withdrawal is already Completed",
-    "requestId": "c3bbc841-257a-4c47-8250-0a9d14896511"
+    "requestId": "3c3a54e3-2c46-483b-a799-6f468f581782"
   }
 }
 ```
@@ -11267,7 +11220,7 @@ Request: `GET /api/v1/agent/tickets?from=2024-01-01&to=2026-01-01`
         "message": "At most 366 days per report"
       }
     ],
-    "requestId": "e243a2ae-f187-462a-a90a-c6635bdfcd2d"
+    "requestId": "b9552e9c-b2df-4981-91ba-9abc50f22361"
   }
 }
 ```
@@ -11331,7 +11284,7 @@ Request: `GET /api/v1/agent/buyers?from=2026-02-01&to=2026-01-01`
         "message": "The end date is before the start date"
       }
     ],
-    "requestId": "f7880492-b1fc-4434-a9a5-6b6ac666382d"
+    "requestId": "ea8c201c-79db-4ee8-bddc-974a1b0e7c26"
   }
 }
 ```
@@ -11364,14 +11317,14 @@ My customers
   "success": true,
   "data": [
     {
-      "id": 570,
+      "id": 629,
       "name": "Sample Name",
       "mobile": "9876543210",
       "wallet": "0.00",
       "winnings": "0.00",
-      "agentId": 125,
+      "agentId": 139,
       "agentName": "Sample Name",
-      "agentReferralCode": "E4B99484",
+      "agentReferralCode": "AFD6F78A",
       "referralCode": null,
       "profileImageUrl": null,
       "updatedAt": ""
@@ -11528,17 +11481,17 @@ One of my digit price tables
 {
   "success": true,
   "data": {
-    "id": 272,
+    "id": 302,
     "subCategoryId": 7,
     "subCategoryName": "Dear lottery",
-    "agentId": 126,
+    "agentId": 140,
     "price1d": "13",
     "win1d": "100",
     "price2d": "13",
     "win2d": "1000",
     "tiers3d": [
       {
-        "id": 568,
+        "id": 632,
         "typeId": 8,
         "typeName": "3D Diamond",
         "label": "3d diamond",
@@ -11548,7 +11501,7 @@ One of my digit price tables
         "winC": "100"
       },
       {
-        "id": 569,
+        "id": 633,
         "typeId": 9,
         "typeName": "3D Platinum",
         "label": "platinum",
@@ -11560,7 +11513,7 @@ One of my digit price tables
     ],
     "tiers4d": [
       {
-        "id": 275,
+        "id": 307,
         "typeId": 7,
         "typeName": "4d Diamond",
         "label": "4d diamond",
@@ -11571,7 +11524,7 @@ One of my digit price tables
         "winD": "100"
       }
     ],
-    "createdAt": "2026-11-18 22:50:28"
+    "createdAt": "2026-11-26 22:35:11"
   }
 }
 ```
@@ -11584,7 +11537,7 @@ One of my digit price tables
   "error": {
     "code": "NOT_FOUND",
     "message": "Price table not found",
-    "requestId": "9c8311c3-fceb-4ff2-9a31-7b53864ee003"
+    "requestId": "1b97d79d-2f76-4f01-b78d-8caa82cc7cc1"
   }
 }
 ```
@@ -11642,16 +11595,16 @@ Example:
   "win2d": "1000",
   "tiers3d": [
     {
-      "id": 564,
-      "typeId": 117,
+      "id": 628,
+      "typeId": 128,
       "ticketPrice": "75",
       "winAbc": "10000",
       "winBc": "400",
       "winC": "40"
     },
     {
-      "id": 565,
-      "typeId": 118,
+      "id": 629,
+      "typeId": 129,
       "ticketPrice": "40",
       "winAbc": "0",
       "winBc": "0",
@@ -11660,8 +11613,8 @@ Example:
   ],
   "tiers4d": [
     {
-      "id": 273,
-      "typeId": 119,
+      "id": 305,
+      "typeId": 130,
       "ticketPrice": "100",
       "winAbcd": "200000",
       "winBcd": "2000",
@@ -11678,18 +11631,18 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 270,
-    "subCategoryId": 61,
+    "id": 300,
+    "subCategoryId": 66,
     "subCategoryName": "Node Phase9 Test Lottery",
-    "agentId": 125,
+    "agentId": 139,
     "price1d": "20",
     "win1d": "100",
     "price2d": "20",
     "win2d": "1000",
     "tiers3d": [
       {
-        "id": 564,
-        "typeId": 117,
+        "id": 628,
+        "typeId": 128,
         "typeName": "P9 Diamond",
         "label": "P9 Diamond",
         "ticketPrice": "75",
@@ -11698,8 +11651,8 @@ Example:
         "winC": "40"
       },
       {
-        "id": 565,
-        "typeId": 118,
+        "id": 629,
+        "typeId": 129,
         "typeName": "P9 Silver",
         "label": "P9 Silver",
         "ticketPrice": "40",
@@ -11710,8 +11663,8 @@ Example:
     ],
     "tiers4d": [
       {
-        "id": 273,
-        "typeId": 119,
+        "id": 305,
+        "typeId": 130,
         "typeName": "P9 4D Gold",
         "label": "P9 4D Gold",
         "ticketPrice": "100",
@@ -11721,7 +11674,7 @@ Example:
         "winD": "20"
       }
     ],
-    "createdAt": "2026-11-18 22:49:15"
+    "createdAt": "2026-11-26 22:33:32"
   }
 }
 ```
@@ -11752,7 +11705,7 @@ Example:
         "suggestedPrice": "15"
       }
     ],
-    "requestId": "6520cab2-c3d4-4ddd-9fc7-3cfcec9e8f7a"
+    "requestId": "1fc675d7-ed2a-49cd-8a1a-4fd4ee8ebbb3"
   }
 }
 ```
@@ -11777,14 +11730,14 @@ My Kubera prices
   "success": true,
   "data": [
     {
-      "id": 30,
+      "id": 32,
       "subCategoryId": 2,
-      "agentId": 126,
+      "agentId": 140,
       "ticketName": "A-J",
       "price": "15.00",
       "winAmount": "150.00",
-      "createdAt": "2026-11-18 22:50:33",
-      "updatedAt": "2026-11-18 22:50:33"
+      "createdAt": "2026-11-26 22:35:15",
+      "updatedAt": "2026-11-26 22:35:15"
     }
   ]
 }
@@ -11831,14 +11784,14 @@ Example:
 {
   "success": true,
   "data": {
-    "id": 30,
+    "id": 32,
     "subCategoryId": 2,
-    "agentId": 126,
+    "agentId": 140,
     "ticketName": "A-J",
     "price": "15.00",
     "winAmount": "160.00",
-    "createdAt": "2026-11-18 22:50:33",
-    "updatedAt": "2026-11-18 22:50:33"
+    "createdAt": "2026-11-26 22:35:15",
+    "updatedAt": "2026-11-26 22:35:15"
   }
 }
 ```
@@ -11861,7 +11814,7 @@ Example:
         "suggestedPrice": "15"
       }
     ],
-    "requestId": "0f4f499e-b0e6-4ced-a65d-170bea93ee97"
+    "requestId": "14409efd-b538-4d84-ba22-eafc34959a7d"
   }
 }
 ```
@@ -11895,8 +11848,8 @@ My commission rules (set by the admin)
         "winCom2d": "0",
         "tiers3d": [
           {
-            "ruleId": 176,
-            "priceSelectionId": 568,
+            "ruleId": 187,
+            "priceSelectionId": 632,
             "label": "3d diamond",
             "ticketCom": "3",
             "winAbcCom": 10,
@@ -11909,11 +11862,11 @@ My commission rules (set by the admin)
     ],
     "kubera": [
       {
-        "id": 58,
+        "id": 63,
         "subCategoryId": 2,
         "ticketCommission": "2.00",
         "winCommission": "5.00",
-        "createdAt": "2026-11-18 22:50:34"
+        "createdAt": "2026-11-26 22:35:16"
       }
     ]
   }
@@ -11948,7 +11901,7 @@ My commission per draw/position/tier
 Request: `GET /api/v1/agent/commission-report?from=2000-01-01`
 
 ```json
-"{\"success\":true,\"data\":{\"filter\":{\"kind\":\"digits\",\"from\":\"2000-01-01\",\"agentId\":12,\"to\":\"2026-11-18\"},\"lines\":[{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":255,\"ticketCommission\":\"510.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":154,\"ticketCommission\":\"308.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":255,\"ticketCommission\":\"510.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":51,\"ticketCommission\":\"102.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":152,\"ticketCommission\":\"304.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":152,\"ticketCommission\":\"304.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":14,\"ticketCommission\":\"70.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":22,\"ticketCommission\":\"220.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":30,\"ticketCommission\":\"600.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":60,\"ticketCommission\":\"120.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":60,\"ticketCommission\":\"120.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":30,\"ticketCommission\":\"60.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":50,\"ticketCommission\":\"100.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":5,\"ticketCommission\":\"50.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":33,\"ticketCommission\":\"165.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":27,\"ticketCommission\":\"540.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":1,\"ticketCommission\":\"2.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":1,\"ticketCommission\":\"2.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":1,\"ticketCommission\":\"2.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":7,\"ticketCommission\":\"70.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":25,\"ticketCommission\":\"75.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":1,\"ticketCommission\":\"2.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":1,\"ticketCommission\":\"2.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":14,\"ticketCommission\":\"70.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":7,\"ticketCommission\":\"70.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":25,\"ticketCommission\":\"75.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":1,\"ticketCommission\":\"2.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":1,\"ticketCommission\":\"2.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":6,\"ticketCommission\":\"30.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":7,\"ticketCommission\":\"70.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":50,\"ticketCommission\":\"100.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":50,\"ticketCommission\":\"100.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":50,\"ticketCommission\":\"100.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":36,\"ticketCommission\":\"180.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":36,\"ticketCommission\":\"360.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":50,\"ticketCommission\":\"100.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":30,\"ticketCommission\":\"150.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":35,\"ticketCommission\":\"350.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":125,\"ticketCommission\":\"375.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":30,\"ticketCommission\":\"150.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":35,\"ticketCommission\":\"350.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":130,\"ticketCommission\":\"390.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":350,\"ticketCommission\":\"700.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":470,\"ticketCommission\":\"940.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":450,\"ticketCommission\":\"900.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":150,\"ticketCommission\":\"300.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":2,\"ticketCommission\":\"10.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":87,\"ticketCommission\":\"870.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":2,\"ticketCommission\":\"6.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":150,\"ticketCommission\":\"300.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":150,\"ticketCommission\":\"300.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":150,\"ticketCommission\":\"300.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":70,\"ticketCommission\":\"140.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":70,\"ticketCommission\":\"140.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":70,\"ticketCommission\":\"140.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":30,\"ticketCommission\":\"150.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":35,\"ticketCommission\":\"350.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":120,\"ticketCommission\":\"240.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":120,\"ticketCommission\":\"240.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":70,\"ticketCommission\":\"140.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":83,\"ticketCommission\":\"166.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":83,\"ticketCommission\":\"166.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":58,\"ticketCommission\":\"116.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":25,\"ticketCommission\":\"125.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":35,\"ticketCommission\":\"350.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":5,\"ticketCommission\":\"15.00\",\"winCommission\":\"0.00\"},{\"drawId\":882,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":882,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":150,\"ticketCommission\":\"300.00\",\"winCommission\":\"0.00\"},{\"drawId\":882,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":882,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":28,\"ticketCommission\":\"56.00\",\"winCommission\":\"0.00\"},{\"drawId\":882,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":25,\"ticketCommission\":\"250.00\",\"winCommission\":\"0.00\"},{\"drawId\":882,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":75,\"ticketCommission\":\"375.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":250,\"ticketCommission\":\"500.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":185,\"ticketCommission\":\"370.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":160,\"ticketCommission\":\"320.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":135,\"ticketCommission\":\"270.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":15,\"ticketCommission\":\"75.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":50,\"ticketCommission\":\"500.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\""
+"{\"success\":true,\"data\":{\"filter\":{\"kind\":\"digits\",\"from\":\"2000-01-01\",\"agentId\":12,\"to\":\"2026-11-26\"},\"lines\":[{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":255,\"ticketCommission\":\"510.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":154,\"ticketCommission\":\"308.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":255,\"ticketCommission\":\"510.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":51,\"ticketCommission\":\"102.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":152,\"ticketCommission\":\"304.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":152,\"ticketCommission\":\"304.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":14,\"ticketCommission\":\"70.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":22,\"ticketCommission\":\"220.00\",\"winCommission\":\"0.00\"},{\"drawId\":830,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":30,\"ticketCommission\":\"600.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":60,\"ticketCommission\":\"120.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":60,\"ticketCommission\":\"120.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":30,\"ticketCommission\":\"60.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":50,\"ticketCommission\":\"100.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":5,\"ticketCommission\":\"50.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":33,\"ticketCommission\":\"165.00\",\"winCommission\":\"0.00\"},{\"drawId\":839,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":27,\"ticketCommission\":\"540.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":1,\"ticketCommission\":\"2.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":1,\"ticketCommission\":\"2.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":1,\"ticketCommission\":\"2.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":7,\"ticketCommission\":\"70.00\",\"winCommission\":\"0.00\"},{\"drawId\":840,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":25,\"ticketCommission\":\"75.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":1,\"ticketCommission\":\"2.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":1,\"ticketCommission\":\"2.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":14,\"ticketCommission\":\"70.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":7,\"ticketCommission\":\"70.00\",\"winCommission\":\"0.00\"},{\"drawId\":843,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":25,\"ticketCommission\":\"75.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":2,\"ticketCommission\":\"4.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":1,\"ticketCommission\":\"2.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":1,\"ticketCommission\":\"2.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":6,\"ticketCommission\":\"30.00\",\"winCommission\":\"0.00\"},{\"drawId\":845,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":7,\"ticketCommission\":\"70.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":50,\"ticketCommission\":\"100.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":50,\"ticketCommission\":\"100.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":50,\"ticketCommission\":\"100.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":36,\"ticketCommission\":\"180.00\",\"winCommission\":\"0.00\"},{\"drawId\":848,\"subCategoryId\":6,\"subCategoryName\":\"kerala lottery\",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":36,\"ticketCommission\":\"360.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":50,\"ticketCommission\":\"100.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":30,\"ticketCommission\":\"150.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":35,\"ticketCommission\":\"350.00\",\"winCommission\":\"0.00\"},{\"drawId\":852,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":125,\"ticketCommission\":\"375.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":30,\"ticketCommission\":\"150.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":35,\"ticketCommission\":\"350.00\",\"winCommission\":\"0.00\"},{\"drawId\":853,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":130,\"ticketCommission\":\"390.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":350,\"ticketCommission\":\"700.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":470,\"ticketCommission\":\"940.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":450,\"ticketCommission\":\"900.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":150,\"ticketCommission\":\"300.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":2,\"ticketCommission\":\"10.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":87,\"ticketCommission\":\"870.00\",\"winCommission\":\"0.00\"},{\"drawId\":854,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":2,\"ticketCommission\":\"6.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":150,\"ticketCommission\":\"300.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":150,\"ticketCommission\":\"300.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":150,\"ticketCommission\":\"300.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":70,\"ticketCommission\":\"140.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":70,\"ticketCommission\":\"140.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":70,\"ticketCommission\":\"140.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":30,\"ticketCommission\":\"150.00\",\"winCommission\":\"0.00\"},{\"drawId\":863,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":35,\"ticketCommission\":\"350.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":120,\"ticketCommission\":\"240.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":120,\"ticketCommission\":\"240.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":70,\"ticketCommission\":\"140.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":83,\"ticketCommission\":\"166.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":83,\"ticketCommission\":\"166.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":58,\"ticketCommission\":\"116.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":25,\"ticketCommission\":\"125.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":35,\"ticketCommission\":\"350.00\",\"winCommission\":\"0.00\"},{\"drawId\":877,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\":5,\"ticketCommission\":\"15.00\",\"winCommission\":\"0.00\"},{\"drawId\":882,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":882,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":150,\"ticketCommission\":\"300.00\",\"winCommission\":\"0.00\"},{\"drawId\":882,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":100,\"ticketCommission\":\"200.00\",\"winCommission\":\"0.00\"},{\"drawId\":882,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":28,\"ticketCommission\":\"56.00\",\"winCommission\":\"0.00\"},{\"drawId\":882,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":25,\"ticketCommission\":\"250.00\",\"winCommission\":\"0.00\"},{\"drawId\":882,\"subCategoryId\":8,\"subCategoryName\":\"shurabi lottery \",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":75,\"ticketCommission\":\"375.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"A\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"B\",\"tickets\":250,\"ticketCommission\":\"500.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"1D\",\"tier\":\"Normal\",\"position\":\"C\",\"tickets\":200,\"ticketCommission\":\"400.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AB\",\"tickets\":185,\"ticketCommission\":\"370.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"AC\",\"tickets\":160,\"ticketCommission\":\"320.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"2D\",\"tier\":\"Normal\",\"position\":\"BC\",\"tickets\":135,\"ticketCommission\":\"270.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"3D\",\"tier\":\"platinum\",\"position\":\"ABC\",\"tickets\":15,\"ticketCommission\":\"75.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"3D\",\"tier\":\"3d diamond\",\"position\":\"ABC\",\"tickets\":50,\"ticketCommission\":\"500.00\",\"winCommission\":\"0.00\"},{\"drawId\":886,\"subCategoryId\":7,\"subCategoryName\":\"Dear lottery\",\"gameType\":\"4D\",\"tier\":\"4d diamond\",\"position\":\"ABCD\",\"tickets\""
 ```
 
 ---
@@ -11979,19 +11932,19 @@ My payouts
   "data": {
     "payouts": [
       {
-        "id": 134,
-        "agentId": 125,
+        "id": 150,
+        "agentId": 139,
         "agentName": "Sample Name",
-        "date": "2026-11-18",
-        "time": "22:49:21",
+        "date": "2026-11-26",
+        "time": "22:33:37",
         "amount": "20.00"
       },
       {
-        "id": 133,
-        "agentId": 125,
+        "id": 149,
+        "agentId": 139,
         "agentName": "Sample Name",
-        "date": "2026-11-18",
-        "time": "22:49:20",
+        "date": "2026-11-26",
+        "time": "22:33:37",
         "amount": "20.00"
       }
     ],
@@ -12036,9 +11989,9 @@ Request: `GET /api/v1/agent/transactions?from=2001-02-01&to=2001-02-01`
   "success": true,
   "data": [
     {
-      "id": 965,
-      "transactionId": "A2TX587",
-      "userId": 587,
+      "id": 1046,
+      "transactionId": "A2TX646",
+      "userId": 646,
       "customerName": "Sample Name",
       "customerMobile": "9876543210",
       "type": "Ticket Purchase",
@@ -12132,7 +12085,7 @@ Example fields:
 {
   "status": "1",
   "message": "Successfully Registered",
-  "user_id": "581",
+  "user_id": "638",
   "otp": "123456"
 }
 ```
@@ -12529,6 +12482,8 @@ Example fields:
 }
 ```
 
+_Lists shortened to 2 entries._
+
 **Error example — HTTP 200**
 
 ```json
@@ -12706,7 +12661,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "583"
+  "user_id": "643"
 }
 ```
 
@@ -12766,7 +12721,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "583",
+  "user_id": "643",
   "ticket_id": "99999"
 }
 ```
@@ -12808,7 +12763,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "583",
+  "user_id": "643",
   "ticket_id": "3"
 }
 ```
@@ -12817,7 +12772,7 @@ Example fields:
 
 ```json
 {
-  "userId": "583",
+  "userId": "643",
   "drawnNo": "2224",
   "prizeSelections": {
     "Numbers": {
@@ -12952,7 +12907,7 @@ Example fields:
 
 ```json
 {
-  "userId": "583",
+  "userId": "643",
   "drawnNo": "2224",
   "prizeSelections": {
     "Numbers": {
@@ -13102,7 +13057,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "583",
+  "user_id": "643",
   "ticket_id": "3"
 }
 ```
@@ -13112,7 +13067,7 @@ Example fields:
 ```json
 {
   "status": true,
-  "userId": "583",
+  "userId": "643",
   "ticketId": "3",
   "drawnNo": "2224",
   "prizeSelections": {
@@ -13168,7 +13123,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "583"
+  "user_id": "643"
 }
 ```
 
@@ -13183,8 +13138,8 @@ Example fields:
       "date": "25-10-2025",
       "data": [
         {
-          "id": "684",
-          "user_id": "583",
+          "id": "738",
+          "user_id": "643",
           "game_id": "50",
           "selected_position": "A",
           "number": "6",
@@ -13197,8 +13152,8 @@ Example fields:
           "status": "Pending"
         },
         {
-          "id": "685",
-          "user_id": "583",
+          "id": "739",
+          "user_id": "643",
           "game_id": "50",
           "selected_position": "B",
           "number": "9",
@@ -13244,7 +13199,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "583"
+  "user_id": "643"
 }
 ```
 
@@ -13259,8 +13214,8 @@ Example fields:
       "date": "25-10-2025",
       "data": [
         {
-          "id": "685",
-          "user_id": "583",
+          "id": "739",
+          "user_id": "643",
           "game_id": "50",
           "selected_position": "B",
           "number": "9",
@@ -13273,8 +13228,8 @@ Example fields:
           "status": "Lost"
         },
         {
-          "id": "684",
-          "user_id": "583",
+          "id": "738",
+          "user_id": "643",
           "game_id": "50",
           "selected_position": "A",
           "number": "6",
@@ -13311,7 +13266,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "583"
+  "user_id": "643"
 }
 ```
 
@@ -13326,8 +13281,8 @@ Example fields:
       "date": "25-10-2025",
       "data": [
         {
-          "id": "684",
-          "user_id": "583",
+          "id": "738",
+          "user_id": "643",
           "game_id": "50",
           "selected_position": "A",
           "number": "6",
@@ -13373,7 +13328,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "583"
+  "user_id": "643"
 }
 ```
 
@@ -13575,7 +13530,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "583"
+  "user_id": "643"
 }
 ```
 
@@ -13587,16 +13542,16 @@ Example fields:
   "message": "Unread notifications retrieved successfully",
   "data": [
     {
-      "id": "976",
-      "user_id": "583",
+      "id": "1084",
+      "user_id": "643",
       "title": "Hello",
       "message": "First",
       "read_status": "0",
       "sent_date": "2026-11-01 10:00:00"
     },
     {
-      "id": "977",
-      "user_id": "583",
+      "id": "1085",
+      "user_id": "643",
       "title": "Again",
       "message": "Second",
       "read_status": "0",
@@ -13634,7 +13589,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "583"
+  "user_id": "643"
 }
 ```
 
@@ -13662,7 +13617,7 @@ Mark notifications read (the app sends GET ?user_id=)
 
 **Response — HTTP 200**
 
-Request: `GET /chakra/admin/auth/markNotificationsasread?user_id=583`
+Request: `GET /chakra/admin/auth/markNotificationsasread?user_id=643`
 
 ```json
 {
@@ -13690,7 +13645,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "583",
+  "user_id": "643",
   "message": "Help please"
 }
 ```
@@ -13734,7 +13689,7 @@ Example fields:
 
 ```json
 {
-  "userId": 571,
+  "userId": 631,
   "drawnNo": "1722301020260800",
   "ticket_id": "1722",
   "total_amount": "121",
@@ -13811,7 +13766,7 @@ Example fields:
 
 ```json
 {
-  "userId": 571,
+  "userId": 631,
   "game_id": 4518,
   "selected_position": "C",
   "number": "4",
@@ -13857,7 +13812,7 @@ Example fields:
 
 ```json
 {
-  "userId": 571,
+  "userId": 631,
   "drawnNo": "1",
   "ticket_id": "1712",
   "totalAmount": 30,
@@ -13906,7 +13861,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "578"
+  "user_id": "640"
 }
 ```
 
@@ -13916,7 +13871,7 @@ Example fields:
 {
   "status": "1",
   "message": "Profile fetched successfully",
-  "user_id": "578",
+  "user_id": "640",
   "name": "Sample Name",
   "wallet": "1000.00",
   "profileImage": "http://localhost:4000/uploads/users/",
@@ -13954,7 +13909,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "578",
+  "user_id": "640",
   "name": "Sample Name"
 }
 ```
@@ -13998,7 +13953,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "579"
+  "user_id": "641"
 }
 ```
 
@@ -14010,11 +13965,11 @@ Example fields:
   "message": "Successfully fetched transactions",
   "transaction_list": [
     {
-      "id": "958",
-      "transaction_id": "TXN1A1EFACC7F0000153550A",
+      "id": "1040",
+      "transaction_id": "TXN1A218D1E045000161D917",
       "transaction_type": "Withdrawal",
       "amount": "500.00",
-      "date": "2026-11-18 22:50:40",
+      "date": "2026-11-26 22:35:37",
       "status": "Pending"
     }
   ]
@@ -14049,7 +14004,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "578",
+  "user_id": "640",
   "nameInBook": "Rich",
   "accountNo": "000011112222",
   "codeIFSC": "HDFC0000155",
@@ -14095,7 +14050,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "578",
+  "user_id": "640",
   "nameInBook": "Rich",
   "accountNo": "000011112222",
   "codeIFSC": "HDFC0000155",
@@ -14132,7 +14087,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "578"
+  "user_id": "640"
 }
 ```
 
@@ -14180,10 +14135,10 @@ Example fields:
 
 ```json
 {
-  "user_id": "578",
+  "user_id": "640",
   "name": "Sample Name",
   "amount": "500",
-  "transactionId": "T72fd6d05b76e48de9c",
+  "transactionId": "Tca0afbad2bb440679b",
   "account_id": "6"
 }
 ```
@@ -14227,7 +14182,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "579",
+  "user_id": "641",
   "amount": "500"
 }
 ```
@@ -14238,7 +14193,7 @@ Example fields:
 {
   "status": "success",
   "message": "Withdrawal request received",
-  "transaction_id": "TXN1A1EFACC7F0000153550A"
+  "transaction_id": "TXN1A218D1E045000161D917"
 }
 ```
 
@@ -14283,13 +14238,13 @@ Example fields:
 {
   "status": "1",
   "message": "Successfully Login",
-  "user_id": "23",
+  "user_id": "35",
   "shop_name": "P4 Shop",
   "mobile": "9876543210",
   "unique_name": "ZQ9",
-  "region_id": "42",
+  "region_id": "57",
   "region_name": "P4 Test Region",
-  "area_id": "24",
+  "area_id": "34",
   "area_name": "P4 Area"
 }
 ```
@@ -14325,8 +14280,8 @@ Example fields:
   "name": "Sample Name",
   "mobile": "9876543210",
   "unique_id": "p4dev1",
-  "region_id": "42",
-  "area_id": "24",
+  "region_id": "57",
+  "area_id": "34",
   "unique_name": "zq9"
 }
 ```
@@ -14337,13 +14292,13 @@ Example fields:
 {
   "status": "1",
   "message": "Successfully Registered",
-  "user_id": "23",
+  "user_id": "35",
   "shop_name": "P4 Shop",
   "mobile": "9876543210",
   "unique_name": "ZQ9",
-  "region_id": "42",
+  "region_id": "57",
   "region_name": "P4 Test Region",
-  "area_id": "24",
+  "area_id": "34",
   "area_name": "P4 Area"
 }
 ```
@@ -14382,7 +14337,7 @@ Active regions
       "region_name": "Dindugal"
     },
     {
-      "id": "42",
+      "id": "57",
       "region_name": "P4 Test Region"
     }
   ]
@@ -14408,7 +14363,7 @@ Example fields:
 
 ```json
 {
-  "region_id": "42"
+  "region_id": "57"
 }
 ```
 
@@ -14420,7 +14375,7 @@ Example fields:
   "message": "Success",
   "data": [
     {
-      "id": "24",
+      "id": "34",
       "area_name": "P4 Area"
     }
   ]
@@ -14456,7 +14411,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "23"
+  "user_id": "35"
 }
 ```
 
@@ -14499,7 +14454,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "23"
+  "user_id": "35"
 }
 ```
 
@@ -14511,14 +14466,14 @@ Example fields:
   "message": "Successfully Retrieved",
   "digits_list": [
     {
-      "ticket_id": "2410",
+      "ticket_id": "2500",
       "sub_category_id": "7",
       "category_name": "Dear lottery",
       "time": "12:55",
       "start_time": "08:00",
       "end_time": "13:05",
       "date": "06-01-2001",
-      "region_id": "42"
+      "region_id": "57"
     }
   ]
 }
@@ -14543,8 +14498,8 @@ Example fields:
 
 ```json
 {
-  "id": "2409",
-  "user_id": "23"
+  "id": "2499",
+  "user_id": "35"
 }
 ```
 
@@ -14556,7 +14511,7 @@ Example fields:
   "message": "Successfully Retrieved",
   "game_details": [
     {
-      "game_id": "2409",
+      "game_id": "2499",
       "sub_category_id": "7",
       "category_name": "Dear lottery",
       "1D": {
@@ -14626,7 +14581,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "23"
+  "user_id": "35"
 }
 ```
 
@@ -14638,7 +14593,7 @@ Example fields:
   "message": "Kubera games fetched successfully!",
   "data": [
     {
-      "id": "6285",
+      "id": "6582",
       "category": "3",
       "sub_category": "2",
       "draw_date": "2001-01-05",
@@ -14650,6 +14605,15 @@ Example fields:
       "win_amount": "100"
     }
   ]
+}
+```
+
+**Error example — HTTP 200**
+
+```json
+{
+  "status": false,
+  "message": "No games Found!"
 }
 ```
 
@@ -14708,7 +14672,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "23",
+  "user_id": "35",
   "sub_category": "7"
 }
 ```
@@ -14719,7 +14683,7 @@ Example fields:
 {
   "status": 1,
   "message": "Tickets fetched sucessfully",
-  "user_id": "23",
+  "user_id": "35",
   "draw_date": "05-01-2001",
   "sub_category": "Dear lottery",
   "total_count": 4,
@@ -14728,7 +14692,7 @@ Example fields:
   "tickets": {
     "08:00 AM - 01:05 PM": [
       {
-        "game_id": "2409",
+        "game_id": "2499",
         "start_time": "08:00 AM",
         "end_time": "01:05 PM",
         "selected_position": "A",
@@ -14740,7 +14704,7 @@ Example fields:
         "total_winning": "200.00"
       },
       {
-        "game_id": "2409",
+        "game_id": "2499",
         "start_time": "08:00 AM",
         "end_time": "01:05 PM",
         "selected_position": "AB",
@@ -14777,7 +14741,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "23"
+  "user_id": "35"
 }
 ```
 
@@ -14792,7 +14756,7 @@ Example fields:
       "date": "05-01-2001",
       "total_count": 5,
       "total_amount": 65,
-      "total_winning": 0,
+      "total_winning": 100,
       "tickets": {
         "09:00 AM - 10:17 AM": [
           {
@@ -14814,8 +14778,8 @@ Example fields:
             "number": "7",
             "total_count": "1",
             "total_amount": "13.00",
-            "total_winning": "0.00",
-            "status": "Lost"
+            "total_winning": "100.00",
+            "status": "Won"
           }
         ]
       }
@@ -14843,7 +14807,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "23",
+  "user_id": "35",
   "from_date": "2001-01-05",
   "to_date": "2001-01-05"
 }
@@ -14872,19 +14836,19 @@ Example fields:
           "sub_category": "2",
           "draw_time": "10:20 AM",
           "sales": "65.00",
-          "winning": "0.00",
-          "balance": "65.00"
+          "winning": "100.00",
+          "balance": "-35.00"
         }
       ],
       "total_sales": "174.00",
-      "total_winning": "1200.00",
-      "balance": "-1026.00"
+      "total_winning": "1300.00",
+      "balance": "-1126.00"
     }
   ],
   "overall_total": {
     "sales": "174.00",
-    "winning": "1200.00",
-    "balance": "-1026.00"
+    "winning": "1300.00",
+    "balance": "-1126.00"
   }
 }
 ```
@@ -14972,19 +14936,19 @@ Example fields:
       "name": "Sample Name",
       "time": "10:20:00",
       "date": "2001-01-05",
-      "id": "128",
-      "game_name": "6285",
+      "id": "145",
+      "game_name": "6582",
       "draw_date": "2001-01-05",
-      "winning_numbers_a": "4",
-      "winning_numbers_b": "6",
-      "winning_numbers_c": "0",
+      "winning_numbers_a": "7",
+      "winning_numbers_b": "7",
+      "winning_numbers_c": "8",
       "winning_numbers_d": "6",
       "winning_numbers_e": "7",
-      "winning_numbers_f": "1",
-      "winning_numbers_g": "9",
-      "winning_numbers_h": "0",
-      "winning_numbers_i": "7",
-      "winning_numbers_j": "4"
+      "winning_numbers_f": "2",
+      "winning_numbers_g": "2",
+      "winning_numbers_h": "4",
+      "winning_numbers_i": "9",
+      "winning_numbers_j": "5"
     }
   ]
 }
@@ -15011,7 +14975,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "23"
+  "user_id": "35"
 }
 ```
 
@@ -15053,7 +15017,7 @@ Example fields:
 
 ```json
 {
-  "user_id": "23"
+  "user_id": "35"
 }
 ```
 
@@ -15086,8 +15050,8 @@ Example:
 
 ```json
 {
-  "userId": 23,
-  "game_id": 2409,
+  "userId": 35,
+  "game_id": 2499,
   "bill_no": "010105ZQ90007",
   "created_at": "1999-01-01 00:00:00",
   "tickets": {
@@ -15162,8 +15126,8 @@ Example:
 
 ```json
 {
-  "userId": 23,
-  "game_id": 6285,
+  "userId": 35,
+  "game_id": 6582,
   "bill_no": "010105ZQ90002",
   "created_at": "2001-01-05 09:45:00",
   "tickets": [
@@ -15222,7 +15186,7 @@ Example:
 
 ```json
 {
-  "userId": 23
+  "userId": 35
 }
 ```
 
@@ -15263,7 +15227,7 @@ Example:
 
 ```json
 {
-  "userId": 23
+  "userId": 35
 }
 ```
 
@@ -15305,7 +15269,7 @@ Liveness check (no database access)
 ```json
 {
   "status": "ok",
-  "uptimeSeconds": 4
+  "uptimeSeconds": 9
 }
 ```
 
@@ -15329,7 +15293,7 @@ Readiness check (database reachable)
   "status": "ready",
   "database": {
     "ok": true,
-    "latencyMs": 27.6731
+    "latencyMs": 26.6051
   }
 }
 ```
@@ -15354,11 +15318,11 @@ Prometheus metrics (Bearer METRICS_TOKEN, or loopback only)
 ```
 # HELP process_cpu_user_seconds_total Total user CPU time spent in seconds.
 # TYPE process_cpu_user_seconds_total counter
-process_cpu_user_seconds_total{app="chakra-api",instance="0"} 1.844
+process_cpu_user_seconds_total{app="chakra-api",instance="0"} 2.437
 
 # HELP process_cpu_system_seconds_total Total system CPU time spent in seconds.
 # TYPE process_cpu_system_seconds_total counter
-process_cpu_system_seconds_total{app="chakra-api",instance="0"} 0.438
+process_cpu_system_seconds_total{app="chakra-api",instance="0"} 0.828
 
 # HELP pro
 …

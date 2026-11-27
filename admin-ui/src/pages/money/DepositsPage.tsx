@@ -1,11 +1,11 @@
 import { CheckOutlined, CloseOutlined, DownloadOutlined, FileImageOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Drawer, Empty, Segmented, Space, Spin, Tag, Tooltip } from 'antd';
+import { Alert, Button, Card, Drawer, Empty, Form, Input, Segmented, Space, Spin, Tag, Tooltip } from 'antd';
 import { useEffect, useState } from 'react';
 import { fetchFile } from '../../api/client';
-import { put, useApi, useApiMutation } from '../../api/hooks';
+import { patch, put, useApi, useApiMutation } from '../../api/hooks';
 import { useAuth } from '../../auth/AuthProvider';
 import { can } from '../../auth/identity';
-import { PageHeader } from '../../components/common';
+import { FormModal, PageHeader } from '../../components/common';
 import { DataTable } from '../../components/DataTable';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { useConfirm } from '../../components/useConfirm';
@@ -20,14 +20,16 @@ interface Deposit {
   upiTransactionId: string;
   accountId: number;
   hasProof: boolean;
-  status: 'pending' | 'accepted' | 'rejected';
+  status: 'pending' | 'accepted' | 'rejected' | 'expired';
   createdAt: string;
+  expiresAt: string;
 }
 
 const STATUS_TAG: Record<Deposit['status'], { color: string; label: string }> = {
   pending: { color: 'gold', label: 'Waiting' },
   accepted: { color: 'success', label: 'Accepted' },
   rejected: { color: 'error', label: 'Rejected' },
+  expired: { color: 'default', label: 'Expired' },
 };
 
 /** The payment screenshot, fetched with the sign-in token (proofs are never public). */
@@ -89,8 +91,11 @@ function ProofViewer({ deposit, onClose }: { deposit: Deposit | null; onClose: (
 /** Deposit requests (PHP "Request List"): accept credits the requested amount to the wallet. */
 export function DepositsPage() {
   const { identity } = useAuth();
+  const isSuperAdmin =
+    identity?.role === 'super_admin' || identity?.roles.some((role) => role.key === 'super_admin') === true;
   const [status, setStatus] = useState<Deposit['status'] | 'all'>('pending');
   const [proof, setProof] = useState<Deposit | null>(null);
+  const [editingExpiry, setEditingExpiry] = useState<Deposit | null>(null);
   const confirm = useConfirm();
   const accounts = useApi<{ id: number; name: string; upiId: string }[]>(
     can(identity, ['payment_accounts.manage']) ? '/admin/payment-accounts' : null,
@@ -102,6 +107,10 @@ export function DepositsPage() {
       refresh: ['/admin/deposits', '/admin/dashboard', '/admin/transactions'],
       quiet: true,
     },
+  );
+  const extendExpiry = useApiMutation(
+    (v: { id: number; expiresAt: string }) => patch(`/admin/deposits/${v.id}/expiry`, { expiresAt: v.expiresAt }),
+    { refresh: ['/admin/deposits'], done: 'Deposit expiry updated', quiet: true },
   );
 
   return (
@@ -115,6 +124,7 @@ export function DepositsPage() {
             { label: 'Waiting', value: 'pending' },
             { label: 'Accepted', value: 'accepted' },
             { label: 'Rejected', value: 'rejected' },
+            { label: 'Expired', value: 'expired' },
             { label: 'All', value: 'all' },
           ]}
           style={{ marginBottom: 16 }}
@@ -126,6 +136,7 @@ export function DepositsPage() {
           emptyText={status === 'pending' ? 'No deposits are waiting — all caught up.' : 'No deposits here'}
           columns={[
             { title: 'Requested', dataIndex: 'createdAt', render: dateTime },
+            { title: 'Expires', dataIndex: 'expiresAt', render: dateTime },
             {
               title: 'Customer',
               render: (_, d) => (
@@ -173,6 +184,11 @@ export function DepositsPage() {
                       aria-label="Payment proof"
                     />
                   </Tooltip>
+                  {isSuperAdmin && (d.status === 'pending' || d.status === 'expired') ? (
+                    <Button size="small" onClick={() => setEditingExpiry(d)}>
+                      Extend expiry
+                    </Button>
+                  ) : null}
                   {d.status === 'pending' ? (
                     <>
                       <Button
@@ -215,6 +231,37 @@ export function DepositsPage() {
         />
       </Card>
       <ProofViewer deposit={proof} onClose={() => setProof(null)} />
+      <FormModal<{ expiresAt: string }>
+        open={editingExpiry !== null}
+        title={`Extend deposit #${editingExpiry?.id ?? ''}`}
+        initialValues={editingExpiry ? { expiresAt: editingExpiry.expiresAt } : undefined}
+        onClose={() => setEditingExpiry(null)}
+        onSubmit={(values) => extendExpiry.mutateAsync({ id: editingExpiry!.id, expiresAt: values.expiresAt.trim() })}
+      >
+        {() => (
+          <>
+            <Alert
+              type="warning"
+              showIcon
+              title="Super admin only"
+              description="Use YYYY-MM-DD HH:mm:ss in India Standard Time. Expiry must be in the future."
+            />
+            <Form.Item
+              name="expiresAt"
+              label="New expiry"
+              rules={[
+                {
+                  required: true,
+                  pattern: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/,
+                  message: 'Use YYYY-MM-DD HH:mm:ss',
+                },
+              ]}
+            >
+              <Input placeholder="2026-11-28 12:00:00" />
+            </Form.Item>
+          </>
+        )}
+      </FormModal>
     </>
   );
 }

@@ -264,10 +264,22 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     expect(String(stored.sold_at)).not.toContain('1999'); // server clock, not the app's
     expect(Number(stored.total)).toBe(total);
 
-    expect((await shopJson('add_digit_bulk_tickets', sale)).body).toEqual({
-      status: 0,
-      message: 'This bill number has already been used',
-    });
+    // a retry of the same bill (e.g. after a timeout) answers like the first sale and writes nothing;
+    // the same bill number with other tickets is refused
+    const retries = await Promise.all([
+      shopJson('add_digit_bulk_tickets', sale),
+      shopJson('add_digit_bulk_tickets', sale),
+    ]);
+    for (const retry of retries) expect(retry.body).toEqual(ok.body);
+    expect(Number((await db('api_shop_digit_lines').where('bill_id', stored.id).count({ n: '*' }).first())?.n)).toBe(3);
+    expect(
+      (
+        await shopJson('add_digit_bulk_tickets', {
+          ...sale,
+          tickets: { ...tickets, '1D': [{ ...tickets['1D'][0], count: 3 }] },
+        })
+      ).body,
+    ).toEqual({ status: 0, message: 'This bill number has already been used' });
     expect((await shopJson('add_digit_bulk_tickets', { ...sale, bill_no: '010105ZQ99999' })).body.message).toMatch(
       /Invalid bill number/,
     );
@@ -314,6 +326,12 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
       bill_no: (await shopApi('generate_bill_no_kubera', { user_id: ids.shop })).body.bill_no,
     });
     expect(late.body).toEqual({ status: false, message: 'The game has ended / closed' });
+    // booking closed, draw not yet made: the closed draw is no longer offered (PHP shop behaviour)
+    at('10:18:00');
+    expect((await shopApi('get_kubera_active_games', { user_id: ids.shop })).body).toEqual({
+      status: false,
+      message: 'No games Found!',
+    });
   });
 
   it('shop tickets count in the exposure of the draw', async () => {
@@ -523,6 +541,13 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     });
     expect(digitSale.status).toBe(201);
     expect(digitSale.body.data).toMatchObject({ billNo: digitBill, ticketCount: 2 });
+    const retry = await api('post', '/shop/sales/digits', token).send({
+      drawId: digitDraw,
+      billNo: digitBill,
+      lines: [{ game: '1D', position: 'A', number: '9', count: 2, unitPrice: price.oneD }],
+    });
+    expect(retry.status).toBe(200);
+    expect(retry.body.data).toEqual({ ...digitSale.body.data, replayed: true });
     const kuberaBill = (await api('post', '/shop/bills', token).send({ game: 'kubera' })).body.data.billNo as string;
     const kuberaSale = await api('post', '/shop/sales/kubera', token).send({
       drawId: kuberaDraw,

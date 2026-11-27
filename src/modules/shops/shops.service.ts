@@ -337,7 +337,9 @@ export interface ShopFilter {
 export async function listShops(filter: ShopFilter, offset: number, limit: number) {
   const base = db('api_shops as s')
     .leftJoin('api_shop_regions as r', 'r.id', 's.region_id')
-    .leftJoin('api_shop_areas as a', 'a.id', 's.area_id');
+    .leftJoin('api_shop_areas as a', 'a.id', 's.area_id')
+    .leftJoin('api_shop_agent_assignments as owner', 'owner.shop_id', 's.id')
+    .leftJoin('agents as agent', 'agent.id', 'owner.agent_id');
   if (filter.regionId !== undefined) base.where('s.region_id', filter.regionId);
   if (filter.areaId !== undefined) base.where('s.area_id', filter.areaId);
   if (filter.status !== undefined) base.where('s.status', filter.status);
@@ -359,6 +361,8 @@ export async function listShops(filter: ShopFilter, offset: number, limit: numbe
       'r.name as regionName',
       's.area_id as areaId',
       'a.name as areaName',
+      'owner.agent_id as agentId',
+      'agent.name as agentName',
       's.status',
       's.status_reason as statusReason',
       's.created_at as createdAt',

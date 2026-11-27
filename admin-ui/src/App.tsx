@@ -82,10 +82,12 @@ const PAGES: Record<string, ReactNode> = {
   '/shops': page(shops, 'ShopsPage')(),
   '/shops/sales': page(shops, 'ShopSalesPage')(),
   '/shops/regions': page(shops, 'ShopRegionsPage')(),
+  '/shops/prices': page(shops, 'ShopPricingPage')(),
   // phase A8 — agent panel
   '/agent/customers': page(agentPanel, 'MyCustomersPage')(),
   '/agent/tickets': page(agentPanel, 'MyTicketsPage')(),
   '/agent/buyers': page(agentPanel, 'MyBuyersPage')(),
+  '/agent/shops': page(agentPanel, 'MyShopReportPage')(),
   '/agent/transactions': page(agentPanel, 'MyTransactionsPage')(),
   '/agent/prices': page(agentPanel, 'MyPricesPage')(),
   '/agent/commission': page(agentPanel, 'MyCommissionPage')(),

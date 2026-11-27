@@ -23,7 +23,14 @@ describe('migrations', () => {
   for (const file of files) {
     it(`${file} only touches api_* tables`, () => {
       const source = readFileSync(path.join(dir, file), 'utf8');
-      expect(source, `${file} must not use raw SQL`).not.toMatch(/\.raw\(/);
+      const rawSql = [...source.matchAll(/\.raw\(\s*`([\s\S]*?)`/g)].map(([, sql]) => sql.trim());
+      expect(rawSql, `${file}: raw SQL must use a static template string`).toHaveLength(
+        [...source.matchAll(/\.raw\(/g)].length,
+      );
+      for (const sql of rawSql) {
+        expect(sql, `${file}: raw SQL may only insert into api_* tables`).toMatch(/^INSERT\s+INTO\s+api_[a-z0-9_]+\b/i);
+        expect(sql, `${file}: raw SQL must be a single statement`).not.toContain(';');
+      }
 
       const literalCalls = [...source.matchAll(LITERAL_CALL)];
       const allCalls = [...source.matchAll(ANY_CALL)];

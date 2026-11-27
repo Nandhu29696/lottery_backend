@@ -7,8 +7,12 @@ import { normalizeTime } from '../../common/time.js';
 import { db } from '../../db/knex.js';
 import { digitResultsRepository } from '../../db/repositories/results.repository.js';
 import { loginLimiter, purchaseLimiter } from '../../middleware/rate-limit.js';
-import { castUnsigned, findActiveKuberaGame } from '../../modules/catalogue/kubera-games.service.js';
-import { listShopDigitDraws, shopDigitGameDetails } from '../../modules/shops/shop-catalogue.service.js';
+import { castUnsigned } from '../../modules/catalogue/kubera-games.service.js';
+import {
+  findShopKuberaDraw,
+  listShopDigitDraws,
+  shopDigitGameDetails,
+} from '../../modules/shops/shop-catalogue.service.js';
 import { shopAccountReport, todayDigitTickets, todayKuberaTickets } from '../../modules/shops/shop-reports.service.js';
 import { appPrice, reserveBillNumber, sellDigitBill, sellKuberaBill } from '../../modules/shops/shop-sales.service.js';
 import {
@@ -176,7 +180,7 @@ legacyShopRouter.all('/get_kubera_active_games', statusFalse, async (req, res) =
   const fail = (message: string) => sendLegacy(res, { status: false, message });
   const shop = await shopOr(idOf(req, 'user_id'), (m) => fail(m === 'User does not exist' ? 'User not found' : m));
   if (!shop) return;
-  const game = await findActiveKuberaGame(0);
+  const game = await findShopKuberaDraw(shop.id);
   if (!game) return fail('No games Found!');
   const d = game.draw;
   sendLegacy(res, {
@@ -202,9 +206,9 @@ legacyShopRouter.all('/get_kubera_active_games', statusFalse, async (req, res) =
 // 7. get_digitgame_details (form: id = draw id, user_id)
 legacyShopRouter.all('/get_digitgame_details', async (req, res) => {
   const drawId = idOf(req, 'id');
-  if (!drawId || !idOf(req, 'user_id'))
-    return sendLegacy(res, { status: '0', message: 'Game ID or User ID is required' });
-  const g = await shopDigitGameDetails(drawId);
+  const shopId = idOf(req, 'user_id');
+  if (!drawId || !shopId) return sendLegacy(res, { status: '0', message: 'Game ID or User ID is required' });
+  const g = await shopDigitGameDetails(drawId, shopId);
   sendLegacy(res, {
     status: '1',
     message: 'Successfully Retrieved',

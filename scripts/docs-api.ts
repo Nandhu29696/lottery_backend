@@ -26,6 +26,9 @@ const generate = run(['tsx', 'scripts/generate-api-docs.ts', `"${file}"`], {
 });
 rmSync(file, { force: true });
 if (generate.status !== 0) process.exit(generate.status ?? 1);
+// Postman collection of the plan P1–P4 changes only (postman/chakra-api-changes-p1-p4.postman_collection.json)
+const changes = run(['tsx', 'scripts/build-changes-collection.ts']);
+if (changes.status !== 0) process.exit(changes.status ?? 1);
 // Word version of the reference (docs/API_REFERENCE.docx)
 const word = run(['tsx', 'scripts/generate-api-docx.ts']);
 if (word.status !== 0) process.exit(word.status ?? 1);

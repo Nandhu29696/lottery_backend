@@ -86,6 +86,19 @@ const SECTIONS: Section[] = [
     match: (m, p, folder) => folder.startsWith('Legacy shop app'),
   },
   {
+    name: 'Review fixes (2026-11-26)',
+    description: [
+      'Changes after the API review (API_REVIEW_FOLLOWUP_PLAN.md F1, F2); the same requests are also in the folders above:',
+      '- **Kubera draw offered to shops** (`GET /api/v1/shop/games` → `kubera`, legacy `get_kubera_active_games`): only a draw whose booking is still open (closes at end time, not draw time).',
+      '- **Shop sale retry** (v1 `POST /api/v1/shop/sales/digits|kubera`, legacy `add_digit_bulk_tickets`, `add_kubera_bulk_tickets`): the same shop, draw, bill number and tickets again answers with the first receipt and writes nothing — v1 HTTP 200 with `replayed: true` (a new sale is 201); the shop app gets the same success body. The same bill number with other tickets is still refused (`BILL_ALREADY_SOLD`).',
+    ].join('\n'),
+    match: (m, p, folder) =>
+      p === '/api/v1/shop/games' ||
+      /^\/api\/v1\/shop\/sales\/(digits|kubera)$/.test(p) ||
+      (folder.startsWith('Legacy shop app') &&
+        /\/(get_kubera_active_games|add_digit_bulk_tickets|add_kubera_bulk_tickets)$/.test(p)),
+  },
+  {
     name: 'Changed — existing endpoints',
     description: [
       'Existing endpoints whose request, response or errors changed:',
@@ -94,8 +107,12 @@ const SECTIONS: Section[] = [
       '- **Purchases** (v1 and legacy): new 409 `NUMBER_LIMIT_REACHED` with `ticketsStillAvailable` — only when `EXPOSURE_LIMIT_MODE=enforce` (default `report`: no change).',
       '- **Refresh / session**: accept shop tokens; a deactivated shop’s refresh token is refused (401).',
       '- **Permissions list**: new `shops.view`, `shops.manage`.',
+      '- **Customer signup / OTP request** (commit 82f63e6, not a plan phase): the response also has the OTP as `code` when `API_RETURN_OTP=true` (test servers only; default off).',
+      '- **Shop sales** (2026-11-26): a retry of the same bill answers with the first receipt (v1: HTTP 200, `replayed: true`).',
     ].join('\n'),
     match: (m, p) =>
+      p === '/api/v1/auth/customer/signup' ||
+      p === '/api/v1/auth/customer/otp' ||
       (/^\/api\/v1\/admin\/(kubera-)?draws\/:drawId\/result$/.test(p) && (m === 'POST' || m === 'PUT')) ||
       (/^\/api\/v1\/agent\/(price-tables|kubera-prices)\/:id$/.test(p) && (m === 'PUT' || m === 'PATCH')) ||
       (/^\/api\/v1\/orders\/(digits|kubera)$/.test(p) && m === 'POST') ||

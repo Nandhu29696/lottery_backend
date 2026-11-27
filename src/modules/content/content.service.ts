@@ -5,8 +5,7 @@ import { cache } from '../../common/cache.js';
 import { currentTime, today } from '../../common/time.js';
 import { env, isProduction } from '../../config/env.js';
 import { bannersRepository } from '../../db/repositories/engagement.repository.js';
-import { upiAccountsRepository } from '../../db/repositories/wallet.repository.js';
-import type { UpiDetailsRow } from '../../db/schema.generated.js';
+import { listPaymentAccountsWithUsage, type PaymentAccountUsage } from '../wallet/payment-accounts.service.js';
 
 // ---------------------------------------------------------------------------
 // Banners (PHP getBanners: start_date <= today <= end_date, no status filter)
@@ -34,7 +33,7 @@ export function upiSlotFor(time: string): string {
   return '02:00 AM - 06:00 AM';
 }
 
-export interface UpiAccount extends UpiDetailsRow {
+export interface UpiAccount extends PaymentAccountUsage {
   slot: string;
   qrCodeUrl: string;
 }
@@ -42,16 +41,19 @@ export interface UpiAccount extends UpiDetailsRow {
 const randomOf = <T>(items: T[]): T | undefined => items[Math.floor(Math.random() * items.length)];
 
 /**
- * A random account for the current slot, else any account. Accounts are cached
- * briefly and the random pick happens per request, so payments still spread
- * across accounts like PHP's ORDER BY RAND().
+ * Pick an enabled account below its daily cap, preferring the current slot.
  */
 export async function pickUpiAccount(): Promise<UpiAccount | null> {
-  const accounts = await cache.getOrLoad('upi:accounts', 30, () => upiAccountsRepository.list());
+  const accounts = await listPaymentAccountsWithUsage();
   const slot = upiSlotFor(currentTime());
-  const account = randomOf(accounts.filter((a) => a.time_slot === slot)) ?? randomOf(accounts);
+  const available = accounts.filter((a) => a.enabled === 1 && !a.limitReached);
+  const account = randomOf(available.filter((a) => a.time_slot === slot)) ?? randomOf(available);
   if (!account) return null;
-  return { ...account, slot, qrCodeUrl: uploadUrl(env.UPLOAD_DIR_QR, account.upi_qr_code) };
+  return {
+    ...account,
+    slot,
+    qrCodeUrl: uploadUrl(env.UPLOAD_DIR_QR, account.upi_qr_code),
+  };
 }
 
 export function uploadUrl(folder: string, file: string): string {

@@ -51,7 +51,7 @@ export function DrawTemplatesPage() {
   return (
     <>
       <PageHeader
-        description="Each row is a daily draw: sales open at the start time, close at the end time, and the result is due at the draw time. Draws are created from this timetable every day."
+        description="Each row is a daily draw: sales open at the start time, close at the end time, and the result is due at the draw time. A cross-midnight schedule such as 12:00 PM–11:50 AM creates the next day's draw and gives a 24-hour sales window. Draws are created from this timetable every day."
         actions={
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>
             New draw time
@@ -150,8 +150,22 @@ export function DrawTemplatesPage() {
           })
         }
       >
-        {() => (
+        {(form) => (
           <>
+            {editing === 'new' ? (
+              <Button
+                style={{ marginBottom: 16 }}
+                onClick={() =>
+                  form.setFieldsValue({
+                    startTime: toTime('12:00:00') ?? undefined,
+                    endTime: toTime('11:50:00') ?? undefined,
+                    drawTime: toTime('12:00:00') ?? undefined,
+                  })
+                }
+              >
+                Use 24-hour window (12:00 PM to 11:50 AM)
+              </Button>
+            ) : null}
             <Form.Item name="subCategoryId" label="Lottery" rules={[{ required: true, message: 'Choose a lottery' }]}>
               <BrandSelect kind="digits" disabled={editing !== 'new'} />
             </Form.Item>

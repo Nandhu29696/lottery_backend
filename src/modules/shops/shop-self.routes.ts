@@ -9,8 +9,7 @@ import { authenticate, principalOf, requireRole } from '../../middleware/auth.js
 import { loginLimiter, purchaseLimiter } from '../../middleware/rate-limit.js';
 import { dateInput, documentRoutes, invalidField } from '../admin/admin-common.js';
 import { issueTokens } from '../auth/tokens.service.js';
-import { findActiveKuberaGame } from '../catalogue/kubera-games.service.js';
-import { listShopDigitDraws, shopDigitGameDetails } from './shop-catalogue.service.js';
+import { findShopKuberaDraw, listShopDigitDraws, shopDigitGameDetails } from './shop-catalogue.service.js';
 import { shopAccountReport, todayDigitTickets, todayKuberaTickets } from './shop-reports.service.js';
 import { reserveBillNumber, sellDigitBill, sellKuberaBill } from './shop-sales.service.js';
 import { requireActiveShop, shopLogin, shopProfile } from './shops.service.js';
@@ -137,8 +136,9 @@ shopSelfRouter.get('/shop/me', ...shopOnly, async (req, res) => {
 });
 
 shopSelfRouter.get('/shop/games', ...shopOnly, async (req, res) => {
-  await requireActiveShop(principalOf(req).id);
-  const [digits, kubera] = await Promise.all([listShopDigitDraws(), findActiveKuberaGame(0)]);
+  const shopId = principalOf(req).id;
+  await requireActiveShop(shopId);
+  const [digits, kubera] = await Promise.all([listShopDigitDraws(), findShopKuberaDraw(shopId)]);
   sendOk(res, {
     digits: digits.map(({ draw, lottery, closesAt }) => ({
       drawId: draw.id,
@@ -164,9 +164,10 @@ shopSelfRouter.get('/shop/games', ...shopOnly, async (req, res) => {
 });
 
 shopSelfRouter.get('/shop/games/digits/:drawId', ...shopOnly, async (req, res) => {
-  await requireActiveShop(principalOf(req).id);
+  const shopId = principalOf(req).id;
+  await requireActiveShop(shopId);
   const { drawId } = validate(drawParam, req.params);
-  const g = await shopDigitGameDetails(drawId);
+  const g = await shopDigitGameDetails(drawId, shopId);
   sendOk(res, { drawId: g.draw.id, lottery: g.lottery, oneD: g.oneD, twoD: g.twoD, threeD: g.threeD, fourD: g.fourD });
 });
 
@@ -177,32 +178,25 @@ shopSelfRouter.post('/shop/bills', ...shopOnly, async (req, res) => {
 
 shopSelfRouter.post('/shop/sales/digits', ...shopOnly, purchaseLimiter, async (req, res) => {
   const body = validate(digitSale, req.body);
-  sendOk(
-    res,
-    await sellDigitBill({
-      shopId: principalOf(req).id,
-      drawId: body.drawId,
-      billNo: body.billNo,
-      lines: body.lines.map((l) => ({ ...l, unitPrice: l.unitPrice === undefined ? null : legacyMoney(l.unitPrice) })),
-    }),
-    undefined,
-    201,
-  );
+  const receipt = await sellDigitBill({
+    shopId: principalOf(req).id,
+    drawId: body.drawId,
+    billNo: body.billNo,
+    lines: body.lines.map((l) => ({ ...l, unitPrice: l.unitPrice === undefined ? null : legacyMoney(l.unitPrice) })),
+  });
+  // a retry of a bill already sold answers 200 with the first receipt (replayed: true)
+  sendOk(res, receipt, undefined, receipt.replayed ? 200 : 201);
 });
 
 shopSelfRouter.post('/shop/sales/kubera', ...shopOnly, purchaseLimiter, async (req, res) => {
   const body = validate(kuberaSale, req.body);
-  sendOk(
-    res,
-    await sellKuberaBill({
-      shopId: principalOf(req).id,
-      drawId: body.drawId,
-      billNo: body.billNo,
-      lines: body.lines.map((l) => ({ ...l, unitPrice: l.unitPrice === undefined ? null : legacyMoney(l.unitPrice) })),
-    }),
-    undefined,
-    201,
-  );
+  const receipt = await sellKuberaBill({
+    shopId: principalOf(req).id,
+    drawId: body.drawId,
+    billNo: body.billNo,
+    lines: body.lines.map((l) => ({ ...l, unitPrice: l.unitPrice === undefined ? null : legacyMoney(l.unitPrice) })),
+  });
+  sendOk(res, receipt, undefined, receipt.replayed ? 200 : 201);
 });
 
 shopSelfRouter.get('/shop/tickets/today', ...shopOnly, async (req, res) => {

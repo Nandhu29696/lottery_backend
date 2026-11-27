@@ -8,6 +8,7 @@ import {
   Select,
   Skeleton,
   Space,
+  Switch,
   Tag,
   Typography,
   Upload,
@@ -15,9 +16,10 @@ import {
 } from 'antd';
 import { useState } from 'react';
 import { api } from '../../api/client';
-import { del, useApi, useApiMutation } from '../../api/hooks';
+import { del, patch, useApi, useApiMutation } from '../../api/hooks';
 import { FormModal, PageHeader } from '../../components/common';
 import { useConfirm } from '../../components/useConfirm';
+import { useAuth } from '../../auth/AuthProvider';
 
 interface UpiAccount {
   id: number;
@@ -25,6 +27,11 @@ interface UpiAccount {
   upiId: string;
   timeSlot: string;
   qrCodeUrl: string | null;
+  enabled: boolean;
+  dailyLimit: string;
+  acceptedToday: string;
+  remainingToday: string;
+  limitReached: boolean;
 }
 
 /** The time slots of the API (PHP values): a customer is shown the account of the current slot. */
@@ -66,6 +73,9 @@ function QrImage({ url, upiId }: { url: string | null; upiId: string }) {
 
 /** UPI accounts customers pay deposits into (PHP "Add Upi Details"), one per time slot. */
 export function UpiAccountsPage() {
+  const { identity } = useAuth();
+  const isSuperAdmin =
+    identity?.role === 'super_admin' || identity?.roles.some((role) => role.key === 'super_admin') === true;
   const [editing, setEditing] = useState<UpiAccount | 'new' | null>(null);
   const accounts = useApi<UpiAccount[]>('/admin/payment-accounts');
   const confirm = useConfirm();
@@ -85,6 +95,10 @@ export function UpiAccountsPage() {
     { refresh, done: 'UPI account saved', quiet: true },
   );
   const remove = useApiMutation((id: number) => del(`/admin/payment-accounts/${id}`), { refresh, quiet: true });
+  const changeEnabled = useApiMutation(
+    (v: { id: number; enabled: boolean }) => patch(`/admin/payment-accounts/${v.id}/enabled`, { enabled: v.enabled }),
+    { refresh, done: 'Payment account status saved', quiet: true },
+  );
   const rows = [...(accounts.data?.data ?? [])].sort((a, b) => SLOTS.indexOf(a.timeSlot) - SLOTS.indexOf(b.timeSlot));
   const covered = new Set(rows.map((r) => r.timeSlot));
   const missing = SLOTS.filter((s) => !covered.has(s));
@@ -92,7 +106,7 @@ export function UpiAccountsPage() {
   return (
     <>
       <PageHeader
-        description="Customers see the account of the current time slot when they add money. Keep every slot covered."
+        description="Customers see an enabled account for the current time slot. Each account accepts up to ₹1,00,000 in approved deposits per calendar day; enable another account when the limit is reached."
         actions={
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>
             New UPI account
@@ -126,7 +140,30 @@ export function UpiAccountsPage() {
                 <Typography.Text copyable className="mono-number" style={{ fontWeight: 500 }}>
                   {a.upiId}
                 </Typography.Text>
+                <div style={{ marginTop: 8 }}>
+                  <Typography.Text>
+                    Today: {a.acceptedToday} / {a.dailyLimit}
+                  </Typography.Text>
+                  {a.limitReached ? (
+                    <Tag color="error" style={{ marginLeft: 8 }}>
+                      Daily limit reached
+                    </Tag>
+                  ) : (
+                    <Tag color={a.enabled ? 'success' : 'default'} style={{ marginLeft: 8 }}>
+                      {a.enabled ? 'Enabled' : 'Disabled'}
+                    </Tag>
+                  )}
+                </div>
                 <Space style={{ marginTop: 12 }}>
+                  {isSuperAdmin ? (
+                    <Switch
+                      checked={a.enabled}
+                      checkedChildren="Enabled"
+                      unCheckedChildren="Disabled"
+                      onChange={(enabled) => changeEnabled.mutate({ id: a.id, enabled })}
+                      aria-label={`${a.enabled ? 'Disable' : 'Enable'} ${a.upiId}`}
+                    />
+                  ) : null}
                   <Button icon={<EditOutlined />} onClick={() => setEditing(a)}>
                     Edit
                   </Button>

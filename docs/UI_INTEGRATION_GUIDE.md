@@ -96,6 +96,8 @@ Rules for the UI:
 | Existing customer | `POST /api/v1/auth/customer/otp` `{ mobile }` | Sends the OTP. Response has `expiresInSeconds` and `resendAfterSeconds` — drive the resend timer from it |
 | Verify | `POST /api/v1/auth/customer/otp/verify` `{ mobile, otp, deviceId? }` | Returns `accessToken`, `refreshToken`, `expiresIn` (seconds) and `user` |
 
+On test servers with `API_RETURN_OTP=true`, signup and OTP responses also contain the OTP as `code` (for testing without SMS). It is never present in production — do not build the login screen on it.
+
 ### Admin and agent (username + password)
 
 `POST /api/v1/auth/staff/login` `{ username, password }` returns the same tokens and `staff: { type, id, name, role, roles, permissions, mustChangePassword }`. `type` is `admin` or `staff` (admin panel) or `agent` (agent panel); inside the admin panel, build the menu from `permissions` (section 9).

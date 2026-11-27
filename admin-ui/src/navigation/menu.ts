@@ -235,6 +235,13 @@ export const ADMIN_MENU: MenuGroup[] = [
         phase: 'P4',
         summary: 'Where shops are',
       },
+      {
+        path: '/shops/prices',
+        title: 'Location prices',
+        access: ['shops.manage'],
+        phase: 'P4',
+        summary: 'Ticket-price overrides by shop, area or region',
+      },
     ],
   },
   {
@@ -384,6 +391,13 @@ export const AGENT_MENU: MenuGroup[] = [
         access: 'agent',
         phase: 'P1',
         summary: 'Who bought, how many tickets and for how much',
+      },
+      {
+        path: '/agent/shops',
+        title: 'My shops',
+        access: 'agent',
+        phase: 'P4',
+        summary: 'Reports for shops assigned to me',
       },
       {
         path: '/agent/transactions',

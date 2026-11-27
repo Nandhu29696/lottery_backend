@@ -6,6 +6,8 @@ import { singleFile } from '../../common/uploads.js';
 import { validate } from '../../common/validate.js';
 import { principalOf } from '../../middleware/auth.js';
 import { dateInput, documentRoutes, idParam, adminArea } from './admin-common.js';
+import { accessOfRequest } from '../access/guard.js';
+import { forbidden } from '../../common/errors.js';
 import {
   createBanner,
   createPaymentAccount,
@@ -18,6 +20,7 @@ import {
   listSupportRequests,
   markSupportRead,
   sendNotification,
+  setPaymentAccountEnabled,
   UPI_TIME_SLOTS,
   updateBanner,
   updateNotification,
@@ -56,6 +59,7 @@ const upiPatch = upiFields.partial();
 const upiPatchDoc = upiPatch
   .extend({ qrCode: z.any().optional().openapi({ type: 'string', format: 'binary' }) })
   .openapi('PaymentAccountUpdate');
+const paymentAccountEnabled = z.object({ enabled: z.boolean() }).openapi('PaymentAccountEnabled');
 
 const notificationBody = z
   .object({
@@ -89,6 +93,13 @@ documentRoutes('Admin: engagement', [
   },
   { method: 'delete', path: '/api/v1/admin/banners/{id}', summary: 'Delete a banner', params: idParam },
   { method: 'get', path: '/api/v1/admin/payment-accounts', summary: 'UPI accounts used for deposits' },
+  {
+    method: 'patch',
+    path: '/api/v1/admin/payment-accounts/{id}/enabled',
+    summary: 'Enable or disable a deposit account (super admin only)',
+    params: idParam,
+    body: paymentAccountEnabled,
+  },
   {
     method: 'post',
     path: '/api/v1/admin/payment-accounts',
@@ -162,6 +173,14 @@ engagementAdminRouter.delete('/admin/banners/:id', async (req, res) => {
 
 engagementAdminRouter.get('/admin/payment-accounts', async (_req, res) => {
   sendOk(res, await listPaymentAccounts());
+});
+engagementAdminRouter.patch('/admin/payment-accounts/:id/enabled', async (req, res) => {
+  if (!accessOfRequest(req).roles.some((role) => role.key === 'super_admin')) {
+    throw forbidden('Only a super admin can enable or disable payment accounts.');
+  }
+  const { id } = validate(idParam, req.params);
+  const { enabled } = validate(paymentAccountEnabled, req.body);
+  sendOk(res, await setPaymentAccountEnabled(id, enabled, principalOf(req)));
 });
 engagementAdminRouter.post('/admin/payment-accounts', singleFile('qrCode'), async (req, res) => {
   sendCreated(res, await createPaymentAccount(validate(upiFields, req.body ?? {}), req.file, principalOf(req)));

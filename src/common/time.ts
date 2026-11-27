@@ -50,6 +50,15 @@ export function parseDateTime(value: string): DateTime {
   return DateTime.fromSQL(value, { zone: BUSINESS_ZONE });
 }
 
+/** True strictly before a draw and no more than `minutes` before it. */
+export function isWithinMinutesBefore(target: string, minutes: number): boolean {
+  const drawAt = parseDateTime(target);
+  const minutesUntilDraw = drawAt.diff(now(), 'minutes').minutes;
+  return (
+    drawAt.isValid && Number.isFinite(minutes) && minutes > 0 && minutesUntilDraw > 0 && minutesUntilDraw <= minutes
+  );
+}
+
 /** IST DATETIME string `seconds` from now. */
 export function dateTimeIn(seconds: number): string {
   return now().plus({ seconds }).toFormat('yyyy-MM-dd HH:mm:ss');

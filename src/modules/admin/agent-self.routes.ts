@@ -21,6 +21,7 @@ import {
   updatePriceTable,
 } from './catalogue-admin.service.js';
 import { listAllTransactions, listUsers } from './customers-admin.service.js';
+import { assignedShopReport, listAssignedShops } from '../shops/agent-shop.service.js';
 
 /**
  * /api/v1/agent — agent self-service (PHP Agent controller): own customers, own
@@ -56,6 +57,12 @@ const ownTicketsQuery = paginationQuery.extend({
   status: z.enum(['won', 'lost', 'waiting']).optional(),
 });
 const buyersQuery = z.object({ ...periodShape, game: z.enum(['all', 'digits', 'kubera']).default('all') });
+const ownShopReportQuery = z.object({
+  from: dateInput.optional(),
+  to: dateInput.optional(),
+  shopId: z.coerce.number().int().positive().optional(),
+  format: z.enum(['json', 'csv']).default('json'),
+});
 
 /** The period of an agent report: defaults to the last 30 days, at most 366 days. */
 function period(query: { from?: string; to?: string }) {
@@ -116,6 +123,13 @@ documentRoutes('Agent', [
     summary: 'Wallet transactions of my customers (PHP Agent → User Management → Transactions)',
     query: ownTransactionQuery,
   },
+  { method: 'get', path: '/api/v1/agent/shops', summary: 'Shops assigned to me, with region, area and activity' },
+  {
+    method: 'get',
+    path: '/api/v1/agent/shop-reports/summary',
+    summary: 'Sales, winnings and balance for my assigned shops or one selected shop',
+    query: ownShopReportQuery,
+  },
 ]);
 
 export const agentSelfRouter = Router();
@@ -130,6 +144,8 @@ agentSelfRouter.use(
     '/agent/transactions',
     '/agent/tickets',
     '/agent/buyers',
+    '/agent/shops',
+    '/agent/shop-reports',
   ],
   ...agentOnly,
 );
@@ -260,4 +276,38 @@ agentSelfRouter.get('/agent/buyers', async (req, res) => {
     );
   }
   sendOk(res, report);
+});
+
+agentSelfRouter.get('/agent/shops', async (req, res) => {
+  sendOk(res, await listAssignedShops(principalOf(req).id));
+});
+
+agentSelfRouter.get('/agent/shop-reports/summary', async (req, res) => {
+  const query = validate(ownShopReportQuery, req.query);
+  const { from, to } = period(query);
+  const report = await assignedShopReport(principalOf(req).id, { from, to, shopId: query.shopId });
+  if (query.format === 'csv') {
+    return sendCsv(
+      res,
+      `my-shop-report-${from}-${to}`,
+      ['Shop id', 'Shop', 'Region', 'Area', 'Date', 'Game', 'Sales', 'Winnings', 'Balance', 'Tickets', 'Bills'],
+      report.rows.map((r) => {
+        const row = r as Record<string, unknown>;
+        return [
+          (row.shopId as number | undefined) ?? null,
+          (row.shopName as string | undefined) ?? '',
+          (row.regionName as string | undefined) ?? '',
+          (row.areaName as string | undefined) ?? '',
+          (row.drawDate as string | undefined) ?? '',
+          (row.game as string | undefined) ?? 'all',
+          (row.sales as string | number | undefined) ?? '0.00',
+          (row.winnings as string | number | undefined) ?? '0.00',
+          (row.balance as string | number | undefined) ?? '0.00',
+          (row.tickets as number | undefined) ?? 0,
+          (row.bills as number | undefined) ?? 0,
+        ];
+      }),
+    );
+  }
+  sendOk(res, { from, to, ...report });
 });

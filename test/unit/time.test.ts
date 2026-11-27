@@ -4,6 +4,7 @@ import {
   currentDateTime,
   currentTime,
   fixedClock,
+  isWithinMinutesBefore,
   isTimeWithin,
   normalizeTime,
   setClock,
@@ -34,6 +35,19 @@ describe('isTimeWithin', () => {
   it('handles a normal booking window', () => {
     expect(isTimeWithin('10:10:00', '09:00:00', '10:17:00')).toBe(true);
     expect(isTimeWithin('10:17:01', '09:00:00', '10:17:00')).toBe(false);
+  });
+
+  describe('isWithinMinutesBefore', () => {
+    it('only opens in the final ten minutes before the draw', () => {
+      setClock(fixedClock('2026-11-27 11:50:00'));
+      expect(isWithinMinutesBefore('2026-11-27 12:00:00', 10)).toBe(true);
+
+      setClock(fixedClock('2026-11-27 11:49:59'));
+      expect(isWithinMinutesBefore('2026-11-27 12:00:00', 10)).toBe(false);
+
+      setClock(fixedClock('2026-11-27 12:00:00'));
+      expect(isWithinMinutesBefore('2026-11-27 12:00:00', 10)).toBe(false);
+    });
   });
 
   it('handles windows that cross midnight', () => {

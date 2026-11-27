@@ -50,6 +50,8 @@ interface Region {
   areas: number;
   shops: number;
 }
+
+export { ShopPricingPage } from './ShopPricingPage';
 interface Area {
   id: number;
   name: string;
@@ -67,10 +69,16 @@ interface Shop {
   regionName: string | null;
   areaId: number;
   areaName: string | null;
+  agentId: number | null;
+  agentName: string | null;
   status: number;
   statusReason: string | null;
   createdAt: string;
   lastLoginAt: string | null;
+}
+interface ShopAgent {
+  id: number;
+  name: string;
 }
 
 const ACTIVE = {
@@ -147,6 +155,7 @@ export function ShopsPage() {
     { q: q || undefined, regionId, status, page, limit },
     { placeholderData: (p) => p },
   );
+  const agents = useApi<ShopAgent[]>(canEdit ? '/admin/shop-agents' : null, undefined, { staleTime: 60_000 });
   const [editing, setEditing] = useState<Shop | null>(null);
   const [adding, setAdding] = useState(false);
   const refresh = ['/admin/shops', '/admin/shop-regions', '/admin/shop-areas'];
@@ -163,6 +172,10 @@ export function ShopsPage() {
     done: 'Shop registered',
     quiet: true,
   });
+  const assignAgent = useApiMutation(
+    (v: { shopId: number; agentId: number | null }) => patch(`/admin/shops/${v.shopId}/agent`, { agentId: v.agentId }),
+    { refresh: ['/admin/shops'], done: 'Shop assignment saved', quiet: true },
+  );
 
   const toggle = (shop: Shop) =>
     confirm({
@@ -260,6 +273,28 @@ export function ShopsPage() {
                   {s.regionName ?? '—'} <span className="muted">· {s.areaName ?? '—'}</span>
                 </span>
               ),
+            },
+            {
+              title: 'Agent',
+              render: (_, s) =>
+                canEdit ? (
+                  <Select
+                    allowClear
+                    placeholder="Unassigned"
+                    value={s.agentId ?? undefined}
+                    style={{ minWidth: 170 }}
+                    options={(agents.data?.data ?? []).map((agent) => ({
+                      value: agent.id,
+                      label: agent.name,
+                    }))}
+                    onChange={(agentId: number | undefined) =>
+                      assignAgent.mutate({ shopId: s.id, agentId: agentId ?? null })
+                    }
+                    aria-label={`Assign agent for ${s.shopName}`}
+                  />
+                ) : (
+                  (s.agentName ?? '—')
+                ),
             },
             { title: 'Status', render: (_, s) => <StatusTag status={s.status} reason={s.statusReason} /> },
             { title: 'Registered', dataIndex: 'createdAt', render: (v: string) => date(v) },
@@ -701,14 +736,16 @@ export function ShopSalesPage() {
   const [game, setGame] = useState<'all' | 'digits' | 'kubera'>('all');
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(6, 'day'), dayjs()]);
   const [shopId, setShopId] = useState<number | undefined>();
+  const [agentId, setAgentId] = useState<number | undefined>();
   const [regionId, setRegionId] = useState<number | undefined>();
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
   const regions = useRegions();
   const shops = useApi<Shop[]>('/admin/shops', { limit: 100 }, { staleTime: 60_000 });
+  const agents = useApi<ShopAgent[]>('/admin/shop-agents', undefined, { staleTime: 60_000 });
   const lineGame = game === 'kubera' ? 'kubera' : 'digits';
 
-  const filter = { from: fromDate(range[0]), to: fromDate(range[1]), shopId, regionId };
+  const filter = { from: fromDate(range[0]), to: fromDate(range[1]), shopId, regionId, agentId };
   const isSummary = view === 'shop' || view === 'draw' || view === 'day';
   const summary = useApi<Summary>(
     isSummary ? '/admin/shop-reports/summary' : null,
@@ -865,6 +902,21 @@ export function ShopSalesPage() {
             }}
             options={(regions.data?.data ?? []).map((r) => ({ value: r.id, label: r.name }))}
           />
+          {isSummary ? (
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="All agents"
+              style={{ width: 180 }}
+              value={agentId}
+              onChange={(v) => {
+                setAgentId(v);
+                setPage(1);
+              }}
+              options={(agents.data?.data ?? []).map((agent) => ({ value: agent.id, label: agent.name }))}
+            />
+          ) : null}
           <Button
             icon={<DownloadOutlined />}
             onClick={() =>

@@ -68,6 +68,7 @@ export const ADMIN_ROUTE_POLICIES: readonly RoutePolicy[] = [
   // Deposits and withdrawals
   p('GET', '/admin/deposits', ['deposits.review']),
   p('PUT', '/admin/deposits/:id', ['deposits.review']),
+  p('PATCH', '/admin/deposits/:id/expiry', ['deposits.review']),
   p('GET', '/admin/deposits/:id/proof', ['deposits.review']),
   p('GET', '/admin/withdrawals', ['withdrawals.review']),
   p('PUT', '/admin/withdrawals/:id', ['withdrawals.review']),
@@ -143,6 +144,7 @@ export const ADMIN_ROUTE_POLICIES: readonly RoutePolicy[] = [
   p('GET', '/admin/payment-accounts', ['payment_accounts.manage']),
   p('POST', '/admin/payment-accounts', ['payment_accounts.manage']),
   p('PATCH', '/admin/payment-accounts/:id', ['payment_accounts.manage']),
+  p('PATCH', '/admin/payment-accounts/:id/enabled', ['payment_accounts.manage']),
   p('DELETE', '/admin/payment-accounts/:id', ['payment_accounts.manage']),
 
   // System
@@ -175,8 +177,13 @@ export const ADMIN_ROUTE_POLICIES: readonly RoutePolicy[] = [
   p('PUT', '/admin/shop-areas/:id', ['shops.manage']),
   p('DELETE', '/admin/shop-areas/:id', ['shops.manage']),
   p('GET', '/admin/shops', ['shops.view', 'shops.manage', 'reports.finance']),
+  p('GET', '/admin/shop-agents', ['shops.view', 'shops.manage', 'reports.finance']),
   p('POST', '/admin/shops', ['shops.manage']),
   p('PATCH', '/admin/shops/:id', ['shops.manage']),
+  p('PATCH', '/admin/shops/:id/agent', ['shops.manage']),
+  p('GET', '/admin/shop-price-overrides', ['shops.view', 'shops.manage', 'reports.finance']),
+  p('PUT', '/admin/shop-price-overrides', ['shops.manage']),
+  p('DELETE', '/admin/shop-price-overrides/:id', ['shops.manage']),
   p('GET', '/admin/shop-reports/summary', ['shops.view', 'reports.finance']),
   p('GET', '/admin/shop-reports/tickets', ['shops.view', 'reports.finance']),
   p('GET', '/admin/shop-reports/bills', ['shops.view', 'reports.finance']),
