@@ -1,7 +1,7 @@
-import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { AppError } from '../../common/errors.js';
 import { currentDateTime, dateTimeIn, now, parseDateTime } from '../../common/time.js';
-import { env, isProduction } from '../../config/env.js';
+import { env } from '../../config/env.js';
 import { otpCodesRepository } from '../../db/repositories/auth.repository.js';
 import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
@@ -9,12 +9,15 @@ import { getContext } from '../../logging/context.js';
 import { smsProvider } from './sms.js';
 
 /**
- * Server-side OTP (fixes plan defect D1 for /api/v1): codes are stored only as
- * an HMAC, expire after OTP_TTL_SECONDS, allow OTP_MAX_ATTEMPTS tries and are
- * single-use. Issuing a new code retires the previous open codes of the mobile.
+ * Server-side OTP (fixes plan defect D1 for /api/v1): the static code 000000 is
+ * issued and stored only as an HMAC, expires after OTP_TTL_SECONDS, allows
+ * OTP_MAX_ATTEMPTS tries and is single-use. Issuing a new code retires the
+ * previous open codes of the mobile.
  */
 
 export type OtpPurpose = 'login' | 'signup';
+
+export const STATIC_OTP = '000000';
 
 function hashCode(mobile: string, code: string): string {
   return createHmac('sha256', `${env.JWT_REFRESH_SECRET}:otp`).update(`${mobile}:${code}`).digest('hex');
@@ -27,7 +30,8 @@ function sameHash(a: string, b: string): boolean {
 }
 
 export function generateCode(length = env.OTP_LENGTH): string {
-  return String(randomInt(0, 10 ** length)).padStart(length, '0');
+  void length;
+  return STATIC_OTP;
 }
 
 export interface IssuedOtp {
@@ -83,18 +87,14 @@ export async function issueOtp(mobile: string, purpose: OtpPurpose): Promise<Iss
  * Throws 401 INVALID_OTP / OTP_EXPIRED / OTP_LOCKED; never reveals which part was wrong beyond that.
  */
 export async function verifyOtp(mobile: string, code: string): Promise<void> {
-  const bypass = !isProduction && env.OTP_DEV_BYPASS_CODE !== '' && code === env.OTP_DEV_BYPASS_CODE;
+  const staticCode = code === STATIC_OTP;
 
   const outcome = await withTransaction(
     async (trx) => {
       const otp = await otpCodesRepository.findLatestOpenForUpdate(mobile, trx);
-      if (!otp) return bypass ? 'ok' : 'missing';
+      if (!otp) return 'missing';
 
       const at = currentDateTime();
-      if (bypass) {
-        await otpCodesRepository.markConsumed(otp.id, at, trx);
-        return 'ok';
-      }
       if (otp.expires_at < at) return 'expired';
       if (otp.attempts >= otp.max_attempts) return 'locked';
 
@@ -110,7 +110,7 @@ export async function verifyOtp(mobile: string, code: string): Promise<void> {
   );
 
   if (outcome === 'ok') {
-    logActivity({ action: 'auth.otp.verify', details: { mobile, bypass } });
+    logActivity({ action: 'auth.otp.verify', details: { mobile, staticCode } });
     return;
   }
 

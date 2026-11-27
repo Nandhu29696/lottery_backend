@@ -4,7 +4,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { describe, expect, it } from 'vitest';
 import { requireRole } from '../../src/middleware/auth.js';
 import { maskMobile } from '../../src/modules/auth/auth.service.js';
-import { generateCode } from '../../src/modules/auth/otp.service.js';
+import { generateCode, STATIC_OTP } from '../../src/modules/auth/otp.service.js';
 import { verifyBcrypt, verifyMd5 } from '../../src/modules/auth/passwords.js';
 import { durationToSeconds } from '../../src/modules/auth/tokens.service.js';
 
@@ -30,8 +30,9 @@ describe('auth helpers', () => {
     expect(await verifyBcrypt('agent-pass', 'not-a-hash')).toBe(false);
   });
 
-  it('generates zero-padded numeric OTPs of the configured length', () => {
-    for (let i = 0; i < 500; i++) expect(generateCode(6)).toMatch(/^\d{6}$/);
+  it('uses the static OTP 000000', () => {
+    expect(STATIC_OTP).toBe('000000');
+    for (let i = 0; i < 500; i++) expect(generateCode(6)).toBe(STATIC_OTP);
   });
 
   it('masks mobile numbers', () => {

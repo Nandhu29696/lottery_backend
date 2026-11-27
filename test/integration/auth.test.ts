@@ -153,7 +153,7 @@ describe.skipIf(!database.ok)('authentication', () => {
         .send({ name: 'V1 Test', mobile: TEST_MOBILES[1] });
       expect(signup.status).toBe(201);
       expect(signup.body.data.otp).toMatchObject({ sentTo: '******0002' });
-      expect(signup.body.data.otp.code).toMatch(/^\d{6}$/);
+      expect(signup.body.data.otp.code).toBe('000000');
 
       const conflict = await request(app)
         .post('/api/v1/auth/customer/signup')
