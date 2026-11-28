@@ -82,7 +82,7 @@ const SECTIONS: Section[] = [
   {
     name: 'P4 — Installed shop app, legacy routes (new)',
     description:
-      'The 20 PHP routes of the installed Sri Chakra app at `/admin/auth/…`. Served ONLY when `SHOP_LEGACY_ROUTES_ENABLED=true` (off by default). No token: the app sends the shop id.',
+      'The 20 PHP routes of the installed Sri Chakra app at `/admin/auth/…`. Enabled by default; set `SHOP_LEGACY_ROUTES_ENABLED=false` to disable. No token: the app sends the shop id.',
     match: (m, p, folder) => folder.startsWith('Legacy shop app'),
   },
   {

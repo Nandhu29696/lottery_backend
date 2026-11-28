@@ -1,6 +1,6 @@
 import { AppError, conflict, notFound } from '../../common/errors.js';
 import { legacyMoney, money } from '../../common/money.js';
-import { currentDateTime, today } from '../../common/time.js';
+import { currentDateTime, dateTimeIn, today } from '../../common/time.js';
 import { env } from '../../config/env.js';
 import { db } from '../../db/knex.js';
 import { bankAccountsRepository, usersRepository } from '../../db/repositories/identity.repository.js';
@@ -8,6 +8,7 @@ import { auditRepository } from '../../db/repositories/system.repository.js';
 import { RECHARGE_STATUS, TRANSACTION_TYPE, transactionsRepository, withdrawalTotalsRepository, } from '../../db/repositories/wallet.repository.js';
 import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
+import { assertPaymentAccountCanReceive } from './payment-accounts.service.js';
 /**
  * Wallet (plan Phase 7). Balances live on `users`:
  *   wallet = deposited money (spent on tickets)   amount = winnings
@@ -84,27 +85,44 @@ export async function updateBankAccount(userId, details) {
  * (PHP: check-then-insert with no lock).
  */
 export async function createDepositRequest(input) {
-    const id = await withTransaction(async (trx) => {
-        const existing = await trx('recharge_request')
-            .select('id')
-            .where('transactionId', input.upiTransactionId)
-            .forUpdate()
-            .first();
-        if (existing)
+    let id;
+    try {
+        id = await withTransaction(async (trx) => {
+            const existing = await trx('recharge_request')
+                .select('id')
+                .where('transactionId', input.upiTransactionId)
+                .first();
+            if (existing)
+                throw conflict('DUPLICATE_TRANSACTION_ID', 'This transaction ID has already been used.');
+            await assertPaymentAccountCanReceive(input.accountId, input.amount, trx);
+            const [newId] = await trx('recharge_request').insert({
+                user_id: input.userId,
+                name: input.name,
+                amount: input.amount,
+                account_id: input.accountId,
+                transactionId: input.upiTransactionId,
+                payment_proof: input.proofFile,
+                status: RECHARGE_STATUS.PENDING,
+                is_read: 0,
+                created_at: currentDateTime(),
+            });
+            await trx('api_deposit_request_settings').insert({
+                recharge_request_id: Number(newId),
+                expires_at: dateTimeIn(86400),
+            });
+            await trx('api_deposit_transaction_ids').insert({
+                recharge_request_id: Number(newId),
+                transaction_id: input.upiTransactionId,
+            });
+            return Number(newId);
+        }, { label: 'wallet.deposit.request' });
+    }
+    catch (error) {
+        if (error.code === 'ER_DUP_ENTRY') {
             throw conflict('DUPLICATE_TRANSACTION_ID', 'This transaction ID has already been used.');
-        const [newId] = await trx('recharge_request').insert({
-            user_id: input.userId,
-            name: input.name,
-            amount: input.amount,
-            account_id: input.accountId,
-            transactionId: input.upiTransactionId,
-            payment_proof: input.proofFile,
-            status: RECHARGE_STATUS.PENDING,
-            is_read: 0,
-            created_at: currentDateTime(),
-        });
-        return Number(newId);
-    }, { label: 'wallet.deposit.request' });
+        }
+        throw error;
+    }
     logActivity({
         action: 'wallet.deposit.request',
         actor: { type: 'customer', id: input.userId },
@@ -115,17 +133,25 @@ export async function createDepositRequest(input) {
 }
 export function listDeposits(filter) {
     const base = () => {
-        const q = db('recharge_request as r');
+        const q = db('recharge_request as r').leftJoin('api_deposit_request_settings as settings', 'settings.recharge_request_id', 'r.id');
         if (filter.userId)
             q.where('r.user_id', filter.userId);
-        if (filter.status !== undefined)
-            q.where('r.status', filter.status);
+        if (filter.status === 'accepted')
+            q.where('r.status', RECHARGE_STATUS.ACCEPTED);
+        else if (filter.status === 'rejected')
+            q.where('r.status', RECHARGE_STATUS.REJECTED);
+        else if (filter.status === 'pending') {
+            q.where('r.status', RECHARGE_STATUS.PENDING).where('settings.expires_at', '>', currentDateTime());
+        }
+        else if (filter.status === 'expired') {
+            q.where('r.status', RECHARGE_STATUS.PENDING).where('settings.expires_at', '<=', currentDateTime());
+        }
         return q;
     };
     return Promise.all([
         base()
             .leftJoin('users as u', 'u.id', 'r.user_id')
-            .select('r.*', 'u.user_name')
+            .select('r.*', 'u.user_name', 'settings.expires_at')
             .orderBy('r.id', 'desc')
             .offset(filter.offset)
             .limit(filter.limit),
@@ -144,14 +170,29 @@ export async function decideDeposit(id, decision, actor) {
         if (request.status !== RECHARGE_STATUS.PENDING) {
             throw conflict('ALREADY_PROCESSED', 'This recharge request has already been processed.');
         }
+        const expiry = await trx('api_deposit_request_settings')
+            .select('expires_at')
+            .where('recharge_request_id', id)
+            .forUpdate()
+            .first();
+        if (!expiry || String(expiry.expires_at) <= currentDateTime()) {
+            throw conflict('DEPOSIT_EXPIRED', 'This deposit request has expired.');
+        }
         let amount = money(0);
         if (decision === 'accept') {
             amount = legacyMoney(request.amount);
             if (!amount.greaterThan(0))
                 throw new AppError(422, 'INVALID_AMOUNT', 'The requested amount is not a positive number');
+            const acceptedOn = await assertPaymentAccountCanReceive(request.account_id, amount.toFixed(2), trx);
             const user = await usersRepository.lockForUpdate(trx, request.user_id);
             if (!user)
                 throw notFound('The customer of this request no longer exists');
+            await trx('api_deposit_account_acceptances').insert({
+                recharge_request_id: id,
+                account_id: request.account_id,
+                accepted_on: acceptedOn,
+                amount: amount.toFixed(2),
+            });
             await trx('users')
                 .where('id', request.user_id)
                 .update({ wallet: trx.raw('COALESCE(wallet, 0) + ?', [amount.toFixed(2)]) });
@@ -171,6 +212,44 @@ export async function decideDeposit(id, decision, actor) {
     }, { label: 'wallet.deposit.decide' });
     logActivity({ action: `wallet.deposit.${decision}`, entity: { type: 'recharge_request', id }, details: result });
     return result;
+}
+export async function extendDepositExpiry(id, expiresAt, actor) {
+    await withTransaction(async (trx) => {
+        const request = await trx('recharge_request').where('id', id).forUpdate().first();
+        if (!request)
+            throw notFound('Deposit request not found');
+        if (request.status !== RECHARGE_STATUS.PENDING) {
+            throw conflict('ALREADY_PROCESSED', 'Only a pending deposit request can have its expiry changed.');
+        }
+        if (expiresAt <= currentDateTime()) {
+            throw new AppError(422, 'INVALID_EXPIRY', 'Expiry must be in the future.');
+        }
+        const settings = await trx('api_deposit_request_settings')
+            .select('expires_at')
+            .where('recharge_request_id', id)
+            .forUpdate()
+            .first();
+        if (!settings)
+            throw notFound('Deposit expiry settings not found');
+        await trx('api_deposit_request_settings')
+            .where('recharge_request_id', id)
+            .update({
+            expires_at: expiresAt,
+            updated_by_type: actor.type,
+            updated_by_id: String(actor.id),
+            updated_at: currentDateTime(),
+        });
+        await auditRepository.record({
+            actorType: actor.type,
+            actorId: actor.id,
+            action: 'wallet.deposit.expiry.extend',
+            entityType: 'recharge_request',
+            entityId: id,
+            before: { expiresAt: settings.expires_at },
+            after: { expiresAt },
+        }, trx);
+    });
+    return { id, expiresAt };
 }
 // ---------------------------------------------------------------------------
 // Withdrawals

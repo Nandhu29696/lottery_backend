@@ -22,11 +22,11 @@ const schema = z.object({
     LEGACY_ROUTES_ENABLED: bool(true),
     /**
      * Plan P4 / S5: the installed Sri Chakra shop app's endpoints (base URL …/admin/auth/).
-     * Off by default: like PHP, the app sends no token, so these trust the shop id in the
-     * request. Turn on when the shop app's domain is pointed at this server.
+     * On by default for the installed app; set SHOP_LEGACY_ROUTES_ENABLED=false to disable.
+     * Like PHP, the app sends no token, so these trust the shop id in the request.
      */
     SHOP_LEGACY_PREFIX: z.string().default('/admin/auth'),
-    SHOP_LEGACY_ROUTES_ENABLED: bool(false),
+    SHOP_LEGACY_ROUTES_ENABLED: bool(true),
     CORS_ORIGINS: csv(''),
     TRUST_PROXY: bool(false),
     DB_HOST: z.string().min(1),

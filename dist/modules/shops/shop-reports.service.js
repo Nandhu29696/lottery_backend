@@ -127,8 +127,13 @@ function linesOf(game, f) {
         ? db('api_shop_digit_lines as l').join('lotterygames as dr', 'dr.id', 'l.draw_id')
         : db('api_shop_kubera_lines as l').join('kubera_lotterygames as dr', 'dr.id', 'l.draw_id');
     q.join('api_shops as s', 's.id', 'l.shop_id').whereBetween('dr.draw_date', [f.from, f.to]);
+    if (f.agentId !== undefined) {
+        q.join('api_shop_agent_assignments as owner', 'owner.shop_id', 's.id').where('owner.agent_id', f.agentId);
+    }
     if (f.shopId !== undefined)
         q.where('l.shop_id', f.shopId);
+    if (f.shopIds !== undefined)
+        q.whereIn('l.shop_id', f.shopIds);
     if (f.regionId !== undefined)
         q.where('s.region_id', f.regionId);
     if (f.areaId !== undefined)

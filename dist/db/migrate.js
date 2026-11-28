@@ -7,17 +7,35 @@
  *
  * Production (compiled): node dist/db/migrate.js latest
  */
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { env } from '../config/env.js';
 import { flushLogs, logger } from '../logging/logger.js';
 import { db } from './knex.js';
 const here = fileURLToPath(import.meta.url);
+const migrationsDirectory = path.join(path.dirname(here), 'migrations');
+const migrationExtension = path.extname(here);
+const migrationSource = {
+    async getMigrations() {
+        const files = await readdir(migrationsDirectory);
+        return files
+            .filter((file) => path.extname(file) === migrationExtension)
+            .sort()
+            .map((file) => ({
+            // Production and development must share the same history names.
+            name: `${path.basename(file, path.extname(file))}.js`,
+            path: path.join(migrationsDirectory, file),
+        }));
+    },
+    getMigrationName: (migration) => migration.name,
+    async getMigration(migration) {
+        return import(pathToFileURL(migration.path).href);
+    },
+};
 const config = {
-    directory: path.join(path.dirname(here), 'migrations'),
     tableName: env.DB_MIGRATIONS_TABLE,
-    // .ts when run through tsx, .js when run from dist/
-    loadExtensions: [path.extname(here)],
+    migrationSource,
 };
 async function main(command) {
     switch (command) {
@@ -35,7 +53,7 @@ async function main(command) {
             const [completed, pending] = await db.migrate.list(config);
             logger.info({
                 completed: completed.map((m) => m.name),
-                pending: pending.map((m) => m.file),
+                pending: pending.map((m) => m.name),
             }, 'migration status');
             break;
         }

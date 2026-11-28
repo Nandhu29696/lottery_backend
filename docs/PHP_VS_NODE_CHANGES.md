@@ -318,7 +318,7 @@ These are the screens of the PHP admin panel, now also available as `/api/v1/adm
 | 7.52 | Shop account report | Balance = sales − winnings of **digit** tickets only | Digit and Kubera tickets; at most 366 days per request | shop legacy / v1 | ✅ |
 | 7.53 | Shop counters and ledger | `shops.sales`, `shops.winning_amount` and `admin.Earned_amount` read-then-written on each sale (lost updates); one `transactions` row per sale keyed by shop id | No running counters: sales, winnings and balance are computed from the bills and lines. Shop sales do not touch `admin.Earned_amount` or `transactions` (those are the customer platform's; a shop id would clash with a customer id) | shop legacy / v1 | ✅ |
 | 7.54 | Shop prices per region | Each region has its own copy of the price tables (`3d_lottery.region_id`) | Shops sell at the admin prices (agent_id = 0) for now; whether regions really differ can only be seen in the export. Owner decision D10 | — | ⚠️ open |
-| 7.55 | Shop app sign-in | Mobile + first 6 characters of the Android id; no token | Same for the installed app (legacy routes off by default: `SHOP_LEGACY_ROUTES_ENABLED`). New token API `POST /api/v1/auth/shop/login` (mobile + device id) and `/api/v1/shop/…`, where the shop id comes from the token. The admin can move a shop to a new phone (new device id) | shop legacy / v1 | ✅ |
+| 7.55 | Shop app sign-in | Mobile + first 6 characters of the Android id; no token | Same for the installed app (legacy routes on by default; disable with `SHOP_LEGACY_ROUTES_ENABLED=false`). New token API `POST /api/v1/auth/shop/login` (mobile + device id) and `/api/v1/shop/…`, where the shop id comes from the token. The admin can move a shop to a new phone (new device id) | shop legacy / v1 | ✅ |
 
 ## 8. Scheduled jobs
 
@@ -358,4 +358,4 @@ PHP runs three cron URLs. Node runs the same work in one worker process (`npm ru
 | `JOBS_MODE`                     | `shadow` | Not a true/false switch: `off` / `shadow` (check the PHP cron only) / `live` (Node creates the draws and resets the earnings — only after the PHP cron is removed) |
 | `UPLOAD_ORPHAN_ACTION`          | `report` | `quarantine` moves unreferenced upload files to `UPLOAD_ROOT/_orphaned/<date>/`                                                                                    |
 | `RATE_LIMIT_STORE`              | `memory` | `redis` (with `REDIS_URL`): rate-limit counters shared by all API processes                                                                                        |
-| `SHOP_LEGACY_ROUTES_ENABLED`    | `false`  | Serve the installed Sri Chakra shop app's 20 endpoints at `SHOP_LEGACY_PREFIX` (`/admin/auth`); turn on when the shop app's domain points at this server |
+| `SHOP_LEGACY_ROUTES_ENABLED`    | `true`  | Serve the installed Sri Chakra shop app's 20 endpoints at `SHOP_LEGACY_PREFIX` (`/admin/auth`); set to `false` to disable |

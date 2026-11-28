@@ -17,6 +17,9 @@ const upiSchema = z
     upiId: z.string(),
     qrCodeUrl: z.string(),
     slot: z.string().openapi({ example: '06:00 PM - 08:00 PM' }),
+    dailyLimit: z.string(),
+    acceptedToday: z.string(),
+    remainingToday: z.string(),
 })
     .openapi('PaymentAccount');
 registry.registerPath({
@@ -43,7 +46,7 @@ registry.registerPath({
     method: 'get',
     path: '/api/v1/payment-accounts/current',
     tags: ['Wallet'],
-    summary: 'UPI account to pay a deposit into (rotates by time slot)',
+    summary: 'Enabled UPI account below its daily cap, preferring the current time slot',
     security: [{ bearerAuth: [] }],
     responses: {
         200: { description: 'Account', ...json(envelope(upiSchema)) },
@@ -69,6 +72,9 @@ contentRouter.get('/payment-accounts/current', authenticate, requireRole('custom
         upiId: account.upi_id,
         qrCodeUrl: account.qrCodeUrl,
         slot: account.slot,
+        dailyLimit: account.dailyLimit,
+        acceptedToday: account.acceptedToday,
+        remainingToday: account.remainingToday,
     });
 });
 //# sourceMappingURL=content.routes.js.map

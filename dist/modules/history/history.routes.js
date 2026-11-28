@@ -4,7 +4,7 @@ import { notFound } from '../../common/errors.js';
 import { legacyMoney } from '../../common/money.js';
 import { pageMeta, paginationQuery, toOffset } from '../../common/pagination.js';
 import { sendCreated, sendOk } from '../../common/response.js';
-import { currentTime, today } from '../../common/time.js';
+import { currentTime, isWithinMinutesBefore, today } from '../../common/time.js';
 import { validate } from '../../common/validate.js';
 import { notificationsRepository, supportRepository } from '../../db/repositories/engagement.repository.js';
 import { historyRepository } from '../../db/repositories/history.repository.js';
@@ -31,7 +31,12 @@ const kuberaQuery = paginationQuery.extend({
 const supportBody = z.object({ message: z.string().trim().min(1).max(1000) }).openapi('SupportRequest');
 for (const [path, summary, secured, request] of [
     ['/api/v1/me/tickets/digits', 'My digit tickets, one entry per draw', true, { query: paginationQuery }],
-    ['/api/v1/me/tickets/digits/{drawId}', 'My lines in one draw with result and winnings', true, { params: drawParam }],
+    [
+        '/api/v1/me/tickets/digits/{drawId}',
+        'My lines and winnings, with ticket summary and prior result in the final 10 minutes before a draw',
+        true,
+        { params: drawParam },
+    ],
     [
         '/api/v1/me/tickets/kubera',
         'My Kubera lines with status (scope: all, today, winning)',
@@ -143,6 +148,29 @@ historyRouter.get('/me/tickets/digits/:drawId', async (req, res) => {
         digitResultsRepository.findByDraw(drawId),
     ]);
     const winnings = lines.reduce((sum, l) => sum.plus(legacyMoney(l.winning_amount)), legacyMoney(0));
+    const drawAt = draw ? `${draw.draw_date} ${draw.draw_time}` : null;
+    const showPreDraw = drawAt !== null && isWithinMinutesBefore(drawAt, 10);
+    const previousResult = showPreDraw && draw
+        ? (await digitResultsRepository.listHistory(Number(draw.sub_category), 100)).find((candidate) => {
+            const candidateTime = `${candidate.draw_date} ${candidate.draw_time}`;
+            return candidateTime < `${draw.draw_date} ${draw.draw_time}`;
+        })
+        : undefined;
+    const preDraw = showPreDraw
+        ? {
+            drawAt: drawAt,
+            ticketLines: lines.length,
+            tickets: lines.reduce((total, line) => total + Number(line.count), 0),
+            spent: lines.reduce((total, line) => total.plus(legacyMoney(line.amount)), legacyMoney(0)).toFixed(2),
+            referenceResult: previousResult
+                ? {
+                    drawDate: previousResult.draw_date,
+                    drawTime: previousResult.draw_time,
+                    winningNumber: previousResult.winning_numbers,
+                }
+                : null,
+        }
+        : null;
     sendOk(res, {
         drawId,
         drawDate: draw?.draw_date ?? null,
@@ -150,6 +178,7 @@ historyRouter.get('/me/tickets/digits/:drawId', async (req, res) => {
         drawNo: lines[0]?.draw_no ?? null,
         winningNumber: result?.winning_numbers ?? null,
         totalWinnings: winnings.toFixed(2),
+        preDraw,
         lines: lines.map((l) => ({
             id: l.id,
             type: l.game_type,

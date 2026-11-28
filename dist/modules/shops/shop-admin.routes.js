@@ -7,7 +7,10 @@ import { addDays, today } from '../../common/time.js';
 import { validate } from '../../common/validate.js';
 import { principalOf } from '../../middleware/auth.js';
 import { adminArea, dateInput, documentRoutes, idParam, invalidField } from '../admin/admin-common.js';
+import { listAgents } from '../admin/agents-admin.service.js';
 import { toCsv } from '../reports/reports.service.js';
+import { assignShopToAgent } from './agent-shop.service.js';
+import { deleteShopPriceOverride, listShopPriceOverrides, saveShopPriceOverride } from './shop-pricing.service.js';
 import { shopBills, shopSalesSummary, shopTicketLines } from './shop-reports.service.js';
 import { deleteRegionOrArea, listAreas, listRegions, listShops, registerShop, saveArea, saveRegion, SHOP_STATUS, updateShop, } from './shops.service.js';
 /**
@@ -46,6 +49,18 @@ const shopPatch = z
         .openapi({ description: 'New device id after a phone change' }),
 })
     .refine((v) => Object.keys(v).length > 0, 'Nothing to change');
+const shopAgentBody = z.object({ agentId: z.number().int().positive().nullable() });
+const shopPriceBody = z.object({
+    scopeType: z.enum(['shop', 'area', 'region']),
+    scopeId: z.number().int().positive(),
+    subCategoryId: z.number().int().positive(),
+    gameType: z.enum(['1D', '2D', '3D', '4D', 'KUBERA']),
+    priceId: z.number().int().nonnegative().default(0),
+    ticketPrice: z
+        .string()
+        .regex(/^\d{1,8}(\.\d{1,2})?$/, 'Enter a non-negative price with at most 2 decimals')
+        .refine((v) => Number(v) > 0, 'Price must be greater than zero'),
+});
 const listQuery = paginationQuery.extend({
     q: z.string().trim().max(50).optional(),
     regionId: z.coerce.number().int().positive().optional(),
@@ -65,6 +80,7 @@ const reportBase = z.object({
 const summaryQuery = reportBase.extend({
     game: z.enum(['all', 'digits', 'kubera']).default('all'),
     group: z.enum(['shop', 'draw', 'day']).default('shop'),
+    agentId: z.coerce.number().int().positive().optional(),
 });
 const ticketsQuery = reportBase.merge(paginationQuery).extend({
     game: z.enum(['digits', 'kubera']).default('digits'),
@@ -106,6 +122,7 @@ documentRoutes('Shops', [
     { method: 'put', path: '/api/v1/admin/shop-areas/{id}', summary: 'Edit an area', params: idParam, body: areaBody },
     { method: 'delete', path: '/api/v1/admin/shop-areas/{id}', summary: 'Delete an unused area', params: idParam },
     { method: 'get', path: '/api/v1/admin/shops', summary: 'Shops with region, area and status', query: listQuery },
+    { method: 'get', path: '/api/v1/admin/shop-agents', summary: 'Agents available for shop assignment' },
     {
         method: 'post',
         path: '/api/v1/admin/shops',
@@ -118,6 +135,30 @@ documentRoutes('Shops', [
         summary: 'Edit a shop: name, region and area, activate / deactivate, new device id',
         params: idParam,
         body: shopPatch,
+    },
+    {
+        method: 'patch',
+        path: '/api/v1/admin/shops/{id}/agent',
+        summary: 'Assign one shop to an agent, or unassign it',
+        params: idParam,
+        body: shopAgentBody,
+    },
+    {
+        method: 'get',
+        path: '/api/v1/admin/shop-price-overrides',
+        summary: 'Shop, area and region ticket price overrides',
+    },
+    {
+        method: 'put',
+        path: '/api/v1/admin/shop-price-overrides',
+        summary: 'Create or update a location-specific shop ticket price',
+        body: shopPriceBody,
+    },
+    {
+        method: 'delete',
+        path: '/api/v1/admin/shop-price-overrides/{id}',
+        summary: 'Delete a location-specific shop ticket price',
+        params: idParam,
     },
     {
         method: 'get',
@@ -167,6 +208,9 @@ shopAdminRouter.get('/admin/shops', ...adminArea, async (req, res) => {
     const { rows, total } = await listShops(q, offset, limit);
     sendOk(res, rows, pageMeta(q, total));
 });
+shopAdminRouter.get('/admin/shop-agents', ...adminArea, async (_req, res) => {
+    sendOk(res, await listAgents());
+});
 shopAdminRouter.post('/admin/shops', ...adminArea, async (req, res) => {
     const body = validate(shopCreate, req.body);
     const actor = principalOf(req);
@@ -179,6 +223,21 @@ shopAdminRouter.patch('/admin/shops/:id', ...adminArea, async (req, res) => {
     const { id } = validate(idParam, req.params);
     const { deviceId, ...rest } = validate(shopPatch, req.body);
     sendOk(res, await updateShop(principalOf(req), id, { ...rest, ...(deviceId ? { resetDevice: deviceId } : {}) }));
+});
+shopAdminRouter.patch('/admin/shops/:id/agent', ...adminArea, async (req, res) => {
+    const { id } = validate(idParam, req.params);
+    const { agentId } = validate(shopAgentBody, req.body);
+    sendOk(res, await assignShopToAgent(id, agentId, principalOf(req)));
+});
+shopAdminRouter.get('/admin/shop-price-overrides', ...adminArea, async (_req, res) => {
+    sendOk(res, await listShopPriceOverrides());
+});
+shopAdminRouter.put('/admin/shop-price-overrides', ...adminArea, async (req, res) => {
+    sendOk(res, await saveShopPriceOverride(validate(shopPriceBody, req.body), principalOf(req)));
+});
+shopAdminRouter.delete('/admin/shop-price-overrides/:id', ...adminArea, async (req, res) => {
+    const { id } = validate(idParam, req.params);
+    sendOk(res, await deleteShopPriceOverride(id, principalOf(req)));
 });
 // Reports
 shopAdminRouter.get('/admin/shop-reports/summary', ...adminArea, async (req, res) => {

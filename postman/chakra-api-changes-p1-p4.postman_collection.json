@@ -4893,7 +4893,7 @@
     },
     {
       "name": "P4 — Installed shop app, legacy routes (new)",
-      "description": "The 20 PHP routes of the installed Sri Chakra app at `/admin/auth/…`. Served ONLY when `SHOP_LEGACY_ROUTES_ENABLED=true` (off by default). No token: the app sends the shop id.",
+      "description": "The 20 PHP routes of the installed Sri Chakra app at `/admin/auth/…`. Enabled by default; set `SHOP_LEGACY_ROUTES_ENABLED=false` to disable. No token: the app sends the shop id.",
       "item": [
         {
           "name": "POST /…shop-legacy/shop_login — Shop sign-in with mobile + device id (`unique_id`); refused while not activated",

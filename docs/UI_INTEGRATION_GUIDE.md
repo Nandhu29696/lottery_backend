@@ -25,7 +25,7 @@ For the UI team building the customer app, the admin panel, the agent panel and 
 | Shared server for the UI team (staging URL) | **Not yet** — deployment is the next backend phase. Until then the API runs on the backend developer's machine |
 | SMS for OTP | Not connected on development/staging: the OTP is written to the server log, and the fixed test code below works |
 | Online payment gateway | None: deposits are a UPI transfer plus an uploaded screenshot, approved by an admin (same as today) |
-| Sri Chakra shop app (installed version) | Its 20 PHP endpoints are served at `/admin/auth/…` with the same shapes, but **only when `SHOP_LEGACY_ROUTES_ENABLED=true`** (off until the owner moves the shop app to this server). A new shop app version should use the v1 shop API (section 6) |
+| Sri Chakra shop app (installed version) | Its 20 PHP endpoints are served at `/admin/auth/…` by default with the same shapes; set `SHOP_LEGACY_ROUTES_ENABLED=false` to disable them. A new shop app version should use the v1 shop API (section 6) |
 
 ## 3. Which API to use
 
@@ -306,7 +306,7 @@ Admin actions that change money ask for confirmation in the UI: declaring, corre
 
 - Import both Postman files and select the **Chakrayudha local** environment; set `baseUrl` to the server you were given.
 - Run the staff login request (admin or agent) or the customer OTP and verify requests in the **Auth** folder (OTP `000000`). For the shop API set `shopMobile` and `shopDeviceId` (an active shop) and run **Shop app → Shop sign-in**. The token is saved into the collection variables and used by every other request.
-- The **Legacy shop app** folders call `/admin/auth/…` and work only on a server with `SHOP_LEGACY_ROUTES_ENABLED=true`.
+- The **Legacy shop app** folders call `/admin/auth/…`; the routes are enabled by default and can be disabled with `SHOP_LEGACY_ROUTES_ENABLED=false`.
 - Every request has a saved example response to compare with.
 
 ## 12. Contact

@@ -13,6 +13,7 @@ import { digitUnitPrice, loadDigitPricing } from '../orders/digit-pricing.js';
 import { loadKuberaPricing } from '../orders/kubera-pricing.js';
 import { purchaseSlots } from '../orders/order.service.js';
 import { requireActiveShop } from './shops.service.js';
+import { resolveShopTicketPrice } from './shop-pricing.service.js';
 export const MAX_LINES_PER_BILL = 1000;
 export const MAX_COUNT_PER_LINE = 9999;
 // ---------------------------------------------------------------------------
@@ -50,6 +51,7 @@ const POSITIONS = {
     '3D': ['ABC'],
     '4D': ['ABCD'],
 };
+const isDigitType = (value) => Object.prototype.hasOwnProperty.call(POSITIONS, value);
 const KUBERA_POSITIONS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
 const lineError = (index, message) => new AppError(422, 'INVALID_TICKET', message, [{ path: `lines.${index}`, message }]);
 function checkCount(count, index) {
@@ -77,19 +79,65 @@ function assertOpen(window) {
 // ---------------------------------------------------------------------------
 // Bill handling inside the sale transaction
 // ---------------------------------------------------------------------------
-async function takeBill(trx, shopId, game, billNo) {
-    const bill = await trx('api_shop_bills').where({ game, bill_no: billNo }).forUpdate().first();
-    if (!bill || bill.shop_id !== shopId) {
+/** The lines of a sale in a fixed order, to recognise a retry of the same bill. */
+const digitSignature = (lines) => lines
+    .map((l) => `${l.game}|${l.position}|${l.number}|${l.count}|${l.priceId ?? ''}`)
+    .sort()
+    .join(';');
+const kuberaSignature = (lines) => lines
+    .map((l) => `KUBERA|${l.position}|${l.number}|${l.count}|`)
+    .sort()
+    .join(';');
+/**
+ * Retry safety: a bill already sold by this shop, for this draw, with exactly these lines
+ * is a retry of the same sale (for example after a timeout). It answers with the first
+ * receipt (`replayed: true`) and writes nothing. Any other request with a sold bill
+ * number is refused (BILL_ALREADY_SOLD).
+ */
+async function replayOf(exec, game, input, signature) {
+    const bill = await exec('api_shop_bills').where({ game, bill_no: input.billNo }).first();
+    if (!bill || bill.shop_id !== input.shopId || bill.status !== 'sold' || bill.draw_id !== input.drawId)
+        return null;
+    const stored = game === 'digits'
+        ? digitSignature((await exec('api_shop_digit_lines')
+            .where('bill_id', bill.id)
+            .select('game_type', 'position', 'number', 'count', 'price_id_3d', 'price_id_4d')).map((l) => ({
+            game: l.game_type,
+            position: l.position,
+            number: l.number,
+            count: l.count,
+            priceId: l.price_id_3d ?? l.price_id_4d,
+        })))
+        : kuberaSignature((await exec('api_shop_kubera_lines').where('bill_id', bill.id).select('position', 'number', 'count')));
+    if (stored !== signature)
+        return null;
+    return {
+        billNo: input.billNo,
+        drawId: input.drawId,
+        total: legacyMoney(bill.total).toFixed(2),
+        lineCount: Number(bill.line_count),
+        ticketCount: Number(bill.ticket_count),
+        soldAt: String(bill.sold_at),
+        replayed: true,
+    };
+}
+async function takeBill(trx, game, input, signature) {
+    const bill = await trx('api_shop_bills').where({ game, bill_no: input.billNo }).forUpdate().first();
+    if (!bill || bill.shop_id !== input.shopId) {
         throw new AppError(409, 'BILL_UNKNOWN', 'Invalid bill number; generate a new bill and try again');
     }
     if (bill.status !== 'reserved') {
+        // a parallel copy of the same request finished first
+        const replay = await replayOf(trx, game, input, signature);
+        if (replay)
+            return { replay };
         throw new AppError(409, 'BILL_ALREADY_SOLD', 'This bill number has already been used', {
-            billNo,
+            billNo: input.billNo,
             total: legacyMoney(bill.total).toFixed(2),
             soldAt: bill.sold_at,
         });
     }
-    return bill;
+    return { id: bill.id };
 }
 const deviceTime = (value) => value && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value) && DateTime.fromSQL(value).isValid ? value : null;
 async function metered(game, work) {
@@ -112,12 +160,17 @@ export async function sellDigitBill(input) {
     const draw = await db('lotterygames').where('id', input.drawId).first();
     if (!draw || String(draw.category) !== '1')
         throw notFound('Game not found');
+    // a retry of a bill already sold answers with its receipt, even after booking closed
+    const signature = digitSignature(input.lines.map((l) => ({ ...l, priceId: l.game === '3D' || l.game === '4D' ? (l.priceId ?? null) : null })));
+    const earlier = await replayOf(db, 'digits', input, signature);
+    if (earlier)
+        return earlier;
     assertOpen(bookingWindow({ drawDate: draw.draw_date, startTime: draw.start_time, endTime: draw.end_time }));
     const pricing = await loadDigitPricing(String(draw.sub_category), 0);
-    const priced = input.lines.map((line, index) => {
-        const positions = POSITIONS[line.game];
-        if (!positions)
+    const priced = await Promise.all(input.lines.map(async (line, index) => {
+        if (!isDigitType(line.game))
             throw lineError(index, `Unknown game type ${line.game}`);
+        const positions = POSITIONS[line.game];
         if (!positions.includes(line.position))
             throw lineError(index, `Position ${line.position} is not valid for ${line.game}`);
         if (!/^\d+$/.test(line.number))
@@ -128,7 +181,10 @@ export async function sellDigitBill(input) {
         const tier = line.game === '3D' || line.game === '4D' ? (line.priceId ?? null) : null;
         if ((line.game === '3D' || line.game === '4D') && tier === null)
             throw lineError(index, `${line.game} needs a price type`);
-        const unit = digitUnitPrice(pricing, line.game, tier);
+        const basePrice = digitUnitPrice(pricing, line.game, tier);
+        const unit = basePrice
+            ? await resolveShopTicketPrice(input.shopId, Number(draw.sub_category), line.game, tier ?? 0, basePrice)
+            : null;
         if (!unit || !unit.greaterThan(0))
             throw lineError(index, `${line.game} is not on sale for this game`);
         if (line.unitPrice && !line.unitPrice.equals(unit))
@@ -140,11 +196,13 @@ export async function sellDigitBill(input) {
             unit,
             amount: unit.times(line.count),
         };
-    });
+    }));
     const total = sum(priced.map((l) => l.amount));
     const tickets = priced.reduce((n, l) => n + l.count, 0);
     const receipt = await metered('digits', () => withTransaction(async (trx) => {
-        const bill = await takeBill(trx, input.shopId, 'digits', input.billNo);
+        const bill = await takeBill(trx, 'digits', input, signature);
+        if ('replay' in bill)
+            return bill.replay;
         await requireActiveShop(input.shopId, trx, true);
         await assertWithinExposure(trx, 'digits', draw, priced.map((l) => ({
             game: l.game,
@@ -196,7 +254,13 @@ export async function sellDigitBill(input) {
         action: 'shop.sale.digits',
         actor: { type: 'shop', id: input.shopId },
         entity: { type: 'lotterygames', id: draw.id },
-        details: { billNo: receipt.billNo, total: receipt.total, lines: receipt.lineCount, tickets: receipt.ticketCount },
+        details: {
+            billNo: receipt.billNo,
+            total: receipt.total,
+            lines: receipt.lineCount,
+            tickets: receipt.ticketCount,
+            replayed: Boolean(receipt.replayed),
+        },
     });
     return receipt;
 }
@@ -209,8 +273,15 @@ export async function sellKuberaBill(input) {
     const draw = await db('kubera_lotterygames').where('id', input.drawId).first();
     if (!draw)
         throw notFound('No Game Found');
+    const signature = kuberaSignature(input.lines);
+    const earlier = await replayOf(db, 'kubera', input, signature);
+    if (earlier)
+        return earlier;
     assertOpen(kuberaBookingWindow({ drawDate: draw.draw_date, endTime: draw.end_time }));
-    const { unitPrice } = await loadKuberaPricing(String(draw.sub_category), 0);
+    const { unitPrice: basePrice } = await loadKuberaPricing(String(draw.sub_category), 0);
+    const unitPrice = basePrice
+        ? await resolveShopTicketPrice(input.shopId, Number(draw.sub_category), 'KUBERA', 0, basePrice)
+        : null;
     if (!unitPrice || !unitPrice.greaterThan(0))
         throw new AppError(409, 'NOT_ON_SALE', 'Kubera is not on sale for this game');
     const priced = input.lines.map((line, index) => {
@@ -226,7 +297,9 @@ export async function sellKuberaBill(input) {
     const total = sum(priced.map((l) => l.amount));
     const tickets = priced.reduce((n, l) => n + l.count, 0);
     const receipt = await metered('kubera', () => withTransaction(async (trx) => {
-        const bill = await takeBill(trx, input.shopId, 'kubera', input.billNo);
+        const bill = await takeBill(trx, 'kubera', input, signature);
+        if ('replay' in bill)
+            return bill.replay;
         await requireActiveShop(input.shopId, trx, true);
         await assertWithinExposure(trx, 'kubera', draw, priced.map((l) => ({ game: 'KUBERA', position: l.position, number: l.number, count: l.count })));
         const soldAt = currentDateTime();
@@ -268,7 +341,13 @@ export async function sellKuberaBill(input) {
         action: 'shop.sale.kubera',
         actor: { type: 'shop', id: input.shopId },
         entity: { type: 'kubera_lotterygames', id: draw.id },
-        details: { billNo: receipt.billNo, total: receipt.total, lines: receipt.lineCount, tickets: receipt.ticketCount },
+        details: {
+            billNo: receipt.billNo,
+            total: receipt.total,
+            lines: receipt.lineCount,
+            tickets: receipt.ticketCount,
+            replayed: Boolean(receipt.replayed),
+        },
     });
     return receipt;
 }

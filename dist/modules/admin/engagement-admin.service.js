@@ -8,6 +8,7 @@ import { db } from '../../db/knex.js';
 import { withTransaction } from '../../db/transaction.js';
 import { uploadUrl } from '../content/content.service.js';
 import { audit, invalidField } from './admin-common.js';
+import { listPaymentAccountsWithUsage } from '../wallet/payment-accounts.service.js';
 /**
  * Banners, UPI payment accounts, notifications and support requests
  * (PHP Banner, Upi, Notification, Support controllers).
@@ -121,7 +122,14 @@ const upiView = (u) => ({
     qrCodeUrl: u.upi_qr_code ? uploadUrl(env.UPLOAD_DIR_QR, u.upi_qr_code) : null,
 });
 export async function listPaymentAccounts() {
-    return (await db('upi_details').orderBy('id')).map(upiView);
+    return (await listPaymentAccountsWithUsage()).map((account) => ({
+        ...upiView(account),
+        enabled: account.enabled === 1,
+        dailyLimit: account.dailyLimit,
+        acceptedToday: account.acceptedToday,
+        remainingToday: account.remainingToday,
+        limitReached: account.limitReached,
+    }));
 }
 async function storeQr(file) {
     return (await storeUpload(file, env.UPLOAD_DIR_QR, encryptedName, env.UPLOAD_ALLOWED_IMAGE_TYPES)).fileName;
@@ -132,11 +140,43 @@ export async function createPaymentAccount(input, qr, actor) {
     const row = { name: input.name, upi_id: input.upiId, time_slot: input.timeSlot, upi_qr_code: await storeQr(qr) };
     const id = await withTransaction(async (trx) => {
         const [newId] = await trx('upi_details').insert(row);
+        const enabledAccount = await trx('upi_details as u')
+            .join('api_payment_account_settings as s', 's.account_id', 'u.id')
+            .where('u.time_slot', input.timeSlot)
+            .where('s.enabled', 1)
+            .first('u.id');
+        await trx('api_payment_account_settings').insert({
+            account_id: Number(newId),
+            enabled: enabledAccount ? 0 : 1,
+            daily_limit: '100000.00',
+        });
         await audit(actor, 'admin.payment_account.create', { type: 'upi_details', id: Number(newId) }, { after: row }, trx);
         return Number(newId);
     });
     cache.invalidate('upi:accounts');
     return upiView({ id, ...row });
+}
+export async function setPaymentAccountEnabled(id, enabled, actor) {
+    await withTransaction(async (trx) => {
+        const account = await trx('upi_details').where('id', id).forUpdate().first();
+        if (!account)
+            throw notFound('Payment account not found');
+        const settings = await trx('api_payment_account_settings').where('account_id', id).forUpdate().first();
+        if (!settings) {
+            await trx('api_payment_account_settings').insert({
+                account_id: id,
+                enabled: enabled ? 1 : 0,
+                daily_limit: '100000.00',
+            });
+        }
+        else {
+            await trx('api_payment_account_settings')
+                .where('account_id', id)
+                .update({ enabled: enabled ? 1 : 0 });
+        }
+        await audit(actor, enabled ? 'admin.payment_account.enable' : 'admin.payment_account.disable', { type: 'upi_details', id }, { before: { enabled: Number(settings?.enabled ?? 0) === 1 }, after: { enabled } }, trx);
+    });
+    return { id, enabled };
 }
 export async function updatePaymentAccount(id, input, qr, actor) {
     const qrFile = qr ? await storeQr(qr) : undefined;

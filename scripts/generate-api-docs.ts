@@ -168,7 +168,7 @@ const LEGACY: [string, string, string, 'form' | 'multipart' | 'query'][] = [
   ['Legacy app: history', '/submit_support_request', 'Send a support message', 'form'],
 ];
 
-/** Plan P4: the installed Sri Chakra shop app (served only when SHOP_LEGACY_ROUTES_ENABLED). */
+/** Plan P4: the installed Sri Chakra shop app (served when SHOP_LEGACY_ROUTES_ENABLED). */
 const S = env.SHOP_LEGACY_PREFIX;
 const SHOP_LEGACY: [string, string, string, 'form' | 'json' | 'query'][] = [
   [
@@ -863,7 +863,7 @@ const collection = {
     _postman_id: randomUUID(),
     name: 'Chakrayudha Lottery API (Node.js)',
     description: [
-      'All endpoints of the Node.js backend: `/api/v1` (token-secured), the PHP-compatible legacy routes the current customer Android app calls, and the legacy routes of the Sri Chakra shop app (served only when `SHOP_LEGACY_ROUTES_ENABLED=true`).',
+      'All endpoints of the Node.js backend: `/api/v1` (token-secured), the PHP-compatible legacy routes the current customer Android app calls, and the legacy routes of the Sri Chakra shop app (enabled by default; set `SHOP_LEGACY_ROUTES_ENABLED=false` to disable).',
       '',
       '**Start here:** set `baseUrl` (and the login variables), then run **Auth → Staff login** (admin), **Auth → Staff login (agent)** and **Auth → Request OTP / Verify OTP** (customer) and **Shop app → Shop sign-in** (an active shop: `shopMobile` + `shopDeviceId`). The test scripts store the tokens in collection variables.',
       '',
@@ -1037,7 +1037,7 @@ md.push(
   `| Legacy API | \`${L}/…\` — the routes the current Android app calls, same request fields and response bodies as PHP; form fields (\`application/x-www-form-urlencoded\` or multipart); always HTTP 200 with \`status\` in the body (except 5xx) |`,
   '| Authentication (v1) | `Authorization: Bearer <accessToken>`. Customers: `POST /api/v1/auth/customer/otp` → `POST /api/v1/auth/customer/otp/verify`. Admins, staff (manager, finance) and agents: `POST /api/v1/auth/staff/login` — the response lists the `roles` and `permissions` of the caller. Access tokens last 15 min; renew with `POST /api/v1/auth/refresh` (refresh tokens are single-use, 30 days) |',
   '| Authentication (legacy) | None — the app sends `user_id` (PHP behaviour, see security review) |',
-  `| Shop app legacy API | \`${S}/…\` — routes of the installed Sri Chakra shop app (plan P4): PHP request fields and response bodies; form fields, except the bulk sales which are JSON; always HTTP 200 with \`status\` in the body. **Served only when \`SHOP_LEGACY_ROUTES_ENABLED=true\`** (off by default: the app sends no token, only the shop id) |`,
+  `| Shop app legacy API | \`${S}/…\` — routes of the installed Sri Chakra shop app (plan P4): PHP request fields and response bodies; form fields, except the bulk sales which are JSON; always HTTP 200 with \`status\` in the body. **Enabled by default** (set \`SHOP_LEGACY_ROUTES_ENABLED=false\` to disable; the app sends no token, only the shop id) |`,
   '| Authentication (shops, v1) | `POST /api/v1/auth/shop/login` `{ mobile, deviceId }` (active shops only) → Bearer tokens for `/api/v1/shop/…`; the shop id always comes from the token |',
   '| Success (v1) | `{ "success": true, "data": …, "meta": { "page", "limit", "total", "totalPages" } }` (`meta` on paginated lists) |',
   '| Error (v1) | `{ "success": false, "error": { "code", "message", "details", "requestId" } }` with HTTP 400/401/403/404/409/422/429/503 |',

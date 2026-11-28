@@ -251,7 +251,9 @@ export async function shopLogin(mobile, deviceId) {
 export async function listShops(filter, offset, limit) {
     const base = db('api_shops as s')
         .leftJoin('api_shop_regions as r', 'r.id', 's.region_id')
-        .leftJoin('api_shop_areas as a', 'a.id', 's.area_id');
+        .leftJoin('api_shop_areas as a', 'a.id', 's.area_id')
+        .leftJoin('api_shop_agent_assignments as owner', 'owner.shop_id', 's.id')
+        .leftJoin('agents as agent', 'agent.id', 'owner.agent_id');
     if (filter.regionId !== undefined)
         base.where('s.region_id', filter.regionId);
     if (filter.areaId !== undefined)
@@ -265,7 +267,7 @@ export async function listShops(filter, offset, limit) {
     const total = Number((await base.clone().count({ n: '*' }).first())?.n ?? 0);
     const rows = await base
         .clone()
-        .select('s.id', 's.shop_name as shopName', 's.mobile', 's.unique_name as uniqueName', 's.region_id as regionId', 'r.name as regionName', 's.area_id as areaId', 'a.name as areaName', 's.status', 's.status_reason as statusReason', 's.created_at as createdAt', 's.last_login_at as lastLoginAt', 's.legacy_id as legacyId')
+        .select('s.id', 's.shop_name as shopName', 's.mobile', 's.unique_name as uniqueName', 's.region_id as regionId', 'r.name as regionName', 's.area_id as areaId', 'a.name as areaName', 'owner.agent_id as agentId', 'agent.name as agentName', 's.status', 's.status_reason as statusReason', 's.created_at as createdAt', 's.last_login_at as lastLoginAt', 's.legacy_id as legacyId')
         .orderBy('s.id', 'desc')
         .offset(offset)
         .limit(limit);

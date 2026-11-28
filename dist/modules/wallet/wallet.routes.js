@@ -2,24 +2,26 @@ import { createReadStream } from 'node:fs';
 import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { Router } from 'express';
+import { DateTime } from 'luxon';
 import { z } from 'zod';
-import { AppError, notFound, validationFailed } from '../../common/errors.js';
+import { AppError, forbidden, notFound, validationFailed } from '../../common/errors.js';
 import { legacyMoney, money } from '../../common/money.js';
 import { pageMeta, paginationQuery, toOffset } from '../../common/pagination.js';
 import { sendCreated, sendOk } from '../../common/response.js';
+import { currentDateTime } from '../../common/time.js';
 import { singleFile, storeUpload } from '../../common/uploads.js';
 import { validate } from '../../common/validate.js';
 import { env } from '../../config/env.js';
 import { db } from '../../db/knex.js';
 import { bankAccountsRepository } from '../../db/repositories/identity.repository.js';
-import { upiAccountsRepository } from '../../db/repositories/wallet.repository.js';
 import { ErrorResponse, registry } from '../../docs/openapi.js';
 import { walletLimiter } from '../../middleware/rate-limit.js';
 import { authenticate, principalOf, requireRole } from '../../middleware/auth.js';
-import { adminArea } from '../access/guard.js';
+import { accessOfRequest, adminArea } from '../access/guard.js';
 import { uploadUrl } from '../content/content.service.js';
 import { withIdempotency } from '../orders/idempotency.js';
-import { addBankAccount, assertWithdrawalLimits, createDepositRequest, decideDeposit, decideWithdrawal, getProfile, listDeposits, listTransactions, listWithdrawals, requestWithdrawal, updateBankAccount, updateProfile, } from './wallet.service.js';
+import { listPaymentAccountsWithUsage } from './payment-accounts.service.js';
+import { addBankAccount, assertWithdrawalLimits, createDepositRequest, decideDeposit, decideWithdrawal, extendDepositExpiry, getProfile, listDeposits, listTransactions, listWithdrawals, requestWithdrawal, updateBankAccount, updateProfile, } from './wallet.service.js';
 /** /api/v1/me (customer) and /api/v1/admin/{deposits,withdrawals} (admin). */
 const amountString = z
     .string()
@@ -61,10 +63,19 @@ const transactionQuery = paginationQuery.extend({
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 const depositDecision = z.object({ decision: z.enum(['accept', 'reject']) }).openapi('DepositDecision');
 const withdrawalDecision = z.object({ decision: z.enum(['complete', 'fail']) }).openapi('WithdrawalDecision');
-const depositStatus = { pending: 0, accepted: 1, rejected: 2 };
-const depositStatusName = (s) => (s === 1 ? 'accepted' : s === 2 ? 'rejected' : 'pending');
-const adminDepositQuery = paginationQuery.extend({ status: z.enum(['pending', 'accepted', 'rejected']).optional() });
+const depositStatusName = (s, expiresAt) => s === 1 ? 'accepted' : s === 2 ? 'rejected' : expiresAt && expiresAt <= currentDateTime() ? 'expired' : 'pending';
+const adminDepositQuery = paginationQuery.extend({
+    status: z.enum(['pending', 'accepted', 'rejected', 'expired']).optional(),
+});
 const adminWithdrawalQuery = paginationQuery.extend({ status: z.enum(['Pending', 'Completed', 'Failed']).optional() });
+const depositExpiry = z
+    .object({
+    expiresAt: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+        .refine((value) => DateTime.fromSQL(value, { zone: 'Asia/Kolkata' }).isValid, 'Invalid expiry date/time'),
+})
+    .openapi('DepositExpiry');
 // ---------------------------------------------------------------------------
 // OpenAPI
 // ---------------------------------------------------------------------------
@@ -107,6 +118,13 @@ const paths = [
         'Admin: wallet',
         'Accept (credits the stored amount) or reject a pending deposit',
         { params: idParam, body: json(depositDecision) },
+    ],
+    [
+        '/api/v1/admin/deposits/{id}/expiry',
+        'patch',
+        'Admin: wallet',
+        'Extend or override a pending deposit expiry (super admin only)',
+        { params: idParam, body: json(depositExpiry) },
     ],
     [
         '/api/v1/admin/deposits/{id}/proof',
@@ -231,8 +249,9 @@ walletRouter.get('/me/deposits', async (req, res) => {
         amount: legacyMoney(r.amount).toFixed(2),
         upiTransactionId: r.transactionId,
         accountId: r.account_id,
-        status: depositStatusName(r.status),
+        status: depositStatusName(r.status, r.expires_at),
         createdAt: r.created_at,
+        expiresAt: r.expires_at,
     })), pageMeta(page, Number(total?.n ?? 0)));
 });
 walletRouter.post('/me/deposits', walletLimiter, singleFile('proof'), async (req, res) => {
@@ -246,8 +265,13 @@ walletRouter.post('/me/deposits', walletLimiter, singleFile('proof'), async (req
     }
     if (!req.file)
         throw validationFailed([{ path: 'proof', message: 'A payment screenshot is required' }]);
-    if (!(await upiAccountsRepository.list()).some((a) => a.id === body.accountId)) {
+    const account = (await listPaymentAccountsWithUsage()).find((a) => a.id === body.accountId);
+    if (!account)
         throw validationFailed([{ path: 'accountId', message: 'Unknown payment account' }]);
+    if (account.enabled !== 1 || account.limitReached || amount.greaterThan(account.remainingToday)) {
+        throw validationFailed([
+            { path: 'accountId', message: 'This payment account is disabled or has insufficient daily limit remaining.' },
+        ]);
     }
     const proof = await storeUpload(req.file, env.UPLOAD_DIR_PAYMENT_PROOFS, 'proof_', env.UPLOAD_ALLOWED_PROOF_TYPES);
     const id = await createDepositRequest({
@@ -293,7 +317,7 @@ walletRouter.use('/admin/withdrawals', ...adminArea);
 walletRouter.get('/admin/deposits', async (req, res) => {
     const query = validate(adminDepositQuery, req.query);
     const [rows, total] = await listDeposits({
-        status: query.status === undefined ? undefined : depositStatus[query.status],
+        status: query.status,
         ...toOffset(query),
     });
     sendOk(res, rows.map((r) => ({
@@ -305,14 +329,23 @@ walletRouter.get('/admin/deposits', async (req, res) => {
         upiTransactionId: r.transactionId,
         accountId: r.account_id,
         hasProof: Boolean(r.payment_proof),
-        status: depositStatusName(r.status),
+        status: depositStatusName(r.status, r.expires_at),
         createdAt: r.created_at,
+        expiresAt: r.expires_at,
     })), pageMeta(query, Number(total?.n ?? 0)));
 });
 walletRouter.put('/admin/deposits/:id', async (req, res) => {
     const { id } = validate(idParam, req.params);
     const { decision } = validate(depositDecision, req.body);
     sendOk(res, await decideDeposit(id, decision, principalOf(req)));
+});
+walletRouter.patch('/admin/deposits/:id/expiry', async (req, res) => {
+    if (!accessOfRequest(req).roles.some((role) => role.key === 'super_admin')) {
+        throw forbidden('Only a super admin can change deposit expiry.');
+    }
+    const { id } = validate(idParam, req.params);
+    const { expiresAt } = validate(depositExpiry, req.body);
+    sendOk(res, await extendDepositExpiry(id, expiresAt, principalOf(req)));
 });
 /** Payment proofs are private (PHP served them publicly from /uploads/payment_proofs). */
 walletRouter.get('/admin/deposits/:id/proof', async (req, res) => {

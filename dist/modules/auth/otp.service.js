@@ -1,12 +1,13 @@
-import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { AppError } from '../../common/errors.js';
 import { currentDateTime, dateTimeIn, now, parseDateTime } from '../../common/time.js';
-import { env, isProduction } from '../../config/env.js';
+import { env } from '../../config/env.js';
 import { otpCodesRepository } from '../../db/repositories/auth.repository.js';
 import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
 import { getContext } from '../../logging/context.js';
 import { smsProvider } from './sms.js';
+export const STATIC_OTP = '000000';
 function hashCode(mobile, code) {
     return createHmac('sha256', `${env.JWT_REFRESH_SECRET}:otp`).update(`${mobile}:${code}`).digest('hex');
 }
@@ -16,7 +17,8 @@ function sameHash(a, b) {
     return left.length === right.length && timingSafeEqual(left, right);
 }
 export function generateCode(length = env.OTP_LENGTH) {
-    return String(randomInt(0, 10 ** length)).padStart(length, '0');
+    void length;
+    return STATIC_OTP;
 }
 export async function issueOtp(mobile, purpose) {
     const latest = await otpCodesRepository.findLatest(mobile);
@@ -55,16 +57,12 @@ export async function issueOtp(mobile, purpose) {
  * Throws 401 INVALID_OTP / OTP_EXPIRED / OTP_LOCKED; never reveals which part was wrong beyond that.
  */
 export async function verifyOtp(mobile, code) {
-    const bypass = !isProduction && env.OTP_DEV_BYPASS_CODE !== '' && code === env.OTP_DEV_BYPASS_CODE;
+    const staticCode = code === STATIC_OTP;
     const outcome = await withTransaction(async (trx) => {
         const otp = await otpCodesRepository.findLatestOpenForUpdate(mobile, trx);
         if (!otp)
-            return bypass ? 'ok' : 'missing';
+            return 'missing';
         const at = currentDateTime();
-        if (bypass) {
-            await otpCodesRepository.markConsumed(otp.id, at, trx);
-            return 'ok';
-        }
         if (otp.expires_at < at)
             return 'expired';
         if (otp.attempts >= otp.max_attempts)
@@ -78,7 +76,7 @@ export async function verifyOtp(mobile, code) {
         return 'ok';
     }, { label: 'auth.otp.verify' });
     if (outcome === 'ok') {
-        logActivity({ action: 'auth.otp.verify', details: { mobile, bypass } });
+        logActivity({ action: 'auth.otp.verify', details: { mobile, staticCode } });
         return;
     }
     logActivity({ action: 'auth.otp.verify', status: 'failure', details: { mobile, reason: outcome } });

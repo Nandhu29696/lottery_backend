@@ -15,6 +15,7 @@ import { commissionReport, getCommissions, listPayouts } from './agents-admin.se
 import { kuberaPricePatch, priceTableBody } from './catalogue-admin.routes.js';
 import { getPriceTable, listKuberaPrices, listPriceTables, updateKuberaPrice, updatePriceTable, } from './catalogue-admin.service.js';
 import { listAllTransactions, listUsers } from './customers-admin.service.js';
+import { assignedShopReport, listAssignedShops } from '../shops/agent-shop.service.js';
 /**
  * /api/v1/agent — agent self-service (PHP Agent controller): own customers, own
  * price tables (edit only), own commission rules, earned history and payouts.
@@ -47,6 +48,12 @@ const ownTicketsQuery = paginationQuery.extend({
     status: z.enum(['won', 'lost', 'waiting']).optional(),
 });
 const buyersQuery = z.object({ ...periodShape, game: z.enum(['all', 'digits', 'kubera']).default('all') });
+const ownShopReportQuery = z.object({
+    from: dateInput.optional(),
+    to: dateInput.optional(),
+    shopId: z.coerce.number().int().positive().optional(),
+    format: z.enum(['json', 'csv']).default('json'),
+});
 /** The period of an agent report: defaults to the last 30 days, at most 366 days. */
 function period(query) {
     const to = query.to ?? today();
@@ -104,6 +111,13 @@ documentRoutes('Agent', [
         summary: 'Wallet transactions of my customers (PHP Agent → User Management → Transactions)',
         query: ownTransactionQuery,
     },
+    { method: 'get', path: '/api/v1/agent/shops', summary: 'Shops assigned to me, with region, area and activity' },
+    {
+        method: 'get',
+        path: '/api/v1/agent/shop-reports/summary',
+        summary: 'Sales, winnings and balance for my assigned shops or one selected shop',
+        query: ownShopReportQuery,
+    },
 ]);
 export const agentSelfRouter = Router();
 agentSelfRouter.use([
@@ -116,6 +130,8 @@ agentSelfRouter.use([
     '/agent/transactions',
     '/agent/tickets',
     '/agent/buyers',
+    '/agent/shops',
+    '/agent/shop-reports',
 ], ...agentOnly);
 agentSelfRouter.get('/agent/users', async (req, res) => {
     const query = validate(userQuery, req.query);
@@ -228,5 +244,32 @@ agentSelfRouter.get('/agent/buyers', async (req, res) => {
         ]));
     }
     sendOk(res, report);
+});
+agentSelfRouter.get('/agent/shops', async (req, res) => {
+    sendOk(res, await listAssignedShops(principalOf(req).id));
+});
+agentSelfRouter.get('/agent/shop-reports/summary', async (req, res) => {
+    const query = validate(ownShopReportQuery, req.query);
+    const { from, to } = period(query);
+    const report = await assignedShopReport(principalOf(req).id, { from, to, shopId: query.shopId });
+    if (query.format === 'csv') {
+        return sendCsv(res, `my-shop-report-${from}-${to}`, ['Shop id', 'Shop', 'Region', 'Area', 'Date', 'Game', 'Sales', 'Winnings', 'Balance', 'Tickets', 'Bills'], report.rows.map((r) => {
+            const row = r;
+            return [
+                row.shopId ?? null,
+                row.shopName ?? '',
+                row.regionName ?? '',
+                row.areaName ?? '',
+                row.drawDate ?? '',
+                row.game ?? 'all',
+                row.sales ?? '0.00',
+                row.winnings ?? '0.00',
+                row.balance ?? '0.00',
+                row.tickets ?? 0,
+                row.bills ?? 0,
+            ];
+        }));
+    }
+    sendOk(res, { from, to, ...report });
 });
 //# sourceMappingURL=agent-self.routes.js.map
