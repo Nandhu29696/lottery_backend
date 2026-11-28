@@ -28,12 +28,13 @@ import { accountsReportsRouter } from './modules/reports/accounts-reports.routes
 import { paybackRouter } from './modules/payback/payback.routes.js';
 import { resultSourceRouter } from './modules/results/result-source.routes.js';
 import { exposureRouter } from './modules/exposure/exposure.routes.js';
-import { shopAdminRouter } from './modules/shops/shop-admin.routes.js';
+import { shopAdminRouter, shopLocationPublicRouter } from './modules/shops/shop-admin.routes.js';
 import { shopSelfRouter } from './modules/shops/shop-self.routes.js';
 /** /api/v1 — versioned, token-secured API. Modules are added here phase by phase. */
 export function createV1Router() {
     const router = Router();
     router.use('/auth', authRouter);
+    router.use(shopLocationPublicRouter);
     // Phase A1: every /admin request is checked here (permissions of the caller's roles, policy.ts)
     router.use('/admin', ...adminGuard);
     router.use(catalogueRouter);

@@ -130,6 +130,10 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
   });
 
   it('regions and areas are managed by the admin and listed to the app', async () => {
+    expect((await request(app).get('/api/v1/admin/shop-regions')).status).toBe(200);
+    expect((await request(app).get('/api/v1/admin/shop-areas')).status).toBe(200);
+    expect((await request(app).post('/api/v1/admin/shop-regions').send({ name: REGION })).status).toBe(401);
+
     const region = await api('post', '/admin/shop-regions').send({ name: REGION });
     expect(region.status).toBe(201);
     ids.region = region.body.data.id;

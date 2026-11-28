@@ -114,6 +114,7 @@ interface RouteDoc {
   method: Method;
   path: string;
   summary: string;
+  public?: boolean;
   params?: z.ZodObject;
   query?: z.ZodObject;
   body?: z.ZodType;
@@ -136,7 +137,7 @@ export function documentRoutes(tag: string, routes: RouteDoc[]): void {
       path: route.path,
       tags: [tag],
       summary: route.summary,
-      security: [{ bearerAuth: [] }],
+      security: route.public ? [] : [{ bearerAuth: [] }],
       request,
       responses: {
         [route.created ? 201 : 200]: route.csv

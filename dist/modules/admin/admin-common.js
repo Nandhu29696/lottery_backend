@@ -94,7 +94,7 @@ export function documentRoutes(tag, routes) {
             path: route.path,
             tags: [tag],
             summary: route.summary,
-            security: [{ bearerAuth: [] }],
+            security: route.public ? [] : [{ bearerAuth: [] }],
             request,
             responses: {
                 [route.created ? 201 : 200]: route.csv

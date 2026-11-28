@@ -107,7 +107,12 @@ const sendCsv = (res, file, header, rows) => void res
     .attachment(`${file}.csv`)
     .send(toCsv(header, rows));
 documentRoutes('Shops', [
-    { method: 'get', path: '/api/v1/admin/shop-regions', summary: 'Shop regions with their number of areas and shops' },
+    {
+        method: 'get',
+        path: '/api/v1/admin/shop-regions',
+        summary: 'Shop regions with their number of areas and shops (public)',
+        public: true,
+    },
     { method: 'post', path: '/api/v1/admin/shop-regions', summary: 'Add a region', body: regionBody },
     {
         method: 'put',
@@ -117,7 +122,13 @@ documentRoutes('Shops', [
         body: regionBody,
     },
     { method: 'delete', path: '/api/v1/admin/shop-regions/{id}', summary: 'Delete an unused region', params: idParam },
-    { method: 'get', path: '/api/v1/admin/shop-areas', summary: 'Areas (of one region)', query: areaQuery },
+    {
+        method: 'get',
+        path: '/api/v1/admin/shop-areas',
+        summary: 'Areas (of one region; public)',
+        query: areaQuery,
+        public: true,
+    },
     { method: 'post', path: '/api/v1/admin/shop-areas', summary: 'Add an area', body: areaBody },
     { method: 'put', path: '/api/v1/admin/shop-areas/{id}', summary: 'Edit an area', params: idParam, body: areaBody },
     { method: 'delete', path: '/api/v1/admin/shop-areas/{id}', summary: 'Delete an unused area', params: idParam },
@@ -180,8 +191,10 @@ documentRoutes('Shops', [
     },
 ]);
 export const shopAdminRouter = Router();
-// Regions and areas
-shopAdminRouter.get('/admin/shop-regions', ...adminArea, async (_req, res) => sendOk(res, await listRegions()));
+export const shopLocationPublicRouter = Router();
+// Read-only location lists are also used before a shop/admin session is available.
+shopLocationPublicRouter.get('/admin/shop-regions', async (_req, res) => sendOk(res, await listRegions()));
+shopLocationPublicRouter.get('/admin/shop-areas', async (req, res) => sendOk(res, await listAreas(validate(areaQuery, req.query).regionId)));
 shopAdminRouter.post('/admin/shop-regions', ...adminArea, async (req, res) => sendCreated(res, await saveRegion(principalOf(req), validate(regionBody, req.body))));
 shopAdminRouter.put('/admin/shop-regions/:id', ...adminArea, async (req, res) => {
     const { id } = validate(idParam, req.params);
@@ -191,7 +204,6 @@ shopAdminRouter.delete('/admin/shop-regions/:id', ...adminArea, async (req, res)
     await deleteRegionOrArea(principalOf(req), 'region', validate(idParam, req.params).id);
     res.status(204).end();
 });
-shopAdminRouter.get('/admin/shop-areas', ...adminArea, async (req, res) => sendOk(res, await listAreas(validate(areaQuery, req.query).regionId)));
 shopAdminRouter.post('/admin/shop-areas', ...adminArea, async (req, res) => sendCreated(res, await saveArea(principalOf(req), validate(areaBody, req.body))));
 shopAdminRouter.put('/admin/shop-areas/:id', ...adminArea, async (req, res) => {
     const { id } = validate(idParam, req.params);
