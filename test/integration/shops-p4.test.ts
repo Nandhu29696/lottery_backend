@@ -144,6 +144,15 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     expect((await api('get', '/admin/shop-regions')).body.data).toContainEqual(
       expect.objectContaining({ id: ids.region, name: REGION, areas: 1 }),
     );
+    expect((await request(app).get(`/api/v1/admin/shop-regions/${ids.region}`)).body.data).toMatchObject({
+      id: ids.region,
+      name: REGION,
+    });
+    expect((await request(app).get(`/api/v1/admin/shop-areas/${ids.area}`)).body.data).toMatchObject({
+      id: ids.area,
+      name: 'P4 Area',
+      regionId: ids.region,
+    });
 
     const regions = (await request(app).get('/admin/auth/get_regions')).body;
     expect(regions.status).toBe('1');

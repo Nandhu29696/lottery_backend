@@ -44,32 +44,39 @@ const actorOf = (p: Principal) => ({ actorType: p.type, actorId: p.id });
 // Regions and areas
 // ---------------------------------------------------------------------------
 
-export function listRegions(onlyActive = false) {
-  const q = db('api_shop_regions as r')
-    .select(
-      'r.id',
-      'r.name',
-      'r.status',
-      'r.created_at as createdAt',
-      db.raw('(SELECT COUNT(*) FROM api_shop_areas a WHERE a.region_id = r.id) AS areas'),
-      db.raw('(SELECT COUNT(*) FROM api_shops s WHERE s.region_id = r.id) AS shops'),
-    )
-    .orderBy('r.name');
-  if (onlyActive) q.where('r.status', 1);
-  return q.then((rows: Record<string, unknown>[]) =>
-    rows.map((r) => ({
-      id: Number(r.id),
-      name: String(r.name),
-      createdAt: r.createdAt as string,
-      areas: Number(r.areas),
-      shops: Number(r.shops),
-      status: Number(r.status),
-    })),
+const regionQuery = () =>
+  db('api_shop_regions as r').select(
+    'r.id',
+    'r.name',
+    'r.status',
+    'r.created_at as createdAt',
+    db.raw('(SELECT COUNT(*) FROM api_shop_areas a WHERE a.region_id = r.id) AS areas'),
+    db.raw('(SELECT COUNT(*) FROM api_shops s WHERE s.region_id = r.id) AS shops'),
   );
+
+const regionView = (r: Record<string, unknown>) => ({
+  id: Number(r.id),
+  name: String(r.name),
+  createdAt: r.createdAt as string,
+  areas: Number(r.areas),
+  shops: Number(r.shops),
+  status: Number(r.status),
+});
+
+export function listRegions(onlyActive = false) {
+  const q = regionQuery().orderBy('r.name');
+  if (onlyActive) q.where('r.status', 1);
+  return q.then((rows: Record<string, unknown>[]) => rows.map(regionView));
 }
 
-export function listAreas(regionId?: number, onlyActive = false) {
-  const q = db('api_shop_areas as a')
+export async function findRegion(id: number) {
+  const region = (await regionQuery().where('r.id', id).first()) as Record<string, unknown> | undefined;
+  if (!region) throw notFound('Region not found');
+  return regionView(region);
+}
+
+const areasQuery = () =>
+  db('api_shop_areas as a')
     .join('api_shop_regions as r', 'r.id', 'a.region_id')
     .select(
       'a.id',
@@ -78,20 +85,28 @@ export function listAreas(regionId?: number, onlyActive = false) {
       'r.name as regionName',
       'a.status',
       db.raw('(SELECT COUNT(*) FROM api_shops s WHERE s.area_id = a.id) AS shops'),
-    )
-    .orderBy('a.name');
+    );
+
+const areaView = (r: Record<string, unknown>) => ({
+  id: Number(r.id),
+  name: String(r.name),
+  regionId: Number(r.regionId),
+  regionName: String(r.regionName),
+  shops: Number(r.shops),
+  status: Number(r.status),
+});
+
+export function listAreas(regionId?: number, onlyActive = false) {
+  const q = areasQuery().orderBy('a.name');
   if (regionId !== undefined) q.where('a.region_id', regionId);
   if (onlyActive) q.where('a.status', 1).where('r.status', 1);
-  return q.then((rows: Record<string, unknown>[]) =>
-    rows.map((r) => ({
-      id: Number(r.id),
-      name: String(r.name),
-      regionId: Number(r.regionId),
-      regionName: String(r.regionName),
-      shops: Number(r.shops),
-      status: Number(r.status),
-    })),
-  );
+  return q.then((rows: Record<string, unknown>[]) => rows.map(areaView));
+}
+
+export async function findArea(id: number) {
+  const area = (await areasQuery().where('a.id', id).first()) as Record<string, unknown> | undefined;
+  if (!area) throw notFound('Area not found');
+  return areaView(area);
 }
 
 const duplicateName = (what: string) =>

@@ -12,7 +12,7 @@ import { toCsv } from '../reports/reports.service.js';
 import { assignShopToAgent } from './agent-shop.service.js';
 import { deleteShopPriceOverride, listShopPriceOverrides, saveShopPriceOverride } from './shop-pricing.service.js';
 import { shopBills, shopSalesSummary, shopTicketLines } from './shop-reports.service.js';
-import { deleteRegionOrArea, listAreas, listRegions, listShops, registerShop, saveArea, saveRegion, SHOP_STATUS, updateShop, } from './shops.service.js';
+import { deleteRegionOrArea, findArea, findRegion, listAreas, listRegions, listShops, registerShop, saveArea, saveRegion, SHOP_STATUS, updateShop, } from './shops.service.js';
 /**
  * Plan P4 / S1 + S4: admin screens for shops — regions, areas, shop accounts
  * (activate / deactivate, device reset) and what every shop sold, won and owes.
@@ -113,6 +113,13 @@ documentRoutes('Shops', [
         summary: 'Shop regions with their number of areas and shops (public)',
         public: true,
     },
+    {
+        method: 'get',
+        path: '/api/v1/admin/shop-regions/{id}',
+        summary: 'Shop region with area and shop counts (public)',
+        params: idParam,
+        public: true,
+    },
     { method: 'post', path: '/api/v1/admin/shop-regions', summary: 'Add a region', body: regionBody },
     {
         method: 'put',
@@ -127,6 +134,13 @@ documentRoutes('Shops', [
         path: '/api/v1/admin/shop-areas',
         summary: 'Areas (of one region; public)',
         query: areaQuery,
+        public: true,
+    },
+    {
+        method: 'get',
+        path: '/api/v1/admin/shop-areas/{id}',
+        summary: 'Shop area details (public)',
+        params: idParam,
         public: true,
     },
     { method: 'post', path: '/api/v1/admin/shop-areas', summary: 'Add an area', body: areaBody },
@@ -194,7 +208,9 @@ export const shopAdminRouter = Router();
 export const shopLocationPublicRouter = Router();
 // Read-only location lists are also used before a shop/admin session is available.
 shopLocationPublicRouter.get('/admin/shop-regions', async (_req, res) => sendOk(res, await listRegions()));
+shopLocationPublicRouter.get('/admin/shop-regions/:id', async (req, res) => sendOk(res, await findRegion(validate(idParam, req.params).id)));
 shopLocationPublicRouter.get('/admin/shop-areas', async (req, res) => sendOk(res, await listAreas(validate(areaQuery, req.query).regionId)));
+shopLocationPublicRouter.get('/admin/shop-areas/:id', async (req, res) => sendOk(res, await findArea(validate(idParam, req.params).id)));
 shopAdminRouter.post('/admin/shop-regions', ...adminArea, async (req, res) => sendCreated(res, await saveRegion(principalOf(req), validate(regionBody, req.body))));
 shopAdminRouter.put('/admin/shop-regions/:id', ...adminArea, async (req, res) => {
     const { id } = validate(idParam, req.params);
