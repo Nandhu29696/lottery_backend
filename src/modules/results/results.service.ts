@@ -23,6 +23,7 @@ import type {
 } from '../../db/schema.generated.js';
 import { withTransaction } from '../../db/transaction.js';
 import { enforceResultSource } from './result-source.service.js';
+import { notifyResultInBackground } from '../notifications/result-notifications.service.js';
 import { resetShopLines, settleShopLines, type ShopSettlementSummary } from '../shops/shop-settlement.js';
 import { logActivity } from '../../logging/activity.js';
 import type { Principal } from '../auth/tokens.service.js';
@@ -676,6 +677,8 @@ export async function previewResult(kind: DrawKind, drawId: number, value: strin
       netToCustomers: totalWinnings.minus(totalCommission).toFixed(2),
       winningLines: plan.lineWinnings.size,
       winningUsers: credits.filter((c) => c.winnings.greaterThan(0)).length,
+      // approvals plan §4: the biggest single customer payout, as a sanity figure for the pre-check
+      largestWin: credits.reduce((m, c) => (c.winnings.greaterThan(m) ? c.winnings : m), money(0)).toFixed(2),
     };
   });
 }
@@ -720,9 +723,12 @@ export const declareDigitResult = (
   actor: Principal,
   officialReference?: string,
 ) =>
-  timed(settle, { game: 'digits', action: 'declare' }, () =>
-    declareDigitResultUnmetered(drawId, winningNumber, actor, officialReference),
-  );
+  timed(settle, { game: 'digits', action: 'declare' }, async () => {
+    const settlement = await declareDigitResultUnmetered(drawId, winningNumber, actor, officialReference);
+    // approvals plan §7: send the published result (never delays or fails the declaration)
+    notifyResultInBackground('digits', drawId);
+    return settlement;
+  });
 export const correctDigitResult = (
   drawId: number,
   winningNumber: string,
@@ -740,9 +746,11 @@ export const declareKuberaResult = (
   actor: Principal,
   officialReference?: string,
 ) =>
-  timed(settle, { game: 'kubera', action: 'declare' }, () =>
-    declareKuberaResultUnmetered(drawId, numbers, actor, officialReference),
-  );
+  timed(settle, { game: 'kubera', action: 'declare' }, async () => {
+    const settlement = await declareKuberaResultUnmetered(drawId, numbers, actor, officialReference);
+    notifyResultInBackground('kubera', drawId);
+    return settlement;
+  });
 export const correctKuberaResult = (
   drawId: number,
   numbers: KuberaNumbers,

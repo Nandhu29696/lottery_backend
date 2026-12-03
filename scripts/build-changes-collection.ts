@@ -99,6 +99,26 @@ const SECTIONS: Section[] = [
         /\/(get_kubera_active_games|add_digit_bulk_tickets|add_kubera_bulk_tickets)$/.test(p)),
   },
   {
+    name: 'Approvals, result check, payback setting, Kubera activity, result messages (new, 2026-12-02)',
+    description: [
+      'APPROVALS_RESULTS_NOTIFICATIONS_PLAN.md:',
+      '- **Account approvals**: list, approve, reject; a customer’s history (`/me/history`, `/admin/customers/{id}/history`).',
+      '- **Result pre-check**: `POST …/result/check` returns the payout and the `checkId` the publish needs.',
+      '- **Payback setting**: `PUT /admin/payback/target` `{ targetPercent: 70 | 60 | null }`.',
+      '- **Kubera buying and selling**: `GET /admin/reports/kubera-activity`.',
+      '- **Result messages**: status, groups, owner list, messages sent, send, send again; customer WhatsApp opt-in.',
+    ].join('\n'),
+    match: (m, p) =>
+      p === '/api/v1/admin/account-approvals' ||
+      /^\/api\/v1\/admin\/customers\/:id\/(approve|reject|history)$/.test(p) ||
+      p === '/api/v1/me/history' ||
+      /\/result\/check$/.test(p) ||
+      (p === '/api/v1/admin/payback/target' && m === 'PUT') ||
+      p === '/api/v1/admin/reports/kubera-activity' ||
+      p.startsWith('/api/v1/admin/notifications/') ||
+      p === '/api/v1/me/notifications/whatsapp',
+  },
+  {
     name: 'Changed — existing endpoints',
     description: [
       'Existing endpoints whose request, response or errors changed:',
@@ -109,9 +129,18 @@ const SECTIONS: Section[] = [
       '- **Permissions list**: new `shops.view`, `shops.manage`.',
       '- **Customer signup / OTP request** (commit 82f63e6, not a plan phase): the response also has the OTP as `code` when `API_RETURN_OTP=true` (test servers only; default off).',
       '- **Shop sales** (2026-11-26): a retry of the same bill answers with the first receipt (v1: HTTP 200, `replayed: true`).',
+      '- **Declare / correct a result** (2026-12-02): needs `checkId` from `POST …/result/check` (`422 RESULT_CHECK_REQUIRED`, `409 RESULT_CHECK_STALE`).',
+      '- **Customer sign-in, OTP, refresh, purchases, deposits, withdrawals** (2026-12-02): `403 ACCOUNT_PENDING` / `ACCOUNT_REJECTED` while `CUSTOMER_APPROVAL_REQUIRED` is on and the account is not approved.',
+      '- **Admin deposits and withdrawals lists** (2026-12-02): new `creditedTo` / `paidTo`, `debitedFrom` and `decision` (who and when).',
+      '- **Payback target** (2026-12-02): `GET /admin/payback/target` also returns `setting` (70/30 or 60/40).',
     ].join('\n'),
     match: (m, p) =>
       p === '/api/v1/auth/customer/signup' ||
+      p === '/api/v1/auth/customer/otp/verify' ||
+      p === '/api/v1/admin/deposits' ||
+      p === '/api/v1/admin/withdrawals' ||
+      (p === '/api/v1/admin/payback/target' && m === 'GET') ||
+      ((p === '/api/v1/me/deposits' || p === '/api/v1/me/withdrawals') && m === 'GET') ||
       p === '/api/v1/auth/customer/otp' ||
       (/^\/api\/v1\/admin\/(kubera-)?draws\/:drawId\/result$/.test(p) && (m === 'POST' || m === 'PUT')) ||
       (/^\/api\/v1\/agent\/(price-tables|kubera-prices)\/:id$/.test(p) && (m === 'PUT' || m === 'PATCH')) ||

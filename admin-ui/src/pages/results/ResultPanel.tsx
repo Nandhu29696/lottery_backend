@@ -8,7 +8,7 @@ import {
 } from '@ant-design/icons';
 import { Alert, App, Button, Card, Descriptions, Empty, Input, Skeleton, Space, Table, Tag, Typography } from 'antd';
 import { useState } from 'react';
-import { api, ApiError } from '../../api/client';
+import { ApiError } from '../../api/client';
 import { del, post, put, useApi, useApiMutation } from '../../api/hooks';
 import { useAuth } from '../../auth/AuthProvider';
 import { can } from '../../auth/identity';
@@ -44,15 +44,6 @@ interface ResultView {
     amount: string;
     winning_amount: string;
   }[];
-}
-interface Preview {
-  drawFinished: boolean;
-  resultDeclared: boolean;
-  totalWinnings: string;
-  totalAgentCommission: string;
-  netToCustomers: string;
-  winningLines: number;
-  winningUsers: number;
 }
 interface Approval {
   id: number;
@@ -136,21 +127,43 @@ function NumberEntry({ kind, value, onChange }: { kind: Kind; value: string; onC
   );
 }
 
-function PreviewFigures({ preview }: { preview: Preview }) {
+/** Approvals plan §4 (R1): the server's pre-check of a result; publishing needs its checkId. */
+interface ResultCheck {
+  checkId: string;
+  validUntil: string;
+  value: string;
+  ticketLines: number;
+  customers: {
+    totalWinnings: string;
+    agentCommission: string;
+    netToCustomers: string;
+    winningLines: number;
+    winningCustomers: number;
+    largestWin: string;
+  };
+  shops: { totalWinnings: string; winningLines: number; largestLine: string };
+  totalPayout: string;
+}
+
+function PreviewFigures({ preview }: { preview: ResultCheck }) {
   return (
     <Descriptions size="small" column={{ xs: 1, sm: 2 }} bordered className="preview-figures">
-      <Descriptions.Item label="Winning tickets">{count(preview.winningLines)}</Descriptions.Item>
-      <Descriptions.Item label="Customers who win">{count(preview.winningUsers)}</Descriptions.Item>
-      <Descriptions.Item label="Total winnings">{money(preview.totalWinnings)}</Descriptions.Item>
-      <Descriptions.Item label="Agent win commission">{money(preview.totalAgentCommission)}</Descriptions.Item>
-      <Descriptions.Item label="Credited to customers" span={2}>
-        <b>{money(preview.netToCustomers)}</b>
+      <Descriptions.Item label="Tickets in the draw">{count(preview.ticketLines)}</Descriptions.Item>
+      <Descriptions.Item label="Customers who win">{count(preview.customers.winningCustomers)}</Descriptions.Item>
+      <Descriptions.Item label="Customer winnings">{money(preview.customers.totalWinnings)}</Descriptions.Item>
+      <Descriptions.Item label="Agent win commission">{money(preview.customers.agentCommission)}</Descriptions.Item>
+      <Descriptions.Item label="Credited to customers">{money(preview.customers.netToCustomers)}</Descriptions.Item>
+      <Descriptions.Item label="Largest customer win">{money(preview.customers.largestWin)}</Descriptions.Item>
+      <Descriptions.Item label="Shops pay at the counter">{money(preview.shops.totalWinnings)}</Descriptions.Item>
+      <Descriptions.Item label="Winning shop tickets">{count(preview.shops.winningLines)}</Descriptions.Item>
+      <Descriptions.Item label="Total payout" span={2}>
+        <b>{money(preview.totalPayout)}</b>
       </Descriptions.Item>
     </Descriptions>
   );
 }
 
-/** Enter a number → preview what it pays → declare (or correct) after confirmation. */
+/** Enter a number → the server checks it and shows what it pays → publish (or correct) after confirmation. */
 function DeclareForm(props: {
   kind: Kind;
   drawId: number;
@@ -161,7 +174,7 @@ function DeclareForm(props: {
   const { modal } = App.useApp();
   const [typed, setTyped] = useState('');
   const [reference, setReference] = useState('');
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [preview, setPreview] = useState<ResultCheck | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
   const sourceView = useApi<DrawSource>(`${base(props.kind, props.drawId)}/result/source`);
@@ -177,10 +190,13 @@ function DeclareForm(props: {
     '/admin/dashboard',
   ];
   const submit = useApiMutation(
-    (v: string) =>
-      props.mode === 'declare'
-        ? post(`${base(props.kind, props.drawId)}/result`, toBody(props.kind, v, random ? undefined : reference))
-        : put(`${base(props.kind, props.drawId)}/result`, toBody(props.kind, v, random ? undefined : reference)),
+    (v: string) => {
+      // publishing sends the pre-check's id; the server refuses a stale or different check
+      const body = { ...toBody(props.kind, v, random ? undefined : reference), checkId: preview?.checkId };
+      return props.mode === 'declare'
+        ? post(`${base(props.kind, props.drawId)}/result`, body)
+        : put(`${base(props.kind, props.drawId)}/result`, body);
+    },
     { refresh, done: props.mode === 'declare' ? 'Result declared and winners paid' : 'Result corrected', quiet: true },
   );
   const drawNumber = useApiMutation(() => post(`${base(props.kind, props.drawId)}/result/random-draw`, {}), {
@@ -195,8 +211,8 @@ function DeclareForm(props: {
     setLoading(true);
     setError(null);
     try {
-      const query = props.kind === 'digits' ? { winningNumber: value } : { numbers: value };
-      setPreview((await api<Preview>(`${base(props.kind, props.drawId)}/result/preview`, { query })).data);
+      const body = { ...toBody(props.kind, value, random ? undefined : reference), action: props.mode };
+      setPreview((await post(`${base(props.kind, props.drawId)}/result/check`, body)).data as ResultCheck);
     } catch (e) {
       setError(e);
     } finally {
@@ -232,6 +248,8 @@ function DeclareForm(props: {
           await submit.mutateAsync(value);
           props.onDone();
         } catch (e) {
+          // a stale check (tickets changed, too old) needs a new check: clear it
+          setPreview(null);
           modal.error({ title: 'Not done', content: messageOf(e) });
         }
       },
@@ -311,7 +329,10 @@ function DeclareForm(props: {
               id={`official-${props.drawId}`}
               value={reference}
               maxLength={200}
-              onChange={(e) => setReference(e.target.value)}
+              onChange={(e) => {
+                setReference(e.target.value);
+                setPreview(null);
+              }}
               placeholder="Name, number and date of the official draw"
             />
             {source.officialUrl ? (
@@ -324,7 +345,7 @@ function DeclareForm(props: {
       )}
       <Space style={{ marginTop: 16 }} wrap>
         <Button icon={<EyeOutlined />} onClick={runPreview} disabled={!complete} loading={loading}>
-          Preview payout
+          Check result
         </Button>
         <Button
           type="primary"
@@ -341,7 +362,9 @@ function DeclareForm(props: {
       ) : null}
       {preview ? (
         <div style={{ marginTop: 16 }}>
-          <div className="subsection-title">If {value} is declared</div>
+          <div className="subsection-title">
+            Check passed for {value} · publish within 10 minutes (until {time(preview.validUntil.slice(11))})
+          </div>
           <PreviewFigures preview={preview} />
         </div>
       ) : null}

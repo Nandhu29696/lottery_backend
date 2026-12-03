@@ -3,14 +3,14 @@ import { DateTime } from 'luxon';
 import { z } from 'zod';
 import { legacyMoney } from '../../common/money.js';
 import { sendOk } from '../../common/response.js';
-import { addDays, today } from '../../common/time.js';
+import { addDays, normalizeTime, today } from '../../common/time.js';
 import { validate } from '../../common/validate.js';
 import { authenticate, principalOf, requireRole } from '../../middleware/auth.js';
 import { loginLimiter, purchaseLimiter } from '../../middleware/rate-limit.js';
 import { dateInput, documentRoutes, invalidField } from '../admin/admin-common.js';
 import { issueTokens } from '../auth/tokens.service.js';
 import { findShopKuberaDraw, listShopDigitDraws, shopDigitGameDetails } from './shop-catalogue.service.js';
-import { shopAccountReport, todayDigitTickets, todayKuberaTickets } from './shop-reports.service.js';
+import { shopAccountReport, todayDigitTickets, todayKuberaTicketsV1 } from './shop-reports.service.js';
 import { reserveBillNumber, sellDigitBill, sellKuberaBill } from './shop-sales.service.js';
 import { requireActiveShop, shopLogin, shopProfile } from './shops.service.js';
 
@@ -203,15 +203,17 @@ shopSelfRouter.get('/shop/tickets/today', ...shopOnly, async (req, res) => {
   const q = validate(todayQuery, req.query);
   const shopId = principalOf(req).id;
   await requireActiveShop(shopId);
-  if (q.game === 'kubera') return sendOk(res, await todayKuberaTickets(shopId));
+  if (q.game === 'kubera') return sendOk(res, await todayKuberaTicketsV1(shopId));
   if (!q.subCategory) throw invalidField('subCategory', 'Choose a lottery');
   const { rows } = await todayDigitTickets(shopId, q.subCategory);
   sendOk(
     res,
     rows.map((r) => ({
       drawId: Number(r.game_id),
-      start: r.start,
-      end: r.end,
+      drawDate: today(),
+      // API contract: HH:mm:ss (the shop app's legacy route keeps "hh:mm AM")
+      startTime: normalizeTime(String(r.start_time)),
+      drawTime: normalizeTime(String(r.draw_time)),
       game: r.game_type,
       position: r.position,
       number: r.number,

@@ -54,18 +54,18 @@ describe('content helpers', () => {
   });
 
   it('uses the public app host for production uploads when the upload host is localhost', () => {
-    expect(
-      resolveUploadPublicBaseUrl('http://localhost:4000/uploads', 'https://api.example.com', true),
-    ).toBe('https://api.example.com/uploads');
+    expect(resolveUploadPublicBaseUrl('http://localhost:4000/uploads', 'https://api.example.com', true)).toBe(
+      'https://api.example.com/uploads',
+    );
   });
 
   it('preserves explicit upload hosts and development localhost URLs', () => {
-    expect(
-      resolveUploadPublicBaseUrl('https://cdn.example.com/uploads', 'https://api.example.com', true),
-    ).toBe('https://cdn.example.com/uploads');
-    expect(
-      resolveUploadPublicBaseUrl('http://localhost:4000/uploads', 'http://localhost:4000', false),
-    ).toBe('http://localhost:4000/uploads');
+    expect(resolveUploadPublicBaseUrl('https://cdn.example.com/uploads', 'https://api.example.com', true)).toBe(
+      'https://cdn.example.com/uploads',
+    );
+    expect(resolveUploadPublicBaseUrl('http://localhost:4000/uploads', 'http://localhost:4000', false)).toBe(
+      'http://localhost:4000/uploads',
+    );
   });
 });
 

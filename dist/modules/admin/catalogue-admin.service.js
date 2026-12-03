@@ -3,7 +3,7 @@ import { currentDateTime } from '../../common/time.js';
 import { db } from '../../db/knex.js';
 import { CATEGORY } from '../../db/repositories/catalogue.repository.js';
 import { audit, catalogueChange, duplicate, inUse, invalidField } from './admin-common.js';
-import { adminDigitPrizes, adminKuberaWin, assertWithinTarget, checkKuberaPrice, checkPriceTable, } from '../payback/payback.service.js';
+import { adminDigitPrizes, adminKuberaWin, assertWithinTarget, ensurePaybackSetting, checkKuberaPrice, checkPriceTable, } from '../payback/payback.service.js';
 /**
  * Catalogue management (PHP Lottery_games: ticketcategory / three_digit / create_3d /
  * create_kubera, Game_types, Agent::edit_3d / edit_kubera).
@@ -425,6 +425,7 @@ export async function updatePriceTable(id, input, actor, ownerAgentId) {
             // plan P2 / decision D3: an agent's own prizes may not pay back more than the target
             const named = (tiers) => tiers.map((t) => ({ ...t, typeName: types.get(t.typeId)?.type_name ?? null }));
             // 1D / 2D of an agent's customers are paid the admin prizes: the agent's price is what is checked
+            await ensurePaybackSetting();
             assertWithinTarget(checkPriceTable({ ...input, tiers3d: named(input.tiers3d), tiers4d: named(input.tiers4d) }, undefined, await adminDigitPrizes(subCategoryId, trx)));
         }
         await trx('3d_lottery').where('id', id).update(mainColumns(input));
@@ -545,6 +546,7 @@ export async function updateKuberaPrice(id, input, actor, ownerAgentId) {
             changes.win_amount = input.winAmount;
         if (actor.type === 'agent') {
             // plan P2 / decision D3: checked on the values after the change
+            await ensurePaybackSetting();
             assertWithinTarget([
                 checkKuberaPrice(changes.price_amount ?? before.price_amount, changes.win_amount ?? before.win_amount, undefined, await adminKuberaWin(Number(before.category), trx)),
             ]);

@@ -98,6 +98,8 @@ Rules for the UI:
 
 On test servers with `API_RETURN_OTP=true`, signup and OTP responses also contain the OTP as `code` (for testing without SMS). It is never present in production — do not build the login screen on it.
 
+**Account approval.** When the server has `CUSTOMER_APPROVAL_REQUIRED` on, a new customer can sign up and receive the OTP but cannot sign in until an admin approves the account: `403 ACCOUNT_PENDING` — show "Your account is waiting for approval" and a way to try again later. `403 ACCOUNT_REJECTED`: show the message and a contact for support. Customers who already had an account are not affected.
+
 ### Admin and agent (username + password)
 
 `POST /api/v1/auth/staff/login` `{ username, password }` returns the same tokens and `staff: { type, id, name, role, roles, permissions, mustChangePassword }`. `type` is `admin` or `staff` (admin panel) or `agent` (agent panel); inside the admin panel, build the menu from `permissions` (section 9).
@@ -185,7 +187,7 @@ When the owner switches `EXPOSURE_LIMIT_MODE` to `enforce`, a number that has re
 | Take a bill number (print it on the receipt) | `POST /api/v1/shop/bills` `{ game: "digits" \| "kubera" }` → `{ billNo }` |
 | Sell the bill | `POST /api/v1/shop/sales/digits` `{ drawId, billNo, lines: [{ game, position, number, count, priceId?, unitPrice? }] }` or `POST /api/v1/shop/sales/kubera` `{ drawId, billNo, lines: [{ position, number, count, unitPrice? }] }` |
 | Today's tickets | `GET /api/v1/shop/tickets/today?game=digits&subCategory=7` or `?game=kubera` |
-| Account (sales, winnings paid, balance owed, per day and draw) | `GET /api/v1/shop/account-report?from=&to=` |
+| Account (sales, winnings paid, balance owed, per day and draw) | `GET /api/v1/shop/account-report?from=&to=` (includes tickets sold on the old shop system, merged into the same day and draw rows) |
 
 - Shops have no wallet: the player pays cash at the counter, and the shop pays winners at the counter.
 - A bill number can be sold **once**. On a timeout, check `GET /api/v1/shop/tickets/today` before retrying; `409 BILL_ALREADY_SOLD` means the sale went through (its `details` has the total).
@@ -207,6 +209,11 @@ The wallet is credited only when an admin accepts the deposit. `409 DUPLICATE_TR
 ### Withdraw
 
 Needs a bank account first: `GET` / `PUT /api/v1/me/bank-account`. Then `POST /api/v1/me/withdrawals` with an `Idempotency-Key`. Show `GET /api/v1/me` → `balances.withdrawable` as the maximum. Codes: `NO_BANK_ACCOUNT`, `PENDING_WITHDRAWAL` (one at a time), `INSUFFICIENT_BALANCE`, `WALLET_RATE_LIMITED`.
+
+### History and result messages
+
+- `GET /api/v1/me/history?from=&to=` lists everything on the account, newest first: the account approval, each deposit and withdrawal with who decided and when, and every other transaction (default the last 90 days).
+- `GET` / `PUT /api/v1/me/notifications/whatsapp` `{ whatsappResults: true | false }`: whether the customer receives published results on WhatsApp at their mobile number. Ask before turning it on.
 
 ### Uploads and images
 
@@ -258,6 +265,10 @@ Admin-panel users are the super admin, managers, finance staff and any custom ro
 | Banners and notifications / support | `engagement.manage` / `support.manage` | super admin, manager |
 | Account reports: tickets, history (`/admin/reports/digit-tickets`, `kubera-tickets`, `digit-history`, `kubera-history`) | `reports.accounts` | all |
 | Account reports: payments, accounts, game-wise (`/admin/reports/payments`, `accounts`, `game-wise`); add `format=csv` to download | `reports.finance` | super admin, finance |
+| Account approvals (`/admin/account-approvals`, `/admin/customers/{id}/approve` / `reject`) and a customer's history (`/admin/customers/{id}/history`) | view: `customers.view`; decide: `customers.edit` | all / super admin, manager |
+| Payback setting 70/30 or 60/40 (`GET` / `PUT /admin/payback/target`) | change: `catalogue.manage` | super admin |
+| Kubera buying and selling (`/admin/reports/kubera-activity`, `format=csv`) | `reports.accounts`, `shops.view`, `reports.finance` | all |
+| Result messages (`/admin/notifications/…`: status, groups, owner list, messages sent, send again) | view: `results.view`; send: `results.declare`; settings: `engagement.manage` | all / super admin, manager |
 | Audit log (`/admin/audit-log`) | `audit.view` | super admin (all), finance (money actions) |
 | Approvals (`/admin/approvals`) | everyone sees their own requests; `approvals.decide` approves | super admin decides |
 | Staff, roles, permissions (`/admin/staff`, `/admin/roles`, `/admin/permissions`, `/admin/admins/{id}/roles`) | `staff.manage` | super admin |
@@ -266,6 +277,8 @@ Admin-panel users are the super admin, managers, finance staff and any custom ro
 The server refuses anything else with `403 FORBIDDEN`. Permissions are re-read on every request, so after a role change the same login gets the new menus — refresh the session (`GET /api/v1/auth/session`) when the app regains focus. `401 ACCOUNT_INACTIVE` means the account was disabled: go to the login page. When `staff.mustChangePassword` is `true` after login, send the user to a "choose your password" screen (`POST /api/v1/auth/staff/password`).
 
 **Declaring a result** depends on the lottery's result source (`GET …/result/source`). **Official** (state lotteries): send `officialReference` (the official draw: name, number, date — 3 to 200 characters) with the number; without it `422 VALIDATION_FAILED` on `officialReference`. **Random** (house games such as Kubera): after the draw time press "Draw the number" (`POST …/result/random-draw`; calling it again returns the same number), then declare exactly that number — another number is refused with `409 RESULT_NOT_FROM_DRAW`, declaring before drawing with `409 RESULT_NOT_DRAWN`. A random draw on an official lottery answers `409 RESULT_SOURCE_OFFICIAL`. The declare / correct response's `settlement.shop` shows what shop tickets won.
+
+**Publishing a result needs a check first.** Call `POST …/result/check` with the number (and `officialReference`, and `action: "correct"` for a correction). It runs every rule and returns the payout to customers and shops and a `checkId`. Show those figures, then publish with `POST` (declare) or `PUT` (correct) `…/result` including the `checkId`. A check works once, for 10 minutes, for that number only, and not after more tickets were sold: `409 RESULT_CHECK_STALE` — check again. `422 RESULT_CHECK_REQUIRED`: the `checkId` is missing.
 
 **Approvals.** A result declaration by someone without `approvals.decide` (a manager) and a wallet change by finance are **not done at once**: the server answers `202` with `{ approvalRequired: true, approval: { id, status: "pending", … } }`. Show "Sent for approval" — not "Done". The super admin sees pending requests on the dashboard (`approvals.pending`) and approves or rejects them (`POST /admin/approvals/{id}/approve` / `/reject` with a `note`). The requester can withdraw a pending request (`/cancel`). `409 APPROVAL_PENDING`: a request for the same draw or customer is already waiting. A wallet change waiting for approval must be sent on its own (no name or mobile in the same request).
 
@@ -293,11 +306,12 @@ Admin actions that change money ask for confirmation in the UI: declaring, corre
 | 401 | `INVALID_OTP`, `OTP_EXPIRED`, `OTP_LOCKED`, `INVALID_CREDENTIALS` | Show on the login form (`OTP_EXPIRED` / `OTP_LOCKED`: offer "Send a new OTP") |
 | 401 | `ACCOUNT_INACTIVE` | "Account disabled, contact support" — back to login |
 | 403 | `FORBIDDEN` | "You don't have access" |
+| 403 | `ACCOUNT_PENDING`, `ACCOUNT_REJECTED` | Customer app: "Your account is waiting for approval" / "not approved" — no retry loop |
 | 403 | `SHOP_INACTIVE` | Shop app: "Shop not activated" — sign out |
 | 404 | `NOT_FOUND`, `USER_NOT_FOUND` | "Not found" — go back or reload the list |
-| 409 | Business rules (`INSUFFICIENT_BALANCE`, `BOOKING_CLOSED`, `BOOKING_NOT_OPEN`, `PRICE_CHANGED`, `NUMBER_LIMIT_REACHED`, `*_EXISTS`, `*_IN_USE`, `RESULT_EXISTS`, `RESULT_NOT_DRAWN`, `RESULT_NOT_FROM_DRAW`, `RESULT_SOURCE_OFFICIAL`, `BILL_UNKNOWN`, `BILL_ALREADY_SOLD`, `ALREADY_PROCESSED`, …) | Show `message`; the reference lists the codes per endpoint |
+| 409 | Business rules (`INSUFFICIENT_BALANCE`, `BOOKING_CLOSED`, `BOOKING_NOT_OPEN`, `PRICE_CHANGED`, `NUMBER_LIMIT_REACHED`, `*_EXISTS`, `*_IN_USE`, `RESULT_EXISTS`, `RESULT_NOT_DRAWN`, `RESULT_NOT_FROM_DRAW`, `RESULT_SOURCE_OFFICIAL`, `RESULT_CHECK_STALE`, `BILL_UNKNOWN`, `BILL_ALREADY_SOLD`, `ALREADY_PROCESSED`, …) | Show `message`; the reference lists the codes per endpoint |
 | 413 | `FILE_TOO_LARGE`, `PAYLOAD_TOO_LARGE` | "File too large (max 5 MB)" |
-| 422 | `VALIDATION_FAILED`, `INVALID_TICKET`, `PAYBACK_ABOVE_TARGET` | Show `details` next to the fields (or the ticket line) |
+| 422 | `VALIDATION_FAILED`, `INVALID_TICKET`, `PAYBACK_ABOVE_TARGET`, `RESULT_CHECK_REQUIRED` | Show `details` next to the fields (or the ticket line) |
 | 429 | `RATE_LIMITED`, `OTP_RATE_LIMITED`, `OTP_COOLDOWN`, `LOGIN_RATE_LIMITED`, `PURCHASE_RATE_LIMITED`, `WALLET_RATE_LIMITED` | Wait `Retry-After` seconds; disable the button with a countdown |
 | 503 | `SERVICE_BUSY` | Retry after `Retry-After` seconds (same Idempotency-Key for purchases) |
 | 500 | `INTERNAL_ERROR` | "Something went wrong" + request id |

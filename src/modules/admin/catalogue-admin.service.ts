@@ -17,6 +17,7 @@ import {
   adminDigitPrizes,
   adminKuberaWin,
   assertWithinTarget,
+  ensurePaybackSetting,
   checkKuberaPrice,
   checkPriceTable,
 } from '../payback/payback.service.js';
@@ -517,6 +518,7 @@ export async function updatePriceTable(id: number, input: PriceTableInput, actor
       const named = <T extends { typeId: number }>(tiers: T[]) =>
         tiers.map((t) => ({ ...t, typeName: types.get(t.typeId)?.type_name ?? null }));
       // 1D / 2D of an agent's customers are paid the admin prizes: the agent's price is what is checked
+      await ensurePaybackSetting();
       assertWithinTarget(
         checkPriceTable(
           { ...input, tiers3d: named(input.tiers3d), tiers4d: named(input.tiers4d) },
@@ -673,6 +675,7 @@ export async function updateKuberaPrice(
     if (input.winAmount !== undefined) changes.win_amount = input.winAmount;
     if (actor.type === 'agent') {
       // plan P2 / decision D3: checked on the values after the change
+      await ensurePaybackSetting();
       assertWithinTarget([
         checkKuberaPrice(
           changes.price_amount ?? before.price_amount,

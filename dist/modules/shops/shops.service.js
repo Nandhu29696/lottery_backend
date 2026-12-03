@@ -4,6 +4,7 @@ import { db } from '../../db/knex.js';
 import { auditRepository } from '../../db/repositories/system.repository.js';
 import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
+import { recordApproval } from '../accounts/account-approval.service.js';
 export const SHOP_STATUS = { INACTIVE: 0, ACTIVE: 1 };
 const actorOf = (p) => ({ actorType: p.type, actorId: p.id });
 // ---------------------------------------------------------------------------
@@ -223,6 +224,8 @@ export async function registerShop(input, actor) {
             throw error;
         }
         const id = Number(inserted[0]);
+        // approvals plan §2: the shop waits for activation, which is recorded with the approver
+        await recordApproval(trx, 'shop', id, 'pending', null);
         await auditRepository.record({
             actorType: actor?.type ?? 'shop',
             actorId: actor?.id ?? id,
@@ -319,6 +322,9 @@ export async function updateShop(actor, id, input) {
             : input.resetDevice !== undefined
                 ? 'shop.device.reset'
                 : 'shop.update';
+        if (action === 'shop.activate' || action === 'shop.deactivate') {
+            await recordApproval(trx, 'shop', id, action === 'shop.activate' ? 'approved' : 'rejected', { type: actor.type, id: actor.id }, input.statusReason ?? null);
+        }
         await auditRepository.record({
             ...actorOf(actor),
             action,

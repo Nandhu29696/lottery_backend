@@ -29,6 +29,8 @@ export default defineConfig({
       RATE_LIMIT_WALLET_MAX: '100000',
       RATE_LIMIT_STORE: 'memory',
       METRICS_TOKEN: '',
+      // older result tests publish in one step; test/integration/approvals-results.test.ts turns the pre-check on
+      RESULT_PRECHECK_REQUIRED: 'false',
       // Uploaded test files go to a throw-away folder (deleted by the tests).
       UPLOAD_ROOT: './storage/test-uploads',
       UPLOAD_PUBLIC_BASE_URL: 'http://localhost:4000/uploads',

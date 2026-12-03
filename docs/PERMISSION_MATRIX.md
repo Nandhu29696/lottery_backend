@@ -23,6 +23,8 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | GET | `/admin/kubera-draws/:drawId/result` | results.view | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | GET | `/admin/draws/:drawId/result/preview` | results.view, results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | GET | `/admin/kubera-draws/:drawId/result/preview` | results.view, results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| POST | `/admin/draws/:drawId/result/check` | results.declare, results.correct | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| POST | `/admin/kubera-draws/:drawId/result/check` | results.declare, results.correct | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | POST | `/admin/kubera-draws/:drawId/result` | results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/kubera-draws/:drawId/result` | results.correct | ✅ | — | — | — | — | 🔒 | — | — |
 | DELETE | `/admin/kubera-draws/:drawId/result` | results.correct | ✅ | — | — | — | — | 🔒 | — | — |
@@ -36,6 +38,7 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | GET | `/admin/kubera-draws/:drawId/exposure` | results.view, results.declare, reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/deposits` | deposits.review | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/deposits/:id` | deposits.review | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| PATCH | `/admin/deposits/:id/expiry` | deposits.review | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/deposits/:id/proof` | deposits.review | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/withdrawals` | withdrawals.review | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/withdrawals/:id` | withdrawals.review | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
@@ -101,6 +104,7 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | GET | `/admin/payment-accounts` | payment_accounts.manage | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | POST | `/admin/payment-accounts` | payment_accounts.manage | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | PATCH | `/admin/payment-accounts/:id` | payment_accounts.manage | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| PATCH | `/admin/payment-accounts/:id/enabled` | payment_accounts.manage | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | DELETE | `/admin/payment-accounts/:id` | payment_accounts.manage | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/jobs` | jobs.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | POST | `/admin/jobs/:name/run` | jobs.manage | ✅ | — | — | — | — | 🔒 | — | — |
@@ -126,12 +130,31 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | PUT | `/admin/shop-areas/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | DELETE | `/admin/shop-areas/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/shops` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/shop-agents` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | POST | `/admin/shops` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | PATCH | `/admin/shops/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| PATCH | `/admin/shops/:id/agent` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| GET | `/admin/shop-price-overrides` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| PUT | `/admin/shop-price-overrides` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| DELETE | `/admin/shop-price-overrides/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/shop-reports/summary` | shops.view, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/shop-reports/tickets` | shops.view, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/shop-reports/bills` | shops.view, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/account-approvals` | customers.view, customers.edit, shops.view, shops.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| POST | `/admin/customers/:id/approve` | customers.edit | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| POST | `/admin/customers/:id/reject` | customers.edit | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| GET | `/admin/customers/:id/history` | customers.view, transactions.view | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/reports/kubera-activity` | reports.accounts, shops.view, reports.finance | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/notifications/status` | results.view, results.declare, engagement.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| PUT | `/admin/notifications/groups` | engagement.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| GET | `/admin/notifications/recipients` | results.view, engagement.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| POST | `/admin/notifications/recipients` | engagement.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| DELETE | `/admin/notifications/recipients/:id` | engagement.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| GET | `/admin/notifications/sends` | results.view, results.declare, engagement.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| POST | `/admin/notifications/send` | results.declare, engagement.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| POST | `/admin/notifications/sends/:id/retry` | results.declare, engagement.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | GET | `/admin/payback/target` | catalogue.manage, dashboard.finance, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| PUT | `/admin/payback/target` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/payback/review` | catalogue.manage, dashboard.finance, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/payback/actual` | dashboard.finance, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/audit-log` | audit.view | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |

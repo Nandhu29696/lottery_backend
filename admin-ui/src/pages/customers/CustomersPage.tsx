@@ -25,6 +25,7 @@ import { ErrorAlert } from '../../components/ErrorAlert';
 import { useConfirm } from '../../components/useConfirm';
 import { messageOf } from '../../lib/errors';
 import { money } from '../../lib/format';
+import { CustomerHistory } from '../approvals/ApprovalsPages';
 import { AmountInput } from '../games/PriceTablesPage';
 
 export interface Customer {
@@ -251,6 +252,7 @@ function CustomerDrawer({ id, onClose }: { id: number | null; onClose: () => voi
           </>
         )}
       </FormModal>
+      {id ? <CustomerHistory id={id} /> : null}
     </Drawer>
   );
 }

@@ -12,6 +12,9 @@
  * staging database in .env is never touched.
  *
  *   --fresh   drop the local copy's tables and import the dump again first
+ *   --tests   (npm run test:local, tracker DOC4) run the API test suite instead of the
+ *             browser tests, always on a fresh import of the dump, so the tests never
+ *             depend on shared staging data that other people change
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -57,11 +60,16 @@ const [tables] = (await connection.query('SELECT COUNT(*) AS n FROM information_
 ])) as unknown as [{ n: number }[]];
 await connection.end();
 
-const fresh = process.argv.includes('--fresh');
+const testsOnly = process.argv.includes('--tests');
+const fresh = testsOnly || process.argv.includes('--fresh');
 if (fresh || Number(tables[0]?.n ?? 0) === 0) {
   run('npx', ['tsx', 'scripts/import-dump.ts', ...(fresh ? ['--force'] : [])]);
 }
 run('npm', ['run', 'build']);
 run('node', ['dist/db/migrate.js', 'latest']);
-run('npm', ['run', 'build:admin']);
-run('npx', ['playwright', 'test']);
+if (testsOnly) {
+  run('npx', ['vitest', 'run']);
+} else {
+  run('npm', ['run', 'build:admin']);
+  run('npx', ['playwright', 'test']);
+}

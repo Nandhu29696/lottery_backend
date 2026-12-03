@@ -123,6 +123,13 @@ export const ADMIN_MENU: MenuGroup[] = [
         phase: 'A5',
         summary: 'Bidding and declaring Kubera results',
       },
+      {
+        path: '/results/notifications',
+        title: 'Result messages',
+        access: ['results.view', 'results.declare', 'engagement.manage'],
+        phase: 'Approvals',
+        summary: 'Results sent by e-mail and WhatsApp, with success or failure per message',
+      },
     ],
   },
   {
@@ -178,6 +185,13 @@ export const ADMIN_MENU: MenuGroup[] = [
         access: ['customers.view'],
         phase: 'A7',
         summary: 'Customer list, details, edits and wallet changes',
+      },
+      {
+        path: '/customers/approvals',
+        title: 'Account approvals',
+        access: ['customers.view', 'customers.edit', 'shops.view', 'shops.manage'],
+        phase: 'Approvals',
+        summary: 'New customers waiting for approval; who approved each account and when',
       },
     ],
   },
@@ -283,6 +297,13 @@ export const ADMIN_MENU: MenuGroup[] = [
         access: ['reports.finance'],
         phase: 'A7',
         summary: 'Per lottery and draw time',
+      },
+      {
+        path: '/reports/kubera-activity',
+        title: 'Kubera buying and selling',
+        access: ['reports.accounts', 'shops.view', 'reports.finance'],
+        phase: 'Approvals',
+        summary: 'Kubera tickets bought in the app and sold at shops, together, by date',
       },
       {
         path: '/reports/payback',

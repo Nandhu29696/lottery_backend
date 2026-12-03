@@ -1,4 +1,4 @@
-import { sum } from '../../common/money.js';
+import { money, sum } from '../../common/money.js';
 import { planDigitSettlement, planKuberaSettlement } from '../results/settlement-engine.js';
 const TABLE = { digits: 'api_shop_digit_lines', kubera: 'api_shop_kubera_lines' };
 export async function resetShopLines(trx, kind, drawId) {
@@ -27,14 +27,14 @@ export function parseKuberaValue(value) {
         .filter((p) => p.length === 2)
         .map(([k, v]) => [k.trim(), v.trim()]));
 }
-export async function settleShopLines(trx, kind, drawId, resultValue) {
-    await resetShopLines(trx, kind, drawId);
+/** What the shop tickets of a draw win with this result, per line (reads only: used by the pre-check too). */
+export async function planShopLines(trx, kind, drawId, resultValue) {
     if (kind === 'kubera') {
         const lines = await trx('api_shop_kubera_lines')
             .where('draw_id', drawId)
             .select('id', 'shop_id', 'position', 'number', 'count');
         if (!lines.length)
-            return summary(new Map());
+            return new Map();
         const draw = await trx('kubera_lotterygames').where('id', drawId).first();
         const prize = await trx('kubera_tickets')
             .where({ category: String(draw?.sub_category), agent_id: 0 })
@@ -53,14 +53,13 @@ export async function settleShopLines(trx, kind, drawId, resultValue) {
             userAgents: new Map(),
             agentWinCommission: new Map(),
         });
-        await writeWinnings(trx, TABLE.kubera, plan.lineWinnings);
-        return summary(plan.lineWinnings);
+        return plan.lineWinnings;
     }
     const lines = await trx('api_shop_digit_lines')
         .where('draw_id', drawId)
         .select('id', 'shop_id', 'game_type', 'position', 'number', 'count', 'price_id_3d', 'price_id_4d');
     if (!lines.length)
-        return summary(new Map());
+        return new Map();
     const draw = await trx('lotterygames').where('id', drawId).first();
     const admin = await trx('3d_lottery')
         .where({ category: String(draw?.sub_category), agent_id: 0 })
@@ -92,7 +91,18 @@ export async function settleShopLines(trx, kind, drawId, resultValue) {
         agentRules: new Map(),
         payWinCommission1D2D: false,
     });
-    await writeWinnings(trx, TABLE.digits, plan.lineWinnings);
-    return summary(plan.lineWinnings);
+    return plan.lineWinnings;
+}
+export async function settleShopLines(trx, kind, drawId, resultValue) {
+    await resetShopLines(trx, kind, drawId);
+    const winnings = await planShopLines(trx, kind, drawId, resultValue);
+    await writeWinnings(trx, TABLE[kind], winnings);
+    return summary(winnings);
+}
+/** Preview of what shops would pay their winners (pre-check). */
+export async function previewShopLines(kind, drawId, resultValue, exec) {
+    const winnings = await planShopLines(exec, kind, drawId, resultValue);
+    const largest = [...winnings.values()].reduce((m, v) => (v.greaterThan(m) ? v : m), money(0));
+    return { ...summary(winnings), largestShopLine: largest.toFixed(2) };
 }
 //# sourceMappingURL=shop-settlement.js.map

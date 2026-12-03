@@ -30,6 +30,9 @@ import { resultSourceRouter } from './modules/results/result-source.routes.js';
 import { exposureRouter } from './modules/exposure/exposure.routes.js';
 import { shopAdminRouter, shopLocationPublicRouter } from './modules/shops/shop-admin.routes.js';
 import { shopSelfRouter } from './modules/shops/shop-self.routes.js';
+import { accountsRouter } from './modules/accounts/accounts.routes.js';
+import { kuberaActivityRouter } from './modules/reports/kubera-activity.routes.js';
+import { notificationsRouter } from './modules/notifications/notifications.routes.js';
 
 /** /api/v1 — versioned, token-secured API. Modules are added here phase by phase. */
 export function createV1Router(): Router {
@@ -68,6 +71,10 @@ export function createV1Router(): Router {
   // Plan P4: shops (admin screens and the token-secured shop API)
   router.use(shopAdminRouter);
   router.use(shopSelfRouter);
+  // Approvals plan: account approvals
+  router.use(accountsRouter);
+  router.use(kuberaActivityRouter);
+  router.use(notificationsRouter);
   return router;
 }
 

@@ -34,6 +34,35 @@ const schema = z.object({
    */
   SHOP_LEGACY_PREFIX: z.string().default('/admin/auth'),
   SHOP_LEGACY_ROUTES_ENABLED: bool(true),
+
+  /**
+   * APPROVALS_RESULTS_NOTIFICATIONS_PLAN.md §2: new customers wait for an admin's approval
+   * before they can sign in, buy, deposit or withdraw. Existing customers are not affected.
+   */
+  CUSTOMER_APPROVAL_REQUIRED: bool(false),
+
+  /** §4 (R1): declaring or correcting a result needs a fresh pre-check (`checkId`). */
+  RESULT_PRECHECK_REQUIRED: bool(true),
+
+  /**
+   * §7: published results by e-mail and WhatsApp. Secrets only here, never in code.
+   * A channel with no settings is shown as "not configured" and sends nothing.
+   */
+  RESULT_NOTIFICATIONS_ENABLED: bool(false),
+  SMTP_HOST: z.string().default(''),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_SECURE: bool(false),
+  SMTP_USER: z.string().default(''),
+  SMTP_PASSWORD: z.string().default(''),
+  MAIL_FROM: z.string().default(''),
+  /** `meta` = WhatsApp Cloud API (graph.facebook.com); `none` = off. */
+  WHATSAPP_PROVIDER: z.enum(['none', 'meta']).default('none'),
+  WHATSAPP_TOKEN: z.string().default(''),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().default(''),
+  /** Approved template with two body variables: {{1}} lottery and draw, {{2}} result. */
+  WHATSAPP_TEMPLATE: z.string().default(''),
+  WHATSAPP_TEMPLATE_LANGUAGE: z.string().default('en'),
+  WHATSAPP_API_VERSION: z.string().default('v21.0'),
   CORS_ORIGINS: csv(''),
   TRUST_PROXY: bool(false),
 

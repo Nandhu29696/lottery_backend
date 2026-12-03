@@ -1,4 +1,5 @@
 import { db } from '../../db/knex.js';
+import { assertCustomerApproved, customerApprovalStatus, recordCustomerSignup, } from '../accounts/account-approval.service.js';
 import { AppError, conflict } from '../../common/errors.js';
 import { currentDateTime } from '../../common/time.js';
 import { staffUsersRepository } from '../../db/repositories/access.repository.js';
@@ -23,7 +24,10 @@ export async function signupCustomer(input) {
         }
         const referral = input.referralCode?.trim();
         const agent = referral ? await agentsRepository.findByReferralCode(referral, trx) : undefined;
-        return usersRepository.create({ user_name: input.name.trim(), mobileNo: input.mobile, agent_id: agent?.id ?? null }, trx);
+        const id = await usersRepository.create({ user_name: input.name.trim(), mobileNo: input.mobile, agent_id: agent?.id ?? null }, trx);
+        // approvals plan §2: a new customer waits for an admin when CUSTOMER_APPROVAL_REQUIRED is on
+        await recordCustomerSignup(trx, id);
+        return id;
     }, { label: 'auth.signup' });
     logActivity({
         action: 'auth.signup',
@@ -41,6 +45,7 @@ export async function requestCustomerOtp(mobile) {
         logActivity({ action: 'auth.otp.login.send', status: 'failure', details: { mobile, reason: 'unknown_user' } });
         throw new AppError(404, 'USER_NOT_FOUND', 'User does not exist');
     }
+    await assertCustomerApproved(user.id);
     const otp = await issueOtp(mobile, 'login');
     return { userId: user.id, otp };
 }
@@ -50,6 +55,7 @@ export async function verifyCustomerOtp(mobile, code, deviceId) {
     if (!user)
         throw new AppError(401, 'INVALID_OTP', 'Invalid OTP');
     await verifyOtp(mobile, code);
+    await assertCustomerApproved(user.id);
     const tokens = await issueTokens({ type: 'customer', id: user.id, role: 'customer' }, deviceId);
     logActivity({ action: 'auth.login.customer', actor: { type: 'customer', id: user.id } });
     return {
@@ -117,8 +123,11 @@ export async function loginStaff(username, password, deviceId) {
 }
 /** Re-reads a subject when refreshing tokens; null = no longer allowed to log in. */
 export async function resolvePrincipal(type, id) {
-    if (type === 'customer')
-        return (await usersRepository.findById(id)) ? { type, id, role: 'customer' } : null;
+    if (type === 'customer') {
+        if (!(await usersRepository.findById(id)))
+            return null;
+        return (await customerApprovalStatus(id)) === 'approved' ? { type, id, role: 'customer' } : null;
+    }
     if (type === 'agent') {
         const agent = await agentsRepository.findById(id);
         return agent?.status === 'active' ? { type, id, role: 'agent' } : null;

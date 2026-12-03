@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { sum, type Money } from '../../common/money.js';
+import { money, sum, type Money } from '../../common/money.js';
 import type {
   DigitsPrizeselectionRow,
   KuberaPrizeselectionRow,
@@ -66,19 +66,18 @@ export function parseKuberaValue(value: string): Record<string, string> {
   );
 }
 
-export async function settleShopLines(
-  trx: Knex.Transaction,
+/** What the shop tickets of a draw win with this result, per line (reads only: used by the pre-check too). */
+export async function planShopLines(
+  trx: Knex | Knex.Transaction,
   kind: 'digits' | 'kubera',
   drawId: number,
   resultValue: string,
-): Promise<ShopSettlementSummary> {
-  await resetShopLines(trx, kind, drawId);
-
+): Promise<Map<number, Money>> {
   if (kind === 'kubera') {
     const lines = await trx('api_shop_kubera_lines')
       .where('draw_id', drawId)
       .select('id', 'shop_id', 'position', 'number', 'count');
-    if (!lines.length) return summary(new Map());
+    if (!lines.length) return new Map();
     const draw = await trx('kubera_lotterygames').where('id', drawId).first();
     const prize = await trx('kubera_tickets')
       .where({ category: String(draw?.sub_category), agent_id: 0 })
@@ -100,14 +99,13 @@ export async function settleShopLines(
       userAgents: new Map(),
       agentWinCommission: new Map(),
     });
-    await writeWinnings(trx, TABLE.kubera, plan.lineWinnings);
-    return summary(plan.lineWinnings);
+    return plan.lineWinnings;
   }
 
   const lines = await trx('api_shop_digit_lines')
     .where('draw_id', drawId)
     .select('id', 'shop_id', 'game_type', 'position', 'number', 'count', 'price_id_3d', 'price_id_4d');
-  if (!lines.length) return summary(new Map());
+  if (!lines.length) return new Map();
   const draw = await trx('lotterygames').where('id', drawId).first();
   const admin = await trx('3d_lottery')
     .where({ category: String(draw?.sub_category), agent_id: 0 })
@@ -152,6 +150,24 @@ export async function settleShopLines(
     agentRules: new Map(),
     payWinCommission1D2D: false,
   });
-  await writeWinnings(trx, TABLE.digits, plan.lineWinnings);
-  return summary(plan.lineWinnings);
+  return plan.lineWinnings;
+}
+
+export async function settleShopLines(
+  trx: Knex.Transaction,
+  kind: 'digits' | 'kubera',
+  drawId: number,
+  resultValue: string,
+): Promise<ShopSettlementSummary> {
+  await resetShopLines(trx, kind, drawId);
+  const winnings = await planShopLines(trx, kind, drawId, resultValue);
+  await writeWinnings(trx, TABLE[kind], winnings);
+  return summary(winnings);
+}
+
+/** Preview of what shops would pay their winners (pre-check). */
+export async function previewShopLines(kind: 'digits' | 'kubera', drawId: number, resultValue: string, exec: Knex) {
+  const winnings = await planShopLines(exec, kind, drawId, resultValue);
+  const largest = [...winnings.values()].reduce((m, v) => (v.greaterThan(m) ? v : m), money(0));
+  return { ...summary(winnings), largestShopLine: largest.toFixed(2) };
 }

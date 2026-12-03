@@ -93,7 +93,10 @@ const otpSent = z
     sentTo: z.string(),
     expiresInSeconds: z.number(),
     resendAfterSeconds: z.number(),
-    code: z.string().regex(/^\d{4,8}$/).optional(),
+    code: z
+      .string()
+      .regex(/^\d{4,8}$/)
+      .optional(),
   })
   .openapi('OtpSent');
 

@@ -12,10 +12,12 @@ import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
 import { digitTicketCommission } from './digit-pricing.js';
 import { assertWithinExposure } from '../exposure/exposure.service.js';
+import { assertCustomerApproved } from '../accounts/account-approval.service.js';
 async function debitWallet(trx, userId, charge) {
     const user = await usersRepository.lockForUpdate(trx, userId);
     if (!user)
         throw notFound('User not found');
+    await assertCustomerApproved(userId, trx);
     const wallet = legacyMoney(user.wallet);
     if (wallet.lessThan(charge)) {
         throw new AppError(409, 'INSUFFICIENT_BALANCE', 'Insufficient wallet balance', {

@@ -287,31 +287,34 @@ export async function sellDigitBill(input: {
   assertOpen(bookingWindow({ drawDate: draw.draw_date, startTime: draw.start_time, endTime: draw.end_time }));
 
   const pricing = await loadDigitPricing(String(draw.sub_category), 0);
-  const priced = await Promise.all(input.lines.map(async (line, index) => {
-    if (!isDigitType(line.game)) throw lineError(index, `Unknown game type ${line.game}`);
-    const positions = POSITIONS[line.game]!;
-    if (!positions.includes(line.position))
-      throw lineError(index, `Position ${line.position} is not valid for ${line.game}`);
-    if (!/^\d+$/.test(line.number)) throw lineError(index, 'Number must contain only digits');
-    if (line.number.length !== line.position.length) throw lineError(index, `Invalid number length for ${line.number}`);
-    checkCount(line.count, index);
-    const tier = line.game === '3D' || line.game === '4D' ? (line.priceId ?? null) : null;
-    if ((line.game === '3D' || line.game === '4D') && tier === null)
-      throw lineError(index, `${line.game} needs a price type`);
-    const basePrice = digitUnitPrice(pricing, line.game, tier);
-    const unit = basePrice
-      ? await resolveShopTicketPrice(input.shopId, Number(draw.sub_category), line.game, tier ?? 0, basePrice)
-      : null;
-    if (!unit || !unit.greaterThan(0)) throw lineError(index, `${line.game} is not on sale for this game`);
-    if (line.unitPrice && !line.unitPrice.equals(unit)) throw priceChanged(index, unit);
-    return {
-      ...line,
-      priceId3d: line.game === '3D' ? tier : null,
-      priceId4d: line.game === '4D' ? tier : null,
-      unit,
-      amount: unit.times(line.count),
-    };
-  }));
+  const priced = await Promise.all(
+    input.lines.map(async (line, index) => {
+      if (!isDigitType(line.game)) throw lineError(index, `Unknown game type ${line.game}`);
+      const positions = POSITIONS[line.game]!;
+      if (!positions.includes(line.position))
+        throw lineError(index, `Position ${line.position} is not valid for ${line.game}`);
+      if (!/^\d+$/.test(line.number)) throw lineError(index, 'Number must contain only digits');
+      if (line.number.length !== line.position.length)
+        throw lineError(index, `Invalid number length for ${line.number}`);
+      checkCount(line.count, index);
+      const tier = line.game === '3D' || line.game === '4D' ? (line.priceId ?? null) : null;
+      if ((line.game === '3D' || line.game === '4D') && tier === null)
+        throw lineError(index, `${line.game} needs a price type`);
+      const basePrice = digitUnitPrice(pricing, line.game, tier);
+      const unit = basePrice
+        ? await resolveShopTicketPrice(input.shopId, Number(draw.sub_category), line.game, tier ?? 0, basePrice)
+        : null;
+      if (!unit || !unit.greaterThan(0)) throw lineError(index, `${line.game} is not on sale for this game`);
+      if (line.unitPrice && !line.unitPrice.equals(unit)) throw priceChanged(index, unit);
+      return {
+        ...line,
+        priceId3d: line.game === '3D' ? tier : null,
+        priceId4d: line.game === '4D' ? tier : null,
+        unit,
+        amount: unit.times(line.count),
+      };
+    }),
+  );
   const total = sum(priced.map((l) => l.amount));
   const tickets = priced.reduce((n, l) => n + l.count, 0);
 

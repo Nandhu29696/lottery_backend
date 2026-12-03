@@ -7,6 +7,7 @@ import { fromDate, PageHeader } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { count, date, money } from '../../lib/format';
 import { paybackPercent, type PaybackGame, type PaybackStatus } from '../../lib/payback';
+import { PaybackSettingCard } from '../approvals/ApprovalsPages';
 import { STATUS } from '../../theme';
 
 /*
@@ -96,6 +97,7 @@ export function PaybackPage() {
   return (
     <>
       <PageHeader description="Of every rupee customers spent on draws that have a result, how much went back as winnings, what agents earned, and what the company kept. The target is set in the prize tables." />
+      <PaybackSettingCard />
       <Card className="panel-card" variant="borderless">
         <Space wrap style={{ marginBottom: 16 }}>
           <DatePicker.RangePicker

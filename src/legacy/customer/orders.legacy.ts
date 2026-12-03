@@ -145,6 +145,8 @@ legacyOrdersRouter.all('/submitdigitsPrizeSelection_new', purchaseLimiter, async
     });
   } catch (error) {
     if (error instanceof AppError && error.code === 'INSUFFICIENT_BALANCE') return fail('Insufficient wallet amount');
+    if (error instanceof AppError && (error.code === 'ACCOUNT_PENDING' || error.code === 'ACCOUNT_REJECTED'))
+      return fail(error.message);
     if (error instanceof AppError && error.statusCode === 404) return fail('User not found');
     throw error;
   }
@@ -202,6 +204,8 @@ legacyOrdersRouter.all('/add_kubera_tickets', purchaseLimiter, async (req, res) 
     });
   } catch (error) {
     if (error instanceof AppError && error.code === 'INSUFFICIENT_BALANCE') return fail('Insufficient wallet balance');
+    if (error instanceof AppError && (error.code === 'ACCOUNT_PENDING' || error.code === 'ACCOUNT_REJECTED'))
+      return fail(error.message);
     throw error;
   }
   sendLegacy(res, { status: true, message: 'Ticket purchased successfully!' });

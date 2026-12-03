@@ -23,6 +23,13 @@ interface Deposit {
   status: 'pending' | 'accepted' | 'rejected' | 'expired';
   createdAt: string;
   expiresAt: string;
+  /** approvals plan §3: who decided and when (null while waiting; a note for decisions in the old panel) */
+  decision?: {
+    decision?: string;
+    decidedAt?: string;
+    decidedBy?: { type: string; id: string; name: string | null };
+    note?: string;
+  } | null;
 }
 
 const STATUS_TAG: Record<Deposit['status'], { color: string; label: string }> = {
@@ -170,6 +177,20 @@ export function DepositsPage() {
               title: 'Status',
               dataIndex: 'status',
               render: (s: Deposit['status']) => <Tag color={STATUS_TAG[s].color}>{STATUS_TAG[s].label}</Tag>,
+            },
+            {
+              title: 'Decided by',
+              render: (_: unknown, r: Deposit) =>
+                r.decision?.decidedBy ? (
+                  <span>
+                    {r.decision.decidedBy.name ?? `${r.decision.decidedBy.type} ${r.decision.decidedBy.id}`}
+                    <div className="muted text-xs">{r.decision.decidedAt ? dateTime(r.decision.decidedAt) : ''}</div>
+                  </span>
+                ) : r.decision?.note ? (
+                  <span className="muted text-xs">{r.decision.note}</span>
+                ) : (
+                  <span className="muted">—</span>
+                ),
             },
             {
               title: '',

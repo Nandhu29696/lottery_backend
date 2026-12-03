@@ -37,6 +37,36 @@ export async function todayDigitTickets(shopId, subCategory) {
         })),
     };
 }
+/** v1 shape of today's Kubera tickets: dates YYYY-MM-DD, times HH:mm:ss (API contract). */
+export async function todayKuberaTicketsV1(shopId) {
+    const day = today();
+    const now = currentTime();
+    const rows = (await db('api_shop_kubera_lines as k')
+        .join('kubera_lotterygames as klg', 'klg.id', 'k.draw_id')
+        .leftJoin('kubera_draw_results as kdr', db.raw('kdr.game_name = CAST(klg.id AS CHAR)'))
+        .where('k.shop_id', shopId)
+        .where('klg.draw_date', day)
+        .groupBy('klg.id', 'klg.draw_date', 'klg.start_time', 'klg.end_time', 'klg.draw_time', 'k.position', 'k.number', 'kdr.id')
+        .select('klg.id as draw_id', 'klg.draw_date', 'klg.start_time', 'klg.end_time', 'klg.draw_time', 'kdr.id as result_id', ...'abcdefghij'.split('').map((p) => `kdr.winning_numbers_${p}`), 'k.position', 'k.number', db.raw('SUM(k.count) AS total_count'), db.raw('SUM(k.amount) AS total_amount'), db.raw('SUM(k.winning_amount) AS total_winning'))
+        .orderBy('klg.id', 'desc'));
+    return rows.map((r) => {
+        const open = r.draw_date === day && normalizeTime(String(r.end_time)) > now;
+        const winning = r[`winning_numbers_${String(r.position).toLowerCase()}`];
+        return {
+            drawId: Number(r.draw_id),
+            drawDate: String(r.draw_date),
+            startTime: normalizeTime(String(r.start_time)),
+            endTime: normalizeTime(String(r.end_time)),
+            drawTime: normalizeTime(String(r.draw_time)),
+            position: String(r.position),
+            number: String(r.number),
+            tickets: num(r.total_count),
+            amount: m2(r.total_amount),
+            winnings: m2(r.total_winning),
+            result: open || !r.result_id ? 'waiting' : String(winning) === String(r.number) ? 'won' : 'not_won',
+        };
+    });
+}
 export async function todayKuberaTickets(shopId) {
     const day = today();
     const now = currentTime();
@@ -100,7 +130,7 @@ export async function shopAccountReport(shopId, from, to) {
             game: r.game,
             categoryName: r.category_name ?? null,
             subCategory: String(r.sub_category),
-            drawTime: hm(String(r.draw_time)),
+            drawTime: normalizeTime(String(r.draw_time)),
             sales: s.toFixed(2),
             winning: w.toFixed(2),
             balance: s.minus(w).toFixed(2),

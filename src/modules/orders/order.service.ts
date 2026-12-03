@@ -14,6 +14,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
 import { digitTicketCommission, type DigitPricing } from './digit-pricing.js';
 import { assertWithinExposure } from '../exposure/exposure.service.js';
+import { assertCustomerApproved } from '../accounts/account-approval.service.js';
 
 /**
  * Purchase transactions (plan Phase 5, PERF-01/03/04).
@@ -40,6 +41,7 @@ export interface OrderReceipt {
 async function debitWallet(trx: Knex.Transaction, userId: number, charge: Money) {
   const user = await usersRepository.lockForUpdate(trx, userId);
   if (!user) throw notFound('User not found');
+  await assertCustomerApproved(userId, trx);
   const wallet = legacyMoney(user.wallet);
   if (wallet.lessThan(charge)) {
     throw new AppError(409, 'INSUFFICIENT_BALANCE', 'Insufficient wallet balance', {

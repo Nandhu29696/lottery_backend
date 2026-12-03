@@ -24,6 +24,8 @@ const generate = run(['tsx', 'scripts/generate-api-docs.ts', `"${file}"`], {
   LOG_TO_FILE: 'false',
   LOG_SQL_ENABLED: 'false',
 });
+// API contract audit of the same recordings (docs/API_CONTRACT_AUDIT.md, tracker R-A1)
+run(['tsx', 'scripts/audit-api-contracts.ts', `"${file}"`]);
 rmSync(file, { force: true });
 if (generate.status !== 0) process.exit(generate.status ?? 1);
 // Postman collection of the plan P1–P4 changes only (postman/chakra-api-changes-p1-p4.postman_collection.json)

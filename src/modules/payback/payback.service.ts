@@ -2,6 +2,10 @@ import { AppError } from '../../common/errors.js';
 import { legacyMoney, type Money } from '../../common/money.js';
 import { env } from '../../config/env.js';
 import { db } from '../../db/knex.js';
+import { currentDateTime } from '../../common/time.js';
+import { auditRepository } from '../../db/repositories/system.repository.js';
+import { withTransaction } from '../../db/transaction.js';
+import type { Principal } from '../auth/tokens.service.js';
 import type { PriceTableInput, Tier3dInput, Tier4dInput } from '../admin/catalogue-admin.service.js';
 import type { Knex } from 'knex';
 import {
@@ -20,8 +24,89 @@ import {
  * draws with profit after agent commission (R4).
  */
 
+// ---------------------------------------------------------------------------
+// Approvals plan §5 (decision D12): the payback setting, 70/30 or 60/40, chosen in the
+// panel. It is the share of sales the prize tables are designed to pay back; the rest is
+// margin. It never touches results. Kept in api_settings; every process re-reads it at
+// most PAYBACK_SETTING_TTL_MS after a change (the process that changes it at once).
+// ---------------------------------------------------------------------------
+
+export const PAYBACK_SETTING_KEY = 'payback.target_percent';
+export const PAYBACK_OPTIONS = [70, 60] as const;
+const PAYBACK_SETTING_TTL_MS = 30_000;
+let stored: { percent: number | null; at: number } | null = null;
+
+/** Loads the panel setting when it is older than the TTL (call before reading targets). */
+export async function ensurePaybackSetting(force = false): Promise<void> {
+  if (!force && stored && Date.now() - stored.at < PAYBACK_SETTING_TTL_MS) return;
+  const row = await db('api_settings').where('key', PAYBACK_SETTING_KEY).first();
+  const percent = row ? Number(row.value) : null;
+  stored = { percent: percent !== null && Number.isFinite(percent) ? percent : null, at: Date.now() };
+}
+
+/** The general target: the panel setting, else PAYBACK_TARGET_PERCENT from .env. */
+export function defaultPaybackTarget(): number {
+  return stored?.percent ?? env.PAYBACK_TARGET_PERCENT;
+}
+
+/** Target per game. A panel setting applies to every game; without one, .env per-game overrides apply. */
 export function paybackTargets(): Record<PaybackGame, number> {
+  if (stored?.percent) return parseTargets(stored.percent, []);
   return parseTargets(env.PAYBACK_TARGET_PERCENT, env.PAYBACK_TARGET_BY_GAME);
+}
+
+export async function paybackSetting() {
+  await ensurePaybackSetting();
+  const row = await db('api_settings').where('key', PAYBACK_SETTING_KEY).first();
+  return {
+    targetPercent: defaultPaybackTarget(),
+    split: `${defaultPaybackTarget()}/${100 - defaultPaybackTarget()}`,
+    options: PAYBACK_OPTIONS.map((p) => ({ targetPercent: p, split: `${p}/${100 - p}` })),
+    source: row ? 'panel' : 'env',
+    updatedAt: row?.updated_at ?? null,
+    updatedBy: row ? { type: row.updated_by_type, id: row.updated_by_id } : null,
+  };
+}
+
+/** Sets 70 or 60, or null to go back to the .env value. */
+export async function setPaybackSetting(actor: Principal, targetPercent: number | null) {
+  await withTransaction(async (trx) => {
+    const before = await trx('api_settings').where('key', PAYBACK_SETTING_KEY).forUpdate().first();
+    if (targetPercent === null) {
+      await trx('api_settings').where('key', PAYBACK_SETTING_KEY).delete();
+    } else if (before) {
+      await trx('api_settings')
+        .where('key', PAYBACK_SETTING_KEY)
+        .update({
+          value: String(targetPercent),
+          updated_by_type: actor.type,
+          updated_by_id: String(actor.id),
+          updated_at: currentDateTime(),
+        });
+    } else {
+      await trx('api_settings').insert({
+        key: PAYBACK_SETTING_KEY,
+        value: String(targetPercent),
+        updated_by_type: actor.type,
+        updated_by_id: String(actor.id),
+        updated_at: currentDateTime(),
+      });
+    }
+    await auditRepository.record(
+      {
+        actorType: actor.type,
+        actorId: actor.id,
+        action: 'payback.setting',
+        entityType: 'api_settings',
+        entityId: PAYBACK_SETTING_KEY,
+        before: { targetPercent: before ? Number(before.value) : null },
+        after: { targetPercent },
+      },
+      trx,
+    );
+  });
+  await ensurePaybackSetting(true);
+  return paybackSetting();
 }
 
 export interface GameCheck {
@@ -202,6 +287,7 @@ interface TableRow {
 }
 
 export async function reviewTables() {
+  await ensurePaybackSetting();
   const targets = paybackTargets();
   const [tables, tiers3d, tiers4d, kubera, agents, categories] = await Promise.all([
     db('3d_lottery').select('*').orderBy('agent_id').orderBy('category'),
@@ -371,6 +457,7 @@ function keyExpression(kind: 'digits' | 'kubera', group: PaybackGroup, table: 'd
  * counted separately (`pendingSales`), never mixed into the payback.
  */
 export async function actualPayback(filter: { from: string; to: string; group: PaybackGroup }) {
+  await ensurePaybackSetting();
   const groups = new Map<string, Figures>();
   const total = zero();
   let pendingSales = legacyMoney(0);
@@ -417,6 +504,38 @@ export async function actualPayback(filter: { from: string; to: string; group: P
       .first()) as { total?: string } | undefined;
     pendingSales = pendingSales.plus(legacyMoney(pending?.total));
 
+    // plan P4 / X1: shop counter sales of the same declared draws (line totals; shops have no agent commission)
+    const shopLines = kind === 'digits' ? 'api_shop_digit_lines' : 'api_shop_kubera_lines';
+    const shopKey =
+      filter.group === 'agent'
+        ? "'shops'"
+        : filter.group === 'game'
+          ? kind === 'kubera'
+            ? "'KUBERA'"
+            : 'sl.game_type'
+          : keyExpression(kind, filter.group, 'd');
+    const shopSales = (await db(`${shopLines} as sl`)
+      .join(`${src.draws} as l`, 'l.id', 'sl.draw_id')
+      .whereBetween('l.draw_date', [filter.from, filter.to])
+      .whereExists(declared)
+      .select(
+        db.raw(`${shopKey} AS k`),
+        db.raw('COALESCE(SUM(sl.amount), 0) AS sales'),
+        db.raw('COALESCE(SUM(sl.winning_amount), 0) AS winnings'),
+        db.raw('COALESCE(SUM(sl.count), 0) AS tickets'),
+      )
+      .groupByRaw(shopKey)) as { k: unknown; sales: string; winnings: string; tickets: string | number }[];
+    for (const r of shopSales) {
+      add(String(r.k), { sales: legacyMoney(r.sales), winnings: legacyMoney(r.winnings), tickets: Number(r.tickets) });
+    }
+    const shopPending = (await db(`${shopLines} as sl`)
+      .join(`${src.draws} as l`, 'l.id', 'sl.draw_id')
+      .whereBetween('l.draw_date', [filter.from, filter.to])
+      .whereNotExists(declared)
+      .select(db.raw('COALESCE(SUM(sl.amount), 0) AS total'))
+      .first()) as { total?: string } | undefined;
+    pendingSales = pendingSales.plus(legacyMoney(shopPending?.total));
+
     // agent commission of the same declared draws (ticket commission + count × win commission)
     const aceKey = keyExpression(kind, filter.group, 'ace');
     const commission = (await db('agent_commission_earned as ace')
@@ -445,7 +564,11 @@ export async function actualPayback(filter: { from: string; to: string; group: P
   const targets = paybackTargets();
   const label = (key: string) => {
     if (filter.group === 'agent')
-      return key === '0' ? 'Direct customers (no agent)' : (agentName.get(key) ?? `Agent ${key}`);
+      return key === '0'
+        ? 'Direct customers (no agent)'
+        : key === 'shops'
+          ? 'Shops (counter sales)'
+          : (agentName.get(key) ?? `Agent ${key}`);
     if (filter.group === 'lottery') return lotteryName.get(key) ?? `Lottery ${key}`;
     if (filter.group === 'game') return key === 'KUBERA' ? 'Kubera' : key || 'Unknown';
     return key;
@@ -470,7 +593,7 @@ export async function actualPayback(filter: { from: string; to: string; group: P
   const targetOf = (key: string) =>
     filter.group === 'game' && (['1D', '2D', '3D', '4D', 'KUBERA'] as string[]).includes(key)
       ? targets[key as PaybackGame]
-      : env.PAYBACK_TARGET_PERCENT;
+      : defaultPaybackTarget();
 
   const rows = [...groups.entries()]
     .filter(([, f]) => f.sales.gt(0) || f.winnings.gt(0) || f.commission.gt(0))
@@ -484,8 +607,8 @@ export async function actualPayback(filter: { from: string; to: string; group: P
     from: filter.from,
     to: filter.to,
     group: filter.group,
-    target: env.PAYBACK_TARGET_PERCENT,
-    totals: view(total, env.PAYBACK_TARGET_PERCENT),
+    target: defaultPaybackTarget(),
+    totals: view(total, defaultPaybackTarget()),
     pendingSales: pendingSales.toFixed(2),
     rows,
   };

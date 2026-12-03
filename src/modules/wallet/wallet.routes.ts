@@ -21,6 +21,7 @@ import { accessOfRequest, adminArea } from '../access/guard.js';
 import { uploadUrl } from '../content/content.service.js';
 import { withIdempotency } from '../orders/idempotency.js';
 import { listPaymentAccountsWithUsage } from './payment-accounts.service.js';
+import { bankAccountsOf, customerHistory, decisionsOf, upiAccountsOf } from './wallet-decisions.js';
 import {
   addBankAccount,
   assertWithdrawalLimits,
@@ -78,6 +79,11 @@ const transactionQuery = paginationQuery.extend({
   status: z.enum(['Completed', 'Pending', 'Failed']).optional(),
 });
 const idParam = z.object({ id: z.coerce.number().int().positive() });
+const dateQ = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD');
+const historyQuery = z.object({
+  from: dateQ.optional().openapi({ description: 'First day; default 89 days before `to`' }),
+  to: dateQ.optional().openapi({ description: 'Last day; default today' }),
+});
 const depositDecision = z.object({ decision: z.enum(['accept', 'reject']) }).openapi('DepositDecision');
 const withdrawalDecision = z.object({ decision: z.enum(['complete', 'fail']) }).openapi('WithdrawalDecision');
 const depositStatusName = (s: number, expiresAt?: string) =>
@@ -123,6 +129,20 @@ const paths: [string, 'get' | 'post' | 'put' | 'patch', string, string, Record<s
     { body: multipartBody(depositFields.extend({ proof: z.string().openapi({ format: 'binary' }) })) },
   ],
   ['/api/v1/me/withdrawals', 'get', 'Wallet', 'My withdrawal requests', { query: paginationQuery }],
+  [
+    '/api/v1/me/history',
+    'get',
+    'Wallet',
+    'My account history: approval, deposits and withdrawals with who decided, and every transaction (newest first)',
+    { query: historyQuery },
+  ],
+  [
+    '/api/v1/admin/customers/{id}/history',
+    'get',
+    'Admin: wallet',
+    "A customer's account history: approval, deposits and withdrawals with who decided, and every transaction",
+    { params: idParam, query: historyQuery },
+  ],
   [
     '/api/v1/me/withdrawals',
     'post',
@@ -271,12 +291,28 @@ walletRouter.put('/me/bank-account', async (req, res) => {
   sendOk(res, { saved: true, created: !existing });
 });
 
+// approvals plan §3 (W3): one history of the account
+walletRouter.get('/me/history', async (req, res) => {
+  const q = validate(historyQuery, req.query);
+  sendOk(res, await customerHistory(principalOf(req).id, q.from, q.to));
+});
+
 walletRouter.get('/me/deposits', async (req, res) => {
   const page = validate(paginationQuery, req.query);
   const [rows, total] = await listDeposits({ userId: principalOf(req).id, ...toOffset(page) });
+  const [decisions, upi] = await Promise.all([
+    decisionsOf(
+      'deposit',
+      rows.map((r) => r.id),
+    ),
+    upiAccountsOf(rows.map((r) => Number(r.account_id))),
+  ]);
   sendOk(
     res,
     rows.map((r) => ({
+      paidTo: upi.get(Number(r.account_id)) ?? null,
+      decidedAt: decisions.get(r.id)?.decidedAt ?? null,
+      decidedBy: decisions.get(r.id)?.decidedBy.name ?? null,
       id: r.id,
       amount: legacyMoney(r.amount).toFixed(2),
       upiTransactionId: r.transactionId,
@@ -321,9 +357,21 @@ walletRouter.post('/me/deposits', walletLimiter, singleFile('proof'), async (req
 walletRouter.get('/me/withdrawals', async (req, res) => {
   const page = validate(paginationQuery, req.query);
   const [rows, total] = await listWithdrawals({ userId: principalOf(req).id, ...toOffset(page) });
+  const decisions = await decisionsOf(
+    'withdrawal',
+    rows.map((t) => t.id),
+  );
   sendOk(
     res,
-    rows.map((t) => ({ id: t.id, reference: t.transaction_id, amount: t.amount, status: t.status, date: t.date })),
+    rows.map((t) => ({
+      id: t.id,
+      reference: t.transaction_id,
+      amount: t.amount,
+      status: t.status,
+      date: t.date,
+      decidedAt: decisions.get(t.id)?.decidedAt ?? null,
+      decidedBy: decisions.get(t.id)?.decidedBy.name ?? null,
+    })),
     pageMeta(page, Number((total as { n: number } | undefined)?.n ?? 0)),
   );
 });
@@ -366,9 +414,19 @@ walletRouter.get('/admin/deposits', async (req, res) => {
     status: query.status,
     ...toOffset(query),
   });
+  const [decisions, upi] = await Promise.all([
+    decisionsOf(
+      'deposit',
+      rows.map((r) => r.id),
+    ),
+    upiAccountsOf(rows.map((r) => Number(r.account_id))),
+  ]);
   sendOk(
     res,
     rows.map((r) => ({
+      // approvals plan §3: the account credited and who decided
+      creditedTo: { upiAccount: upi.get(Number(r.account_id)) ?? null, wallet: 'customer wallet' },
+      decision: decisions.get(r.id) ?? (r.status === 0 ? null : { note: 'Decided in the old panel' }),
       id: r.id,
       userId: r.user_id,
       customerName: (r as unknown as { user_name: string | null }).user_name,
@@ -416,12 +474,29 @@ walletRouter.get('/admin/deposits/:id/proof', async (req, res) => {
   createReadStream(file).pipe(res);
 });
 
+walletRouter.get('/admin/customers/:id/history', ...adminArea, async (req, res) => {
+  const { id } = validate(idParam, req.params);
+  const q = validate(historyQuery, req.query);
+  sendOk(res, await customerHistory(id, q.from, q.to));
+});
+
 walletRouter.get('/admin/withdrawals', async (req, res) => {
   const query = validate(adminWithdrawalQuery, req.query);
   const [rows, total] = await listWithdrawals({ status: query.status, ...toOffset(query) });
+  const [decisions, banks] = await Promise.all([
+    decisionsOf(
+      'withdrawal',
+      rows.map((t) => t.id),
+    ),
+    bankAccountsOf(rows.map((t) => Number(t.user_name))),
+  ]);
   sendOk(
     res,
     rows.map((t) => ({
+      // approvals plan §3: the accounts debited and paid to, and who decided
+      debitedFrom: 'customer winnings, then wallet',
+      paidTo: banks.get(Number(t.user_name)) ?? null,
+      decision: decisions.get(t.id) ?? (t.status === 'Pending' ? null : { note: 'Decided in the old panel' }),
       id: t.id,
       reference: t.transaction_id,
       userId: Number(t.user_name),

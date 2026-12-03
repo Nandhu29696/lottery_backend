@@ -14,6 +14,8 @@ import {
 import type { BankAccountsRow, RechargeRequestRow, TransactionsRow } from '../../db/schema.generated.js';
 import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
+import { assertCustomerApproved } from '../accounts/account-approval.service.js';
+import { recordWalletDecision } from './wallet-decisions.js';
 import type { Principal } from '../auth/tokens.service.js';
 import { assertPaymentAccountCanReceive } from './payment-accounts.service.js';
 
@@ -124,6 +126,7 @@ export async function createDepositRequest(input: DepositInput): Promise<number>
   try {
     id = await withTransaction(
       async (trx) => {
+        await assertCustomerApproved(input.userId, trx);
         const existing = await trx('recharge_request')
           .select('id')
           .where('transactionId', input.upiTransactionId)
@@ -242,6 +245,7 @@ export async function decideDeposit(id: number, decision: 'accept' | 'reject', a
       }
       const status = decision === 'accept' ? RECHARGE_STATUS.ACCEPTED : RECHARGE_STATUS.REJECTED;
       await trx('recharge_request').where('id', id).update({ status, is_read: 1 });
+      await recordWalletDecision(trx, 'deposit', id, decision === 'accept' ? 'accepted' : 'rejected', actor);
       await auditRepository.record(
         {
           actorType: actor.type,
@@ -316,6 +320,7 @@ export async function requestWithdrawal(userId: number, amount: Money, checkBala
     async (trx) => {
       const user = await usersRepository.lockForUpdate(trx, userId);
       if (!user) throw notFound('User not found');
+      await assertCustomerApproved(userId, trx);
       if (await transactionsRepository.findPendingWithdrawal(userId, trx)) {
         throw conflict('PENDING_WITHDRAWAL', 'You already have a pending withdrawal request');
       }
@@ -402,6 +407,7 @@ export async function decideWithdrawal(id: number, decision: 'complete' | 'fail'
 
       const status = decision === 'complete' ? 'Completed' : 'Failed';
       await transactionsRepository.updateStatusIf(id, 'Pending', status, trx);
+      await recordWalletDecision(trx, 'withdrawal', id, decision === 'complete' ? 'completed' : 'failed', actor);
       await auditRepository.record(
         {
           actorType: actor.type,

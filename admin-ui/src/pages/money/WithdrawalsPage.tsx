@@ -16,6 +16,15 @@ interface Withdrawal {
   amount: string;
   status: 'Pending' | 'Completed' | 'Failed';
   date: string;
+  /** approvals plan §3: the bank account paid to */
+  paidTo?: { holder: string; accountMasked: string; ifsc: string } | null;
+  /** approvals plan §3: who decided and when (null while waiting; a note for decisions in the old panel) */
+  decision?: {
+    decision?: string;
+    decidedAt?: string;
+    decidedBy?: { type: string; id: string; name: string | null };
+    note?: string;
+  } | null;
 }
 
 interface Customer {
@@ -222,9 +231,37 @@ export function WithdrawalsPage() {
               render: (v: string) => <b className="tabular">{money(v)}</b>,
             },
             {
+              title: 'Paid to',
+              render: (_: unknown, w: Withdrawal) =>
+                w.paidTo ? (
+                  <span>
+                    {w.paidTo.holder}
+                    <div className="muted text-xs">
+                      {w.paidTo.accountMasked} · {w.paidTo.ifsc}
+                    </div>
+                  </span>
+                ) : (
+                  <span className="muted">No bank account</span>
+                ),
+            },
+            {
               title: 'Status',
               dataIndex: 'status',
               render: (s: Withdrawal['status']) => <Tag color={STATUS_TAG[s].color}>{STATUS_TAG[s].label}</Tag>,
+            },
+            {
+              title: 'Decided by',
+              render: (_: unknown, r: Withdrawal) =>
+                r.decision?.decidedBy ? (
+                  <span>
+                    {r.decision.decidedBy.name ?? `${r.decision.decidedBy.type} ${r.decision.decidedBy.id}`}
+                    <div className="muted text-xs">{r.decision.decidedAt ? dateTime(r.decision.decidedAt) : ''}</div>
+                  </span>
+                ) : r.decision?.note ? (
+                  <span className="muted text-xs">{r.decision.note}</span>
+                ) : (
+                  <span className="muted">—</span>
+                ),
             },
             {
               title: '',

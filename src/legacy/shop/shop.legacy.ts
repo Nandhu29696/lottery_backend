@@ -358,7 +358,8 @@ legacyShopRouter.all('/get_shop_account_report', statusFalse, async (req, res) =
       games: d.games.map((g) => ({
         category_name: g.categoryName,
         sub_category: g.subCategory,
-        draw_time: g.drawTime.toUpperCase(),
+        // the shop app shows PHP's "hh:mm AM"
+        draw_time: DateTime.fromFormat(g.drawTime, 'HH:mm:ss').toFormat('hh:mm a').toUpperCase(),
         sales: g.sales,
         winning: g.winning,
         balance: g.balance,

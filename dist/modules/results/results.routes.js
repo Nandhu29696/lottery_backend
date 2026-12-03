@@ -11,6 +11,7 @@ import { principalOf } from '../../middleware/auth.js';
 import { accessOfRequest, adminArea } from '../access/guard.js';
 import { requestResultDeclaration, runsDirectly } from '../access/approvals.service.js';
 import { correctDigitResult, previewResult, correctKuberaResult, declareDigitResult, declareKuberaResult, deleteDigitResult, deleteKuberaResult, listWinners, } from './results.service.js';
+import { checkResult, takeResultCheck } from './result-check.service.js';
 /** /api/v1/admin — result declaration with automatic payout (admin / super_admin). */
 const drawParam = z.object({ drawId: z.coerce.number().int().positive() });
 /** Plan P3 / R5: official-source lotteries record the official draw each result comes from. */
@@ -21,15 +22,19 @@ const officialReference = z
     .max(200)
     .optional()
     .openapi({ description: 'Official draw this result comes from (required for official-source lotteries)' });
-const digitBody = z
-    .object({ winningNumber: z.string().regex(/^\d{4}$/, 'The winning number has 4 digits'), officialReference })
-    .openapi('DigitResultRequest');
-const kuberaBody = z
-    .object({
-    numbers: z.object(Object.fromEntries(KUBERA_POSITIONS.map((p) => [p, z.string().regex(/^\d$/, 'One digit per position')]))),
-    officialReference,
-})
-    .openapi('KuberaResultRequest');
+/** Approvals plan §4 (R1): the id of the pre-check of this result (POST …/result/check). */
+const checkId = z
+    .string()
+    .uuid()
+    .optional()
+    .openapi({ description: 'checkId from POST …/result/check (required while RESULT_PRECHECK_REQUIRED is on)' });
+const checkAction = z.enum(['declare', 'correct']).default('declare');
+const winningNumber = z.string().regex(/^\d{4}$/, 'The winning number has 4 digits');
+const kuberaNumbers = z.object(Object.fromEntries(KUBERA_POSITIONS.map((p) => [p, z.string().regex(/^\d$/, 'One digit per position')])));
+const digitBody = z.object({ winningNumber, officialReference, checkId }).openapi('DigitResultRequest');
+const kuberaBody = z.object({ numbers: kuberaNumbers, officialReference, checkId }).openapi('KuberaResultRequest');
+const digitCheckBody = z.object({ winningNumber, officialReference, action: checkAction });
+const kuberaCheckBody = z.object({ numbers: kuberaNumbers, officialReference, action: checkAction });
 const digitPreviewQuery = z.object({ winningNumber: z.string().regex(/^\d{4}$/, 'The winning number has 4 digits') });
 const kuberaPreviewQuery = z.object({
     numbers: z
@@ -45,6 +50,20 @@ const errors = {
     409: { description: 'RESULT_EXISTS / DRAW_NOT_FINISHED / LEGACY_SETTLEMENT', ...json(ErrorResponse) },
     422: { description: 'Validation failed', ...json(ErrorResponse) },
 };
+for (const [path, body, label] of [
+    ['/api/v1/admin/draws/{drawId}/result/check', digitCheckBody, 'digit'],
+    ['/api/v1/admin/kubera-draws/{drawId}/result/check', kuberaCheckBody, 'Kubera'],
+]) {
+    registry.registerPath({
+        method: 'post',
+        path,
+        tags: ['Admin: results'],
+        security: [{ bearerAuth: [] }],
+        summary: `Pre-check a ${label} result before publishing: runs every rule and shows the payout to customers and shops; returns the checkId the publish needs (valid 10 minutes, once)`,
+        request: { params: drawParam, body: json(body) },
+        responses: { 200: { description: 'Check passed: checkId and payout summary' }, ...errors },
+    });
+}
 for (const [path, query, label] of [
     ['/api/v1/admin/draws/{drawId}/result/preview', digitPreviewQuery, 'digit'],
     ['/api/v1/admin/kubera-draws/{drawId}/result/preview', kuberaPreviewQuery, 'Kubera'],
@@ -154,7 +173,8 @@ resultsRouter.get('/admin/draws/:drawId/result', async (req, res) => {
 });
 resultsRouter.post('/admin/draws/:drawId/result', async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
-    const { winningNumber, officialReference } = validate(digitBody, req.body);
+    const { winningNumber, officialReference, checkId: check } = validate(digitBody, req.body);
+    const giveBack = await takeResultCheck('digits', drawId, winningNumber, 'declare', check);
     if (!runsDirectly(accessOfRequest(req))) {
         // Phase A1: a declaration by someone who cannot approve waits for super admin approval (HTTP 202)
         const approval = await requestResultDeclaration('digits', drawId, winningNumber, principalOf(req), officialReference);
@@ -163,22 +183,44 @@ resultsRouter.post('/admin/draws/:drawId/result', async (req, res) => {
     sendCreated(res, {
         drawId,
         winningNumber,
-        settlement: await declareDigitResult(drawId, winningNumber, principalOf(req), officialReference),
+        settlement: await withCheck(giveBack, () => declareDigitResult(drawId, winningNumber, principalOf(req), officialReference)),
     });
 });
 resultsRouter.put('/admin/draws/:drawId/result', async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
-    const { winningNumber, officialReference } = validate(digitBody, req.body);
+    const { winningNumber, officialReference, checkId: check } = validate(digitBody, req.body);
+    const giveBack = await takeResultCheck('digits', drawId, winningNumber, 'correct', check);
     sendOk(res, {
         drawId,
         winningNumber,
-        ...(await correctDigitResult(drawId, winningNumber, principalOf(req), officialReference)),
+        ...(await withCheck(giveBack, () => correctDigitResult(drawId, winningNumber, principalOf(req), officialReference))),
     });
 });
 resultsRouter.delete('/admin/draws/:drawId/result', async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
     sendOk(res, { drawId, ...(await deleteDigitResult(drawId, principalOf(req))) });
 });
+// Approvals plan §4 (R1): pre-check, then publish with its checkId
+resultsRouter.post('/admin/draws/:drawId/result/check', async (req, res) => {
+    const { drawId } = validate(drawParam, req.params);
+    const body = validate(digitCheckBody, req.body);
+    sendOk(res, await checkResult('digits', drawId, body.winningNumber, body.action, principalOf(req), body.officialReference));
+});
+resultsRouter.post('/admin/kubera-draws/:drawId/result/check', async (req, res) => {
+    const { drawId } = validate(drawParam, req.params);
+    const body = validate(kuberaCheckBody, req.body);
+    sendOk(res, await checkResult('kubera', drawId, body.numbers, body.action, principalOf(req), body.officialReference));
+});
+/** Runs a publish; if it fails, the check can be used again. */
+async function withCheck(giveBack, work) {
+    try {
+        return await work();
+    }
+    catch (error) {
+        await giveBack();
+        throw error;
+    }
+}
 // Phase A5: payout preview (read-only) before declaring
 resultsRouter.get('/admin/draws/:drawId/result/preview', async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
@@ -198,7 +240,8 @@ resultsRouter.get('/admin/kubera-draws/:drawId/result', async (req, res) => {
 });
 resultsRouter.post('/admin/kubera-draws/:drawId/result', async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
-    const { numbers, officialReference } = validate(kuberaBody, req.body);
+    const { numbers, officialReference, checkId: check } = validate(kuberaBody, req.body);
+    const giveBack = await takeResultCheck('kubera', drawId, numbers, 'declare', check);
     if (!runsDirectly(accessOfRequest(req))) {
         const approval = await requestResultDeclaration('kubera', drawId, numbers, principalOf(req), officialReference);
         return sendOk(res, { approvalRequired: true, approval }, undefined, 202);
@@ -206,16 +249,17 @@ resultsRouter.post('/admin/kubera-draws/:drawId/result', async (req, res) => {
     sendCreated(res, {
         drawId,
         numbers,
-        settlement: await declareKuberaResult(drawId, numbers, principalOf(req), officialReference),
+        settlement: await withCheck(giveBack, () => declareKuberaResult(drawId, numbers, principalOf(req), officialReference)),
     });
 });
 resultsRouter.put('/admin/kubera-draws/:drawId/result', async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
-    const { numbers, officialReference } = validate(kuberaBody, req.body);
+    const { numbers, officialReference, checkId: check } = validate(kuberaBody, req.body);
+    const giveBack = await takeResultCheck('kubera', drawId, numbers, 'correct', check);
     sendOk(res, {
         drawId,
         numbers,
-        ...(await correctKuberaResult(drawId, numbers, principalOf(req), officialReference)),
+        ...(await withCheck(giveBack, () => correctKuberaResult(drawId, numbers, principalOf(req), officialReference))),
     });
 });
 resultsRouter.delete('/admin/kubera-draws/:drawId/result', async (req, res) => {

@@ -10,6 +10,7 @@ import { auditRepository } from '../../db/repositories/system.repository.js';
 import { digitLinesRepository, kuberaLinesRepository } from '../../db/repositories/tickets.repository.js';
 import { withTransaction } from '../../db/transaction.js';
 import { enforceResultSource } from './result-source.service.js';
+import { notifyResultInBackground } from '../notifications/result-notifications.service.js';
 import { resetShopLines, settleShopLines } from '../shops/shop-settlement.js';
 import { logActivity } from '../../logging/activity.js';
 import { planDigitSettlement, planKuberaSettlement, planStateSettlement, } from './settlement-engine.js';
@@ -468,6 +469,8 @@ export async function previewResult(kind, drawId, value) {
             netToCustomers: totalWinnings.minus(totalCommission).toFixed(2),
             winningLines: plan.lineWinnings.size,
             winningUsers: credits.filter((c) => c.winnings.greaterThan(0)).length,
+            // approvals plan §4: the biggest single customer payout, as a sanity figure for the pre-check
+            largestWin: credits.reduce((m, c) => (c.winnings.greaterThan(m) ? c.winnings : m), money(0)).toFixed(2),
         };
     });
 }
@@ -492,10 +495,19 @@ export function listWinners(kind, drawId, offset, limit) {
 // Metered entry points (chakra_settlement_duration_seconds)
 // ---------------------------------------------------------------------------
 const settle = metrics.settlementDuration;
-export const declareDigitResult = (drawId, winningNumber, actor, officialReference) => timed(settle, { game: 'digits', action: 'declare' }, () => declareDigitResultUnmetered(drawId, winningNumber, actor, officialReference));
+export const declareDigitResult = (drawId, winningNumber, actor, officialReference) => timed(settle, { game: 'digits', action: 'declare' }, async () => {
+    const settlement = await declareDigitResultUnmetered(drawId, winningNumber, actor, officialReference);
+    // approvals plan §7: send the published result (never delays or fails the declaration)
+    notifyResultInBackground('digits', drawId);
+    return settlement;
+});
 export const correctDigitResult = (drawId, winningNumber, actor, officialReference) => timed(settle, { game: 'digits', action: 'correct' }, () => correctDigitResultUnmetered(drawId, winningNumber, actor, officialReference));
 export const deleteDigitResult = (drawId, actor) => timed(settle, { game: 'digits', action: 'delete' }, () => deleteDigitResultUnmetered(drawId, actor));
-export const declareKuberaResult = (drawId, numbers, actor, officialReference) => timed(settle, { game: 'kubera', action: 'declare' }, () => declareKuberaResultUnmetered(drawId, numbers, actor, officialReference));
+export const declareKuberaResult = (drawId, numbers, actor, officialReference) => timed(settle, { game: 'kubera', action: 'declare' }, async () => {
+    const settlement = await declareKuberaResultUnmetered(drawId, numbers, actor, officialReference);
+    notifyResultInBackground('kubera', drawId);
+    return settlement;
+});
 export const correctKuberaResult = (drawId, numbers, actor, officialReference) => timed(settle, { game: 'kubera', action: 'correct' }, () => correctKuberaResultUnmetered(drawId, numbers, actor, officialReference));
 export const deleteKuberaResult = (drawId, actor) => timed(settle, { game: 'kubera', action: 'delete' }, () => deleteKuberaResultUnmetered(drawId, actor));
 //# sourceMappingURL=results.service.js.map

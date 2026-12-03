@@ -27,6 +27,9 @@ export const ADMIN_ROUTE_POLICIES = [
     p('GET', '/admin/kubera-draws/:drawId/result', ['results.view']),
     p('GET', '/admin/draws/:drawId/result/preview', ['results.view', 'results.declare']),
     p('GET', '/admin/kubera-draws/:drawId/result/preview', ['results.view', 'results.declare']),
+    // Approvals plan §4: pre-check before publishing (declare or correct)
+    p('POST', '/admin/draws/:drawId/result/check', ['results.declare', 'results.correct']),
+    p('POST', '/admin/kubera-draws/:drawId/result/check', ['results.declare', 'results.correct']),
     p('POST', '/admin/kubera-draws/:drawId/result', ['results.declare']),
     p('PUT', '/admin/kubera-draws/:drawId/result', ['results.correct']),
     p('DELETE', '/admin/kubera-draws/:drawId/result', ['results.correct']),
@@ -159,8 +162,26 @@ export const ADMIN_ROUTE_POLICIES = [
     p('GET', '/admin/shop-reports/summary', ['shops.view', 'reports.finance']),
     p('GET', '/admin/shop-reports/tickets', ['shops.view', 'reports.finance']),
     p('GET', '/admin/shop-reports/bills', ['shops.view', 'reports.finance']),
+    // Approvals plan §2: account approvals (customers here; shops are activated on the Shops screen)
+    p('GET', '/admin/account-approvals', ['customers.view', 'customers.edit', 'shops.view', 'shops.manage']),
+    p('POST', '/admin/customers/:id/approve', ['customers.edit']),
+    p('POST', '/admin/customers/:id/reject', ['customers.edit']),
+    p('GET', '/admin/customers/:id/history', ['customers.view', 'transactions.view']),
+    // Approvals plan §6: Kubera buying (customers) and selling (shops) together
+    p('GET', '/admin/reports/kubera-activity', ['reports.accounts', 'shops.view', 'reports.finance']),
+    // Approvals plan §7: result notifications by e-mail and WhatsApp
+    p('GET', '/admin/notifications/status', ['results.view', 'results.declare', 'engagement.manage']),
+    p('PUT', '/admin/notifications/groups', ['engagement.manage']),
+    p('GET', '/admin/notifications/recipients', ['results.view', 'engagement.manage']),
+    p('POST', '/admin/notifications/recipients', ['engagement.manage']),
+    p('DELETE', '/admin/notifications/recipients/:id', ['engagement.manage']),
+    p('GET', '/admin/notifications/sends', ['results.view', 'results.declare', 'engagement.manage']),
+    p('POST', '/admin/notifications/send', ['results.declare', 'engagement.manage']),
+    p('POST', '/admin/notifications/sends/:id/retry', ['results.declare', 'engagement.manage']),
     // Plan P2: payback (prize tables are super-admin; the actual figures are finance)
     p('GET', '/admin/payback/target', ['catalogue.manage', 'dashboard.finance', 'reports.finance']),
+    // Approvals plan §5 (D12): payback setting 70/30 or 60/40
+    p('PUT', '/admin/payback/target', ['catalogue.manage']),
     p('GET', '/admin/payback/review', ['catalogue.manage', 'dashboard.finance', 'reports.finance']),
     p('GET', '/admin/payback/actual', ['dashboard.finance', 'reports.finance']),
     p('GET', '/admin/audit-log', ['audit.view']),

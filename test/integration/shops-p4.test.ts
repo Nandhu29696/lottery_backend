@@ -23,6 +23,7 @@ const DAY2 = '2001-01-06'; // the token API sells on its own draws
 const MOBILE = '6300000095';
 const DEVICE = 'p4dev1';
 const REGION = 'P4 Test Region';
+const HISTORY_LEGACY_ID = 4_000_000_001; // far above any id of the old shop database
 const t = { admin: '' };
 const ids = { region: 0, area: 0, shop: 0, digits: 0, kubera: 0 };
 const price = { oneD: '', twoD: '', tierId: 0, tierPrice: '', tierBc: '', prize1D: '', kubera: '', kuberaWin: '' };
@@ -42,11 +43,13 @@ async function cleanup() {
       'api_shop_kubera_lines',
       'api_shop_bills',
       'api_shop_bill_sequences',
+      'api_shop_history_lines',
     ]) {
       await db(table).whereIn('shop_id', shops).delete();
     }
     await db('api_shops').whereIn('id', shops).delete();
   }
+  await db('api_shop_history_draws').where('legacy_id', HISTORY_LEGACY_ID).delete();
   const regions = (await db('api_shop_regions').where('name', REGION).pluck('id')) as number[];
   if (regions.length) {
     await db('api_shop_areas').whereIn('region_id', regions).delete();
@@ -443,6 +446,17 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
         balance: (digitSales + kuberaSales - winnings).toFixed(2),
       }),
     ]);
+    // tracker P4-X1: shop counter sales count in the payback dashboard of declared draws
+    const payback = await api('get', `/admin/payback/actual?from=${DAY}&to=${DAY}&group=agent`);
+    expect(payback.body.data.rows).toContainEqual(
+      expect.objectContaining({
+        key: 'shops',
+        label: 'Shops (counter sales)',
+        sales: (digitSales + kuberaSales).toFixed(2),
+        winnings: winnings.toFixed(2),
+        tickets: 9,
+      }),
+    );
     const byDraw = await api('get', `/admin/shop-reports/summary?from=${DAY}&to=${DAY}&shopId=${ids.shop}&group=draw`);
     expect(byDraw.body.data.rows).toHaveLength(2);
     const tickets = await api(
@@ -458,6 +472,89 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     expect(csv.headers['content-type']).toContain('text/csv');
     const bills = await api('get', `/admin/shop-reports/bills?from=${DAY}&to=${DAY}&shopId=${ids.shop}&status=sold`);
     expect(bills.body.meta.total).toBe(2);
+  });
+
+  it('reports include the old shop system’s imported tickets (P4-S0 history)', async () => {
+    const live = await db('lotterygames').where('id', ids.digits).first('draw_time');
+    const before = await shopApi('get_shop_account_report', { user_id: ids.shop, from_date: DAY, to_date: DAY });
+    const summaryBefore = await api('get', `/admin/shop-reports/summary?from=${DAY}&to=${DAY}&shopId=${ids.shop}`);
+    const HDAY = '2001-01-04';
+    try {
+      // one old draw at the same lottery, date and time as the live one, one Kubera draw the day before
+      const [same] = await db('api_shop_history_draws').insert({
+        kind: 'digits',
+        legacy_id: HISTORY_LEGACY_ID,
+        sub_category_id: 7,
+        draw_date: DAY,
+        draw_time: live.draw_time,
+        result_value: '1234',
+      });
+      const [older] = await db('api_shop_history_draws').insert({
+        kind: 'kubera',
+        legacy_id: HISTORY_LEGACY_ID,
+        sub_category_id: 2,
+        draw_date: HDAY,
+        draw_time: '10:15:00',
+        result_value: null,
+      });
+      const line = { shop_id: ids.shop, position: 'A', number: '5', count: 2 };
+      await db('api_shop_history_lines').insert([
+        {
+          ...line,
+          kind: 'digits',
+          legacy_id: HISTORY_LEGACY_ID,
+          history_draw_id: same,
+          bill_no: 'OLD1',
+          game_type: '1D',
+          amount: '26.00',
+          winning_amount: '200.00',
+        },
+        {
+          ...line,
+          kind: 'kubera',
+          legacy_id: HISTORY_LEGACY_ID,
+          history_draw_id: older,
+          bill_no: 'OLD2',
+          game_type: 'kubera',
+          amount: '13.00',
+          winning_amount: '0.00',
+        },
+      ]);
+
+      // shop account report (installed app): the old sale joins the live draw's row
+      const report = await shopApi('get_shop_account_report', { user_id: ids.shop, from_date: DAY, to_date: DAY });
+      expect(report.body.data[0].games).toHaveLength(before.body.data[0].games.length);
+      expect(Number(report.body.overall_total.sales)).toBeCloseTo(Number(before.body.overall_total.sales) + 26, 2);
+      expect(Number(report.body.overall_total.winning)).toBeCloseTo(Number(before.body.overall_total.winning) + 200, 2);
+      const older1 = await shopApi('get_shop_account_report', { user_id: ids.shop, from_date: HDAY, to_date: HDAY });
+      expect(older1.body.data).toEqual([
+        expect.objectContaining({ date: HDAY, total_sales: '13.00', total_winning: '0.00' }),
+      ]);
+
+      // admin summary per shop and per draw
+      const summary = await api('get', `/admin/shop-reports/summary?from=${DAY}&to=${DAY}&shopId=${ids.shop}`);
+      const [was] = summaryBefore.body.data.rows;
+      expect(summary.body.data.rows).toEqual([
+        expect.objectContaining({
+          bills: was.bills + 1,
+          tickets: was.tickets + 2,
+          sales: (Number(was.sales) + 26).toFixed(2),
+          winnings: (Number(was.winnings) + 200).toFixed(2),
+        }),
+      ]);
+      const byDraw = await api(
+        'get',
+        `/admin/shop-reports/summary?from=${DAY}&to=${DAY}&shopId=${ids.shop}&group=draw`,
+      );
+      expect(byDraw.body.data.rows).toHaveLength(3);
+      expect(byDraw.body.data.rows).toContainEqual(
+        expect.objectContaining({ history: true, drawId: null, historyDrawId: same, declared: true, sales: '26.00' }),
+      );
+      expect(byDraw.body.data.rows.filter((r: { history: boolean }) => !r.history)).toHaveLength(2);
+    } finally {
+      await db('api_shop_history_lines').where('legacy_id', HISTORY_LEGACY_ID).delete();
+      await db('api_shop_history_draws').where('legacy_id', HISTORY_LEGACY_ID).delete();
+    }
   });
 
   it('token API: sign-in with mobile and device id; only shops can use it', async () => {

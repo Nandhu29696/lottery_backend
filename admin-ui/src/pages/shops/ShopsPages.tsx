@@ -670,7 +670,10 @@ interface SummaryRow {
   regionName?: string | null;
   areaName?: string | null;
   game: string;
-  drawId?: number;
+  drawId?: number | null;
+  /** per-draw rows of the old shop system's imported tickets */
+  history?: boolean;
+  historyDrawId?: number;
   drawDate?: string;
   drawTime?: string;
   lottery?: string | null;
@@ -815,7 +818,8 @@ export function ShopSalesPage() {
               title: 'Draw',
               render: (_: unknown, r: SummaryRow) => (
                 <span>
-                  {r.lottery ?? gameLabel(r.game)} <span className="muted">#{r.drawId}</span>
+                  {r.lottery ?? gameLabel(r.game)}{' '}
+                  <span className="muted">{r.history ? '(old shop system)' : `#${r.drawId}`}</span>
                 </span>
               ),
             },
@@ -955,7 +959,9 @@ export function ShopSalesPage() {
               </div>
             </div>
             <Table<SummaryRow>
-              rowKey={(r) => `${r.game}-${r.shopId ?? ''}-${r.drawId ?? ''}-${r.drawDate ?? ''}`}
+              rowKey={(r) =>
+                `${r.game}-${r.shopId ?? ''}-${r.drawId ?? (r.historyDrawId ? `h${r.historyDrawId}` : '')}-${r.drawDate ?? ''}`
+              }
               size="middle"
               loading={summary.isFetching}
               dataSource={summary.data?.data.rows ?? []}
