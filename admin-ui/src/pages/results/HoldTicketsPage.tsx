@@ -119,7 +119,7 @@ export function HoldTicketsPage() {
               icon={<DownloadOutlined />}
               disabled={!draw}
               onClick={() => save('extra-tickets', 'extra_tickets.csv')}
-              style={{ background: '#16a34a', borderColor: '#16a34a', color: '#fff' }}
+              style={draw ? { background: '#16a34a', borderColor: '#16a34a', color: '#fff' } : undefined}
             >
               Extra Tickets
             </Button>

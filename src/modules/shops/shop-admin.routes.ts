@@ -11,7 +11,7 @@ import { listAgents } from '../admin/agents-admin.service.js';
 import { toCsv } from '../reports/reports.service.js';
 import { assignShopToAgent } from './agent-shop.service.js';
 import { deleteShopPriceOverride, listShopPriceOverrides, saveShopPriceOverride } from './shop-pricing.service.js';
-import { shopBills, shopSalesSummary, shopTicketLines } from './shop-reports.service.js';
+import { SUMMARY_GROUPS, shopBills, shopSalesSummary, shopTicketLines } from './shop-reports.service.js';
 import {
   deleteRegionOrArea,
   findArea,
@@ -90,22 +90,41 @@ const reportBase = z.object({
   shopId: z.coerce.number().int().positive().optional(),
   regionId: z.coerce.number().int().positive().optional(),
   areaId: z.coerce.number().int().positive().optional(),
+  subCategoryId: z.coerce.number().int().positive().optional().openapi({ description: 'Lottery (sub-category id)' }),
   format: z.enum(['json', 'csv']).default('json'),
 });
 const summaryQuery = reportBase.extend({
   game: z.enum(['all', 'digits', 'kubera']).default('all'),
-  group: z.enum(['shop', 'draw', 'day']).default('shop'),
+  group: z.enum(SUMMARY_GROUPS).default('shop').openapi({
+    description:
+      'Rows per shop, area, region (PHP Shop Payments / Accounts view type), draw, day, or game type and 3D / 4D tier (PHP Shop Accounts split, Game Report)',
+  }),
   agentId: z.coerce.number().int().positive().optional(),
+  drawId: z.coerce
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .openapi({ description: 'One draw of this system; needs game digits or kubera' }),
+  historyDrawId: z.coerce
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .openapi({ description: "One draw of the old shop system's history (historyDrawId of a draw row)" }),
 });
 const ticketsQuery = reportBase.merge(paginationQuery).extend({
   game: z.enum(['digits', 'kubera']).default('digits'),
   billNo: z.string().trim().max(32).optional(),
   drawId: z.coerce.number().int().positive().optional(),
 });
-const billsQuery = reportBase.merge(paginationQuery).extend({
-  game: z.enum(['digits', 'kubera']).optional(),
-  status: z.enum(['reserved', 'sold']).optional(),
-});
+const billsQuery = reportBase
+  .omit({ subCategoryId: true })
+  .merge(paginationQuery)
+  .extend({
+    game: z.enum(['digits', 'kubera']).optional(),
+    status: z.enum(['reserved', 'sold']).optional(),
+  });
 
 function period(q: { from?: string; to?: string }) {
   const to = q.to ?? today();
@@ -206,7 +225,8 @@ documentRoutes('Shops', [
   {
     method: 'get',
     path: '/api/v1/admin/shop-reports/summary',
-    summary: 'What shops sold: bills, tickets, sales, winnings and balance owed, per shop, draw or day (CSV)',
+    summary:
+      'What shops sold: bills, tickets, sales, winnings and balance owed, per shop, area, region, draw, day or game type / tier (CSV)',
     query: summaryQuery,
   },
   {
@@ -302,24 +322,33 @@ shopAdminRouter.delete('/admin/shop-price-overrides/:id', ...adminArea, async (r
 shopAdminRouter.get('/admin/shop-reports/summary', ...adminArea, async (req, res) => {
   const q = validate(summaryQuery, req.query);
   const range = period(q);
+  if (q.drawId !== undefined && q.game === 'all') {
+    throw invalidField('game', 'A drawId belongs to one game: give game digits or kubera');
+  }
   const data = await shopSalesSummary({ ...q, ...range }, q.group);
   if (q.format === 'csv') {
-    const first =
-      q.group === 'shop'
-        ? ['Shop', 'Code', 'Region', 'Area']
-        : q.group === 'draw'
-          ? ['Game', 'Draw', 'Date', 'Time', 'Lottery']
-          : ['Date'];
+    const first = {
+      shop: ['Shop', 'Code', 'Region', 'Area'],
+      area: ['Area', 'Region'],
+      region: ['Region'],
+      draw: ['Game', 'Draw', 'Date', 'Time', 'Lottery'],
+      day: ['Date'],
+      game: ['Game', 'Tier'],
+    }[q.group];
+    const tier = (r: Record<string, unknown>) => (r.oldSystem ? 'Old system (tier not recorded)' : (r.typeName ?? ''));
     return sendCsv(
       res,
       `shop-sales-${q.group}-${range.from}-${range.to}`,
       [...first, 'Bills', 'Tickets', 'Sales', 'Winnings', 'Balance'],
       data.rows.map((r) => [
-        ...(q.group === 'shop'
-          ? [r.shopName, r.uniqueName, r.regionName, r.areaName]
-          : q.group === 'draw'
-            ? [r.game, r.drawId, r.drawDate, r.drawTime, r.lottery]
-            : [r.drawDate]),
+        ...{
+          shop: () => [r.shopName, r.uniqueName, r.regionName, r.areaName],
+          area: () => [r.areaName ?? 'No area', r.regionName],
+          region: () => [r.regionName ?? 'No region'],
+          draw: () => [r.game, r.drawId, r.drawDate, r.drawTime, r.lottery],
+          day: () => [r.drawDate],
+          game: () => [r.gameType, tier(r)],
+        }[q.group](),
         r.bills,
         r.tickets,
         r.sales,

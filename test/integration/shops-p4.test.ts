@@ -474,6 +474,50 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     expect(bills.body.meta.total).toBe(2);
   });
 
+  it('reports: totals per area and region, a lottery filter and a game type / tier split (PHP Shop Payments / Accounts)', async () => {
+    const base = `/admin/shop-reports/summary?from=${DAY}&to=${DAY}&shopId=${ids.shop}`;
+    const [shop] = (await api('get', base)).body.data.rows;
+    const area = await api('get', `${base}&group=area`);
+    expect(area.status).toBe(200);
+    expect(area.body.data.rows).toEqual([
+      expect.objectContaining({ areaId: ids.area, regionName: REGION, sales: shop.sales, tickets: shop.tickets }),
+    ]);
+    const region = await api('get', `${base}&group=region`);
+    expect(region.body.data.rows).toEqual([
+      expect.objectContaining({ regionId: ids.region, regionName: REGION, sales: shop.sales, winnings: shop.winnings }),
+    ]);
+
+    // game-wise: one row per game type (3D / 4D per tier), adding up to the shop's totals
+    const game = await api('get', `${base}&group=game`);
+    const rows = game.body.data.rows as { gameType: string; sales: string; tickets: number; oldSystem: boolean }[];
+    expect(rows.map((r) => r.gameType)).toContain('KUBERA');
+    expect(rows.every((r) => !r.oldSystem)).toBe(true);
+    expect(game.body.data.totals.sales).toBe(shop.sales);
+    expect(game.body.data.totals.bills).toBe(shop.bills); // a bill with several game types counts once
+    expect(rows.reduce((n, r) => n + r.tickets, 0)).toBe(shop.tickets);
+
+    // lottery filter: only the digit draw's lottery, so no Kubera
+    const draw = await db('lotterygames').where('id', ids.digits).first('sub_category');
+    const lottery = await api('get', `${base}&group=game&subCategoryId=${draw.sub_category}`);
+    expect(lottery.body.data.rows.map((r: { gameType: string }) => r.gameType)).not.toContain('KUBERA');
+    const digitsOnly = await api('get', `${base}&game=digits`);
+    expect(lottery.body.data.totals.sales).toBe(digitsOnly.body.data.totals.sales);
+    const lines = await api(
+      'get',
+      `/admin/shop-reports/tickets?from=${DAY}&to=${DAY}&shopId=${ids.shop}&game=digits&subCategoryId=${draw.sub_category}`,
+    );
+    expect(lines.body.meta.total).toBe(3);
+
+    // one draw: needs its game; split of that draw only
+    expect((await api('get', `${base}&group=game&drawId=${ids.digits}`)).status).toBe(422);
+    const oneDraw = await api('get', `${base}&group=game&game=digits&drawId=${ids.digits}`);
+    expect(oneDraw.body.data.totals.sales).toBe(digitsOnly.body.data.totals.sales);
+
+    const csv = await api('get', `${base}&group=game&format=csv`);
+    expect(csv.headers['content-type']).toContain('text/csv');
+    expect(csv.text.split('\n')[0]).toContain('Tier');
+  });
+
   it('reports include the old shop system’s imported tickets (P4-S0 history)', async () => {
     const live = await db('lotterygames').where('id', ids.digits).first('draw_time');
     const before = await shopApi('get_shop_account_report', { user_id: ids.shop, from_date: DAY, to_date: DAY });

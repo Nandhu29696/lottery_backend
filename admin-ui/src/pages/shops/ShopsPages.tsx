@@ -30,7 +30,7 @@ import { download } from '../../api/client';
 import { del, patch, post, put, useApi, useApiMutation } from '../../api/hooks';
 import { useAuth } from '../../auth/AuthProvider';
 import { can } from '../../auth/identity';
-import { FormModal, fromDate, PageHeader } from '../../components/common';
+import { FormModal, fromDate, PageHeader, useBrands } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { useConfirm } from '../../components/useConfirm';
 import { messageOf } from '../../lib/errors';
@@ -670,9 +670,19 @@ export function ShopRegionsPage() {
 // Shop sales
 // ---------------------------------------------------------------------------
 
-type View = 'shop' | 'draw' | 'day' | 'tickets' | 'bills';
+type View = 'shop' | 'area' | 'region' | 'draw' | 'day' | 'game' | 'tickets' | 'bills';
+type Group = 'shop' | 'area' | 'region' | 'draw' | 'day' | 'game';
+const GROUPS: View[] = ['shop', 'area', 'region', 'draw', 'day', 'game'];
 type Result = 'won' | 'not_won' | 'waiting';
 interface SummaryRow {
+  areaId?: number | null;
+  regionId?: number | null;
+  /** game-wise rows: 1D, 2D, 3D, 4D or KUBERA, and the 3D / 4D tier */
+  gameType?: string;
+  typeId?: number | null;
+  typeName?: string | null;
+  /** the old shop system's 3D / 4D tickets, whose tier is not recorded */
+  oldSystem?: boolean;
   shopId?: number;
   shopName?: string;
   uniqueName?: string;
@@ -750,15 +760,21 @@ export function ShopSalesPage() {
   const [shopId, setShopId] = useState<number | undefined>();
   const [agentId, setAgentId] = useState<number | undefined>();
   const [regionId, setRegionId] = useState<number | undefined>();
+  const [subCategoryId, setSubCategoryId] = useState<number | undefined>();
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
   const regions = useRegions();
   const shops = useApi<Shop[]>('/admin/shops', { limit: 100 }, { staleTime: 60_000 });
   const agents = useApi<ShopAgent[]>('/admin/shop-agents', undefined, { staleTime: 60_000 });
   const lineGame = game === 'kubera' ? 'kubera' : 'digits';
+  const brands = useBrands();
+  const lotteryGame = view === 'tickets' ? lineGame : game;
+  const lotteries = (brands.data?.data ?? []).filter((b) =>
+    lotteryGame === 'all' ? b.kind !== 'state' : b.kind === lotteryGame,
+  );
 
-  const filter = { from: fromDate(range[0]), to: fromDate(range[1]), shopId, regionId, agentId };
-  const isSummary = view === 'shop' || view === 'draw' || view === 'day';
+  const filter = { from: fromDate(range[0]), to: fromDate(range[1]), shopId, regionId, agentId, subCategoryId };
+  const isSummary = GROUPS.includes(view);
   const summary = useApi<Summary>(
     isSummary ? '/admin/shop-reports/summary' : null,
     { ...filter, game, group: view },
@@ -848,7 +864,47 @@ export function ShopSalesPage() {
                 ),
             },
           ]
-        : [{ title: 'Draw date', dataIndex: 'drawDate', render: (v: string) => date(v) }];
+        : view === 'area'
+          ? [
+              {
+                title: 'Area',
+                dataIndex: 'areaName',
+                render: (v: string | null) => v ?? <span className="muted">No area</span>,
+              },
+              { title: 'Region', dataIndex: 'regionName', render: (v: string | null) => v ?? '—' },
+              { title: 'Games', dataIndex: 'game', render: gameLabel },
+            ]
+          : view === 'region'
+            ? [
+                {
+                  title: 'Region',
+                  dataIndex: 'regionName',
+                  render: (v: string | null) => v ?? <span className="muted">No region</span>,
+                },
+                { title: 'Games', dataIndex: 'game', render: gameLabel },
+              ]
+            : view === 'game'
+              ? gameColumns
+              : [{ title: 'Draw date', dataIndex: 'drawDate', render: (v: string) => date(v) }];
+  /** The game-wise split of one row (PHP Shop Accounts / Game Report), with the row's own filter. */
+  const splitOf = (r: SummaryRow) =>
+    view === 'shop'
+      ? { shopId: r.shopId }
+      : view === 'area'
+        ? r.areaId
+          ? { areaId: r.areaId }
+          : null
+        : view === 'region'
+          ? r.regionId
+            ? { regionId: r.regionId }
+            : null
+          : view === 'draw'
+            ? r.history
+              ? { historyDrawId: r.historyDrawId, game: r.game }
+              : { drawId: r.drawId ?? undefined, game: r.game }
+            : view === 'day'
+              ? { from: r.drawDate, to: r.drawDate }
+              : null;
 
   return (
     <>
@@ -863,8 +919,11 @@ export function ShopSalesPage() {
             }}
             options={[
               { value: 'shop', label: 'Per shop' },
+              { value: 'area', label: 'Per area' },
+              { value: 'region', label: 'Per region' },
               { value: 'draw', label: 'Per draw' },
               { value: 'day', label: 'Per day' },
+              { value: 'game', label: 'Game-wise' },
               { value: 'tickets', label: 'Tickets' },
               { value: 'bills', label: 'Bills' },
             ]}
@@ -873,6 +932,7 @@ export function ShopSalesPage() {
             value={view === 'tickets' ? lineGame : game}
             onChange={(v) => {
               setGame(v as typeof game);
+              setSubCategoryId(undefined);
               setPage(1);
             }}
             options={[
@@ -915,6 +975,20 @@ export function ShopSalesPage() {
             }}
             options={(regions.data?.data ?? []).map((r) => ({ value: r.id, label: r.name }))}
           />
+          {view !== 'bills' ? (
+            <Select
+              allowClear
+              placeholder="All lotteries"
+              aria-label="Lottery"
+              style={{ width: 170 }}
+              value={subCategoryId}
+              onChange={(v) => {
+                setSubCategoryId(v);
+                setPage(1);
+              }}
+              options={lotteries.map((b) => ({ value: b.id, label: b.name }))}
+            />
+          ) : null}
           {isSummary ? (
             <Select
               allowClear
@@ -969,7 +1043,17 @@ export function ShopSalesPage() {
             </div>
             <Table<SummaryRow>
               rowKey={(r) =>
-                `${r.game}-${r.shopId ?? ''}-${r.drawId ?? (r.historyDrawId ? `h${r.historyDrawId}` : '')}-${r.drawDate ?? ''}`
+                `${r.game}-${r.shopId ?? ''}-${r.areaId ?? ''}-${r.regionId ?? ''}-${r.gameType ?? ''}-${r.typeId ?? ''}-${r.oldSystem ? 'o' : ''}-${r.drawId ?? (r.historyDrawId ? `h${r.historyDrawId}` : '')}-${r.drawDate ?? ''}`
+              }
+              expandable={
+                view === 'game'
+                  ? undefined
+                  : {
+                      rowExpandable: (r) => splitOf(r) !== null,
+                      expandedRowRender: (r) => (
+                        <GameSplit query={{ ...filter, game, group: 'game' as Group, ...splitOf(r) }} />
+                      ),
+                    }
               }
               size="middle"
               loading={summary.isFetching}
@@ -1062,5 +1146,40 @@ export function ShopSalesPage() {
         )}
       </Card>
     </>
+  );
+}
+
+const tierLabel = (r: SummaryRow) =>
+  r.oldSystem ? (
+    <span className="muted">Old shop system (tier not recorded)</span>
+  ) : (
+    (r.typeName ?? <span className="muted">—</span>)
+  );
+
+const gameColumns = [
+  { title: 'Game', dataIndex: 'gameType', render: (v: string) => <b>{v === 'KUBERA' ? 'Kubera' : v}</b> },
+  { title: 'Tier', render: (_: unknown, r: SummaryRow) => tierLabel(r) },
+];
+
+/** Game type / 3D-4D tier split of one shop, area, region, draw or day (PHP Shop Accounts, Game Report). */
+function GameSplit({ query }: { query: Record<string, unknown> }) {
+  const split = useApi<Summary>('/admin/shop-reports/summary', query as never);
+  if (split.error) return <ErrorAlert error={split.error} />;
+  return (
+    <Table<SummaryRow>
+      size="small"
+      loading={split.isFetching}
+      dataSource={split.data?.data.rows ?? []}
+      rowKey={(r) => `${r.gameType}-${r.typeId ?? ''}-${r.oldSystem ? 'o' : ''}`}
+      pagination={false}
+      locale={{ emptyText: 'No tickets' }}
+      columns={[
+        ...gameColumns,
+        { title: 'Tickets', dataIndex: 'tickets', align: 'right' as const, render: count },
+        { title: 'Sales', dataIndex: 'sales', align: 'right' as const, render: money },
+        { title: 'Winnings paid', dataIndex: 'winnings', align: 'right' as const, render: money },
+        { title: 'Balance', dataIndex: 'balance', align: 'right' as const, render: money },
+      ]}
+    />
   );
 }
