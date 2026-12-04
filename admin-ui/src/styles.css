@@ -1142,19 +1142,28 @@ body {
 /* ------------------------------------------------------------------ money */
 
 .upi-grid {
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
 }
 
+/* QR and details on top, today's use, then a footer row: nothing leaves the card */
 .upi-card {
   display: flex;
-  gap: 16px;
+  flex-direction: column;
+  gap: 12px;
   padding: 16px;
-  align-items: center;
+  min-width: 0;
+}
+
+.upi-main {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  min-width: 0;
 }
 
 .upi-qr {
-  width: 108px;
-  height: 108px;
+  width: 96px;
+  height: 96px;
   flex: none;
   border-radius: 10px;
   border: 1px solid var(--hairline);
@@ -1162,7 +1171,7 @@ body {
   display: grid;
   place-items: center;
   overflow: hidden;
-  font-size: 36px;
+  font-size: 32px;
   color: var(--ink-3);
 }
 
@@ -1174,15 +1183,41 @@ body {
 
 .upi-body {
   min-width: 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 6px;
 }
 
 .upi-name {
   font-weight: 600;
   font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.upi-id {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.upi-usage-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.upi-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
 }
 
 .upi-qr-missing {

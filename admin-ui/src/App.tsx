@@ -37,6 +37,7 @@ const agents = () => import('./pages/agents/screens');
 const agentPanel = () => import('./pages/agent/AgentPages');
 const shops = () => import('./pages/shops/ShopsPages');
 const approvals = () => import('./pages/approvals/ApprovalsPages');
+const holdTickets = () => import('./pages/results/HoldTicketsPage');
 
 const Dashboard = page(() => import('./pages/dashboard/DashboardPage'), 'DashboardPage');
 const ChangePassword = page(() => import('./pages/ChangePasswordPage'), 'ChangePasswordPage');
@@ -53,6 +54,7 @@ const PAGES: Record<string, ReactNode> = {
   '/draws/kubera': page(games, 'DrawsPage')({ kind: 'kubera' }),
   '/draws/result-sources': page(games, 'ResultSourcesPage')(),
   '/results/digits': page(games, 'ResultsPage')({ kind: 'digits' }),
+  '/results/holds': page(holdTickets, 'HoldTicketsPage')(),
   '/results/kubera': page(games, 'ResultsPage')({ kind: 'kubera' }),
   // phase A6 — money
   '/money/deposits': page(money, 'DepositsPage')(),
@@ -85,7 +87,7 @@ const PAGES: Record<string, ReactNode> = {
   '/shops/regions': page(shops, 'ShopRegionsPage')(),
   '/shops/prices': page(shops, 'ShopPricingPage')(),
   // approvals, results and notifications plan
-  '/customers/approvals': page(approvals, 'AccountApprovalsPage')(),
+  '/shops/approvals': page(approvals, 'ShopApprovalsPage')(),
   '/reports/kubera-activity': page(approvals, 'KuberaActivityPage')(),
   '/results/notifications': page(approvals, 'ResultNotificationsPage')(),
   // phase A8 — agent panel

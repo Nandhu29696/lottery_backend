@@ -9,6 +9,7 @@ For the UI team building the customer app, the admin panel, the agent panel and 
 | `UI_INTEGRATION_GUIDE.docx` | This guide: how to log in, call, buy, pay and handle errors |
 | `API_REFERENCE.docx` | All endpoints (v1, customer-app legacy and shop-app legacy): URL, headers, request body with rules, response and error examples |
 | `chakra-api.postman_collection.json` | Every endpoint ready to run; login requests save the tokens automatically |
+| `chakra-api-mobile-changes.postman_collection.json` | For the Android team: only the requests behind `MOBILE_APP_CHANGES.docx`, in its sections |
 | `chakra-local.postman_environment.json` | Postman variables (`baseUrl`, tokens, ids) — change `baseUrl` per server |
 | `{baseUrl}/docs` | Swagger UI of the v1 API (try requests in the browser) |
 | `{baseUrl}/docs/openapi.json` | OpenAPI 3 document — use it to generate a typed API client and TypeScript types |
@@ -98,7 +99,7 @@ Rules for the UI:
 
 On test servers with `API_RETURN_OTP=true`, signup and OTP responses also contain the OTP as `code` (for testing without SMS). It is never present in production — do not build the login screen on it.
 
-**Account approval.** When the server has `CUSTOMER_APPROVAL_REQUIRED` on, a new customer can sign up and receive the OTP but cannot sign in until an admin approves the account: `403 ACCOUNT_PENDING` — show "Your account is waiting for approval" and a way to try again later. `403 ACCOUNT_REJECTED`: show the message and a contact for support. Customers who already had an account are not affected.
+**No account approval.** A new customer signs in right after the OTP (customer approval was removed on 2026-12-04). There is no waiting state to show.
 
 ### Admin and agent (username + password)
 
@@ -212,7 +213,7 @@ Needs a bank account first: `GET` / `PUT /api/v1/me/bank-account`. Then `POST /a
 
 ### History and result messages
 
-- `GET /api/v1/me/history?from=&to=` lists everything on the account, newest first: the account approval, each deposit and withdrawal with who decided and when, and every other transaction (default the last 90 days).
+- `GET /api/v1/me/history?from=&to=` (answer `{ from, to, events }`) lists everything on the account, newest first: the account approval, each deposit and withdrawal with who decided and when, and every other transaction (default the last 90 days).
 - `GET` / `PUT /api/v1/me/notifications/whatsapp` `{ whatsappResults: true | false }`: whether the customer receives published results on WhatsApp at their mobile number. Ask before turning it on.
 
 ### Uploads and images
@@ -265,7 +266,8 @@ Admin-panel users are the super admin, managers, finance staff and any custom ro
 | Banners and notifications / support | `engagement.manage` / `support.manage` | super admin, manager |
 | Account reports: tickets, history (`/admin/reports/digit-tickets`, `kubera-tickets`, `digit-history`, `kubera-history`) | `reports.accounts` | all |
 | Account reports: payments, accounts, game-wise (`/admin/reports/payments`, `accounts`, `game-wise`); add `format=csv` to download | `reports.finance` | super admin, finance |
-| Account approvals (`/admin/account-approvals`, `/admin/customers/{id}/approve` / `reject`) and a customer's history (`/admin/customers/{id}/history`) | view: `customers.view`; decide: `customers.edit` | all / super admin, manager |
+| Shop approvals (`/admin/account-approvals`, shops) | `shops.view` / `shops.manage` | super admin |
+| A customer's history (`/admin/customers/{id}/history`) | `customers.view` | all / super admin, manager |
 | Payback setting 70/30 or 60/40 (`GET` / `PUT /admin/payback/target`) | change: `catalogue.manage` | super admin |
 | Kubera buying and selling (`/admin/reports/kubera-activity`, `format=csv`) | `reports.accounts`, `shops.view`, `reports.finance` | all |
 | Result messages (`/admin/notifications/…`: status, groups, owner list, messages sent, send again) | view: `results.view`; send: `results.declare`; settings: `engagement.manage` | all / super admin, manager |
@@ -306,7 +308,6 @@ Admin actions that change money ask for confirmation in the UI: declaring, corre
 | 401 | `INVALID_OTP`, `OTP_EXPIRED`, `OTP_LOCKED`, `INVALID_CREDENTIALS` | Show on the login form (`OTP_EXPIRED` / `OTP_LOCKED`: offer "Send a new OTP") |
 | 401 | `ACCOUNT_INACTIVE` | "Account disabled, contact support" — back to login |
 | 403 | `FORBIDDEN` | "You don't have access" |
-| 403 | `ACCOUNT_PENDING`, `ACCOUNT_REJECTED` | Customer app: "Your account is waiting for approval" / "not approved" — no retry loop |
 | 403 | `SHOP_INACTIVE` | Shop app: "Shop not activated" — sign out |
 | 404 | `NOT_FOUND`, `USER_NOT_FOUND` | "Not found" — go back or reload the list |
 | 409 | Business rules (`INSUFFICIENT_BALANCE`, `BOOKING_CLOSED`, `BOOKING_NOT_OPEN`, `PRICE_CHANGED`, `NUMBER_LIMIT_REACHED`, `*_EXISTS`, `*_IN_USE`, `RESULT_EXISTS`, `RESULT_NOT_DRAWN`, `RESULT_NOT_FROM_DRAW`, `RESULT_SOURCE_OFFICIAL`, `RESULT_CHECK_STALE`, `BILL_UNKNOWN`, `BILL_ALREADY_SOLD`, `ALREADY_PROCESSED`, …) | Show `message`; the reference lists the codes per endpoint |

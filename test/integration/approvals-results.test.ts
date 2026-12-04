@@ -2,14 +2,13 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 /**
- * APPROVALS_RESULTS_NOTIFICATIONS_PLAN.md: account approval (§2), deposit and withdrawal
+ * APPROVALS_RESULTS_NOTIFICATIONS_PLAN.md: no customer approval (§2, removed 2026-12-04), deposit and withdrawal
  * decisions with the approver (§3), the result pre-check (§4), the payback setting (§5),
  * Kubera buying and selling (§6) and result notifications (§7). Runs on its own
  * customers, shop and draws dated 2001-01-09 with a frozen clock; the e-mail and WhatsApp
  * providers are replaced by a fake. Everything is removed afterwards and the settings
  * that were there are put back.
  */
-process.env.CUSTOMER_APPROVAL_REQUIRED = 'true';
 process.env.RESULT_PRECHECK_REQUIRED = 'true';
 process.env.RESULT_NOTIFICATIONS_ENABLED = 'false'; // sent on demand in the test, not in the background
 process.env.SMTP_HOST = 'smtp.invalid';
@@ -155,59 +154,31 @@ describe.skipIf(!database.ok)('Approvals, results and notifications', () => {
     if (saved.groups) await db('api_settings').insert(saved.groups);
   });
 
-  it('a new customer waits for approval; an existing customer is not affected', async () => {
+  it('a new customer can sign in and use the app straight after sign-up (customer approval removed)', async () => {
     const signup = await legacy('signup', { name: 'Approvals New Customer', mobileNo: NEW_MOBILE });
     expect(signup.body.status).toBe('1');
     ids.newUser = Number(signup.body.user_id);
     expect(
       await db('api_account_approvals').where({ subject_type: 'customer', subject_id: ids.newUser }).first(),
-    ).toMatchObject({
-      status: 'pending',
-    });
+    ).toBeUndefined();
 
-    // v1 and legacy sign-in and the money paths are refused while pending
     const verify = await request(app)
       .post('/api/v1/auth/customer/otp/verify')
       .send({ mobile: NEW_MOBILE, otp: signup.body.otp });
-    expect(verify.status).toBe(403);
-    expect(verify.body.error.code).toBe('ACCOUNT_PENDING');
-    expect((await legacy('login', { mobile_number: NEW_MOBILE })).body).toEqual({
-      status: '0',
-      message: 'Your account is waiting for approval',
-    });
-    const withdraw = await legacy('withdraw_request', { user_id: ids.newUser, amount: '10' });
-    expect(withdraw.body).toEqual({ status: '0', message: 'Your account is waiting for approval' });
-
-    // an existing customer (no approval row) signs in as before
+    expect(verify.status).toBe(200);
+    expect((await legacy('login', { mobile_number: NEW_MOBILE })).body.status).toBe('1');
     expect((await legacy('login', { mobile_number: OLD_MOBILE })).body.status).toBe('1');
-
-    const pending = await api('get', '/admin/account-approvals?kind=customer&status=pending');
-    expect(pending.body.data).toContainEqual(
-      expect.objectContaining({ id: ids.newUser, status: 'pending', decidedBy: null }),
-    );
-
-    const approved = await api('post', `/admin/customers/${ids.newUser}/approve`).send({});
-    expect(approved.body.data).toEqual({ id: ids.newUser, status: 'approved' });
-    const login = await legacy('login', { mobile_number: NEW_MOBILE });
-    expect(login.body.status).toBe('1');
-    const session = await request(app)
-      .post('/api/v1/auth/customer/otp/verify')
-      .send({ mobile: NEW_MOBILE, otp: login.body.otp });
-    expect(session.status).toBe(200);
-
-    const list = await api('get', '/admin/account-approvals?kind=customer&status=approved&limit=100');
-    const row = list.body.data.find((r: { id: number }) => r.id === ids.newUser);
-    expect(row.decidedBy).toMatchObject({ type: 'admin', id: '1' });
-    expect(row.decidedAt).toBeTruthy();
-
-    // rejecting signs the customer out: the refresh token stops working
-    expect((await api('post', `/admin/customers/${ids.newUser}/reject`).send({})).status).toBe(422); // reason needed
-    await api('post', `/admin/customers/${ids.newUser}/reject`).send({ reason: 'Test rejection' });
     const refresh = await request(app)
       .post('/api/v1/auth/refresh')
-      .send({ refreshToken: session.body.data.refreshToken });
-    expect(refresh.status).toBe(401);
-    await api('post', `/admin/customers/${ids.newUser}/approve`).send({ reason: 'Checked again' });
+      .send({ refreshToken: verify.body.data.refreshToken });
+    expect(refresh.status).toBe(200);
+
+    // the approve / reject endpoints are gone; the approvals list shows shops
+    expect((await api('post', `/admin/customers/${ids.newUser}/approve`).send({})).status).toBe(404);
+    expect((await api('post', `/admin/customers/${ids.newUser}/reject`).send({ reason: 'x x x' })).status).toBe(404);
+    const list = await api('get', '/admin/account-approvals?status=approved&limit=100');
+    expect(list.status).toBe(200);
+    expect(list.body.data.every((r: { kind: string }) => r.kind === 'shop')).toBe(true);
   });
 
   it('deposits and withdrawals show the accounts, the approver and the time; the history has it all', async () => {
@@ -260,7 +231,7 @@ describe.skipIf(!database.ok)('Approvals, results and notifications', () => {
 
     const history = await api('get', `/admin/customers/${ids.newUser}/history?from=2000-01-01&to=2099-12-31`);
     const kinds = history.body.data.events.map((e: { kind: string; status: string }) => `${e.kind}:${e.status}`);
-    expect(kinds).toEqual(expect.arrayContaining(['account:approved', 'deposit:rejected', 'withdrawal:Completed']));
+    expect(kinds).toEqual(expect.arrayContaining(['deposit:rejected', 'withdrawal:Completed']));
     expect(history.body.data.events.find((e: { kind: string }) => e.kind === 'withdrawal').decidedBy).toBeTruthy();
   });
 
@@ -463,7 +434,7 @@ describe.skipIf(!database.ok)('Approvals, results and notifications', () => {
     // the customer's own history shows the same events as the admin's view
     const mine = await api('get', '/me/history?from=2000-01-01&to=2099-12-31', token);
     expect(mine.body.data.events.map((e: { kind: string }) => e.kind)).toEqual(
-      expect.arrayContaining(['account', 'deposit', 'withdrawal']),
+      expect.arrayContaining(['deposit', 'withdrawal']),
     );
     expect((await api('get', '/me/notifications/whatsapp', token)).body.data).toEqual({ whatsappResults: false });
   });

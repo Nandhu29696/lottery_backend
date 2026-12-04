@@ -413,6 +413,19 @@ export interface DisputesRow {
   'resolution_status': 'Pending' | 'Resolved';
 }
 
+/** Row of `api_account_approvals` */
+export interface ApiAccountApprovalsRow {
+  'id': number;
+  'subject_type': string;
+  'subject_id': number;
+  'status': string;
+  'reason': string | null;
+  'decided_by_type': string | null;
+  'decided_by_id': string | null;
+  'decided_at': string | null;
+  'created_at': string;
+}
+
 /** Row of `api_approval_requests` */
 export interface ApiApprovalRequestsRow {
   'id': string;
@@ -448,6 +461,47 @@ export interface ApiAuditLogRow {
   'created_at': string;
 }
 
+/** Row of `api_deposit_account_acceptances` */
+export interface ApiDepositAccountAcceptancesRow {
+  'recharge_request_id': number;
+  'account_id': number;
+  'accepted_on': string;
+  'amount': string;
+}
+
+/** Row of `api_deposit_request_settings` */
+export interface ApiDepositRequestSettingsRow {
+  'recharge_request_id': number;
+  'expires_at': string;
+  'updated_by_type': string | null;
+  'updated_by_id': string | null;
+  'updated_at': string | null;
+}
+
+/** Row of `api_deposit_transaction_ids` */
+export interface ApiDepositTransactionIdsRow {
+  'recharge_request_id': number;
+  'transaction_id': string;
+}
+
+/** Row of `api_hold_defaults` */
+export interface ApiHoldDefaultsRow {
+  'id': number;
+  'sub_category_id': number;
+  'game_type': string;
+  'hold_count': number;
+  'updated_by_type': string | null;
+  'updated_by_id': number | null;
+  'updated_at': string;
+}
+
+/** Row of `api_hold_lotteries` */
+export interface ApiHoldLotteriesRow {
+  'id': number;
+  'sub_category_id': number;
+  'created_at': string;
+}
+
 /** Row of `api_idempotency_keys` */
 export interface ApiIdempotencyKeysRow {
   'id': string;
@@ -475,6 +529,36 @@ export interface ApiJobRunsRow {
   'error': string | null;
 }
 
+/** Row of `api_notification_recipients` */
+export interface ApiNotificationRecipientsRow {
+  'id': number;
+  'channel': string;
+  'kind': string;
+  'ref_id': number | null;
+  'address': string;
+  'name': string | null;
+  'active': number;
+  'opted_in_at': string | null;
+  'created_at': string;
+}
+
+/** Row of `api_notification_sends` */
+export interface ApiNotificationSendsRow {
+  'id': string;
+  'draw_kind': string;
+  'draw_id': number;
+  'channel': string;
+  'recipient_kind': string;
+  'recipient_id': number;
+  'address': string;
+  'status': string;
+  'provider_message_id': string | null;
+  'error': string | null;
+  'attempts': number;
+  'created_at': string;
+  'sent_at': string | null;
+}
+
 /** Row of `api_otp_codes` */
 export interface ApiOtpCodesRow {
   'id': string;
@@ -487,6 +571,15 @@ export interface ApiOtpCodesRow {
   'consumed_at': string | null;
   'ip': string | null;
   'created_at': string;
+}
+
+/** Row of `api_payment_account_settings` */
+export interface ApiPaymentAccountSettingsRow {
+  'account_id': number;
+  'enabled': number;
+  'daily_limit': string;
+  'created_at': string;
+  'updated_at': string | null;
 }
 
 /** Row of `api_refresh_tokens` */
@@ -504,6 +597,50 @@ export interface ApiRefreshTokensRow {
   'created_at': string;
 }
 
+/** Row of `api_result_checks` */
+export interface ApiResultChecksRow {
+  'id': string;
+  'draw_kind': string;
+  'draw_id': number;
+  'value': string;
+  'action': string;
+  'ticket_lines': number;
+  'summary_json': string;
+  'created_by_type': string;
+  'created_by_id': string;
+  'created_at': string;
+  'used_at': string | null;
+}
+
+/** Row of `api_result_draws` */
+export interface ApiResultDrawsRow {
+  'id': string;
+  'draw_kind': string;
+  'draw_id': number;
+  'sub_category_id': number;
+  'method': string;
+  'value': string;
+  'official_reference': string | null;
+  'rng': string | null;
+  'created_by_type': string;
+  'created_by_id': string;
+  'created_at': string;
+  'updated_at': string | null;
+}
+
+/** Row of `api_result_sources` */
+export interface ApiResultSourcesRow {
+  'id': number;
+  'draw_kind': string;
+  'sub_category_id': number;
+  'source': string;
+  'official_name': string | null;
+  'official_url': string | null;
+  'updated_by_type': string | null;
+  'updated_by_id': string | null;
+  'updated_at': string;
+}
+
 /** Row of `api_roles` */
 export interface ApiRolesRow {
   'id': number;
@@ -519,6 +656,15 @@ export interface ApiRolesRow {
 export interface ApiRolePermissionsRow {
   'role_id': number;
   'permission': string;
+}
+
+/** Row of `api_settings` */
+export interface ApiSettingsRow {
+  'key': string;
+  'value': string;
+  'updated_by_type': string | null;
+  'updated_by_id': string | null;
+  'updated_at': string;
 }
 
 /** Row of `api_settlements` */
@@ -551,6 +697,155 @@ export interface ApiSettlementCreditsRow {
   'net_credit': string;
 }
 
+/** Row of `api_shops` */
+export interface ApiShopsRow {
+  'id': number;
+  'legacy_id': number | null;
+  'shop_name': string;
+  'mobile': string;
+  'unique_name': string;
+  'device_id': string;
+  'region_id': number;
+  'area_id': number;
+  'status': number;
+  'status_reason': string | null;
+  'created_at': string;
+  'updated_at': string | null;
+  'last_login_at': string | null;
+}
+
+/** Row of `api_shop_agent_assignments` */
+export interface ApiShopAgentAssignmentsRow {
+  'shop_id': number;
+  'agent_id': number;
+  'assigned_by_type': string;
+  'assigned_by_id': string;
+  'assigned_at': string;
+}
+
+/** Row of `api_shop_areas` */
+export interface ApiShopAreasRow {
+  'id': number;
+  'legacy_id': number | null;
+  'region_id': number;
+  'name': string;
+  'status': number;
+  'created_at': string;
+  'updated_at': string | null;
+}
+
+/** Row of `api_shop_bills` */
+export interface ApiShopBillsRow {
+  'id': string;
+  'shop_id': number;
+  'game': string;
+  'bill_no': string;
+  'status': string;
+  'draw_id': number | null;
+  'total': string;
+  'line_count': number;
+  'ticket_count': number;
+  'device_time': string | null;
+  'reserved_at': string;
+  'sold_at': string | null;
+}
+
+/** Row of `api_shop_bill_sequences` */
+export interface ApiShopBillSequencesRow {
+  'shop_id': number;
+  'game': string;
+  'day': string;
+  'last_serial': number;
+}
+
+/** Row of `api_shop_digit_lines` */
+export interface ApiShopDigitLinesRow {
+  'id': string;
+  'bill_id': string;
+  'shop_id': number;
+  'draw_id': number;
+  'game_type': string;
+  'position': string;
+  'number': string;
+  'count': number;
+  'unit_price': string;
+  'amount': string;
+  'price_id_3d': number | null;
+  'price_id_4d': number | null;
+  'winning_amount': string;
+  'created_at': string;
+}
+
+/** Row of `api_shop_history_draws` */
+export interface ApiShopHistoryDrawsRow {
+  'id': number;
+  'kind': string;
+  'legacy_id': number;
+  'sub_category_id': number;
+  'draw_date': string;
+  'start_time': string | null;
+  'end_time': string | null;
+  'draw_time': string | null;
+  'result_value': string | null;
+  'customer_draw_id': number | null;
+}
+
+/** Row of `api_shop_history_lines` */
+export interface ApiShopHistoryLinesRow {
+  'id': string;
+  'kind': string;
+  'legacy_id': number;
+  'shop_id': number;
+  'history_draw_id': number;
+  'bill_no': string | null;
+  'game_type': string;
+  'position': string;
+  'number': string;
+  'count': number;
+  'amount': string;
+  'winning_amount': string;
+  'legacy_price_id': number | null;
+  'created_at': string | null;
+}
+
+/** Row of `api_shop_kubera_lines` */
+export interface ApiShopKuberaLinesRow {
+  'id': string;
+  'bill_id': string;
+  'shop_id': number;
+  'draw_id': number;
+  'position': string;
+  'number': string;
+  'count': number;
+  'unit_price': string;
+  'amount': string;
+  'winning_amount': string;
+  'created_at': string;
+}
+
+/** Row of `api_shop_price_overrides` */
+export interface ApiShopPriceOverridesRow {
+  'id': number;
+  'scope_type': string;
+  'scope_id': number;
+  'sub_category_id': number;
+  'game_type': string;
+  'price_id': number;
+  'ticket_price': string;
+  'created_at': string;
+  'updated_at': string | null;
+}
+
+/** Row of `api_shop_regions` */
+export interface ApiShopRegionsRow {
+  'id': number;
+  'legacy_id': number | null;
+  'name': string;
+  'status': number;
+  'created_at': string;
+  'updated_at': string | null;
+}
+
 /** Row of `api_staff_roles` */
 export interface ApiStaffRolesRow {
   'subject_type': string;
@@ -576,6 +871,18 @@ export interface ApiStaffUsersRow {
   'created_by_id': string | null;
   'created_at': string;
   'updated_at': string;
+}
+
+/** Row of `api_wallet_decisions` */
+export interface ApiWalletDecisionsRow {
+  'id': number;
+  'kind': string;
+  'request_id': number;
+  'decision': string;
+  'decided_by_type': string;
+  'decided_by_id': string;
+  'decided_at': string;
+  'note': string | null;
 }
 
 /** Table name -> row type. */
@@ -614,18 +921,43 @@ export interface DbTables {
   'support_requests': SupportRequestsRow;
   'contact_messages': ContactMessagesRow;
   'disputes': DisputesRow;
+  'api_account_approvals': ApiAccountApprovalsRow;
   'api_approval_requests': ApiApprovalRequestsRow;
   'api_audit_log': ApiAuditLogRow;
+  'api_deposit_account_acceptances': ApiDepositAccountAcceptancesRow;
+  'api_deposit_request_settings': ApiDepositRequestSettingsRow;
+  'api_deposit_transaction_ids': ApiDepositTransactionIdsRow;
+  'api_hold_defaults': ApiHoldDefaultsRow;
+  'api_hold_lotteries': ApiHoldLotteriesRow;
   'api_idempotency_keys': ApiIdempotencyKeysRow;
   'api_job_runs': ApiJobRunsRow;
+  'api_notification_recipients': ApiNotificationRecipientsRow;
+  'api_notification_sends': ApiNotificationSendsRow;
   'api_otp_codes': ApiOtpCodesRow;
+  'api_payment_account_settings': ApiPaymentAccountSettingsRow;
   'api_refresh_tokens': ApiRefreshTokensRow;
+  'api_result_checks': ApiResultChecksRow;
+  'api_result_draws': ApiResultDrawsRow;
+  'api_result_sources': ApiResultSourcesRow;
   'api_roles': ApiRolesRow;
   'api_role_permissions': ApiRolePermissionsRow;
+  'api_settings': ApiSettingsRow;
   'api_settlements': ApiSettlementsRow;
   'api_settlement_credits': ApiSettlementCreditsRow;
+  'api_shops': ApiShopsRow;
+  'api_shop_agent_assignments': ApiShopAgentAssignmentsRow;
+  'api_shop_areas': ApiShopAreasRow;
+  'api_shop_bills': ApiShopBillsRow;
+  'api_shop_bill_sequences': ApiShopBillSequencesRow;
+  'api_shop_digit_lines': ApiShopDigitLinesRow;
+  'api_shop_history_draws': ApiShopHistoryDrawsRow;
+  'api_shop_history_lines': ApiShopHistoryLinesRow;
+  'api_shop_kubera_lines': ApiShopKuberaLinesRow;
+  'api_shop_price_overrides': ApiShopPriceOverridesRow;
+  'api_shop_regions': ApiShopRegionsRow;
   'api_staff_roles': ApiStaffRolesRow;
   'api_staff_users': ApiStaffUsersRow;
+  'api_wallet_decisions': ApiWalletDecisionsRow;
 }
 
 export type TableName = keyof DbTables;

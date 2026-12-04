@@ -402,29 +402,50 @@ describe.skipIf(!database.ok)('history, results and reports', () => {
 
     it('bidding report aggregates by number, position and tier', async () => {
       const res = await v1(`/admin/draws/3/bidding?userId=${userId}`, adminToken);
+      // a customer filter: only that customer's tickets; hold figures are for the whole draw (null here)
+      const own = { customerShop: 0, hold: null, held: null, extra: null };
+      const line = (number: string, position: string, typeId: number | null, typeName: string | null, n: number) => ({
+        number,
+        position,
+        typeId,
+        typeName,
+        count: n,
+        customerCount: n,
+        shopCount: own.customerShop,
+        hold: own.hold,
+        held: own.held,
+        extra: own.extra,
+      });
       expect(res.body.data.lines).toEqual([
-        { number: '2', position: 'A', typeId: null, typeName: null, count: 2 },
+        line('2', 'A', null, null, 2),
         // MySQL orders the numbers as text, like PHP: '2224' before '224'
-        { number: '2224', position: 'ABCD', typeId: 7, typeName: '4d Diamond', count: 1 },
-        { number: '224', position: 'ABC', typeId: 8, typeName: '3D Diamond', count: 2 },
-        { number: '24', position: 'BC', typeId: null, typeName: null, count: 1 },
-        { number: '9', position: 'B', typeId: null, typeName: null, count: 1 },
+        line('2224', 'ABCD', 7, '4d Diamond', 1),
+        line('224', 'ABC', 8, '3D Diamond', 2),
+        line('24', 'BC', null, null, 1),
+        line('9', 'B', null, null, 1),
       ]);
       const csv = await v1(`/admin/draws/3/bidding.csv?userId=${userId}`, adminToken);
       expect(csv.headers['content-type']).toContain('text/csv');
       expect(csv.text.split('\r\n')[0]).toBe('number,position,type_id,type_name,count');
     });
 
-    it('holds are capped at the tickets sold and can be updated and removed', async () => {
+    it('holds have no "max = sold" limit and can be updated and removed (HOLD_PLAN.md H2)', async () => {
+      const draw = await db('lotterygames').where('id', 3).first();
+      const hold = (body: object) =>
+        request(app).put('/api/v1/admin/draws/3/holds').set('Authorization', `Bearer ${adminToken}`).send(body);
+      if (!(await db('api_hold_lotteries').where('sub_category_id', Number(draw.sub_category)).first())) {
+        // holds are used only on Kerala / Dear (H4)
+        expect((await hold({ position: 'A', count: 1 })).body.error.code).toBe('HOLDS_NOT_ENABLED');
+        return;
+      }
       const sold = Number(
         (await db('digits_prizeselection').where({ ticket_id: 3, selected_position: 'A' }).sum({ t: 'count' }).first())
           ?.t,
       );
-      const hold = (body: object) =>
-        request(app).put('/api/v1/admin/draws/3/holds').set('Authorization', `Bearer ${adminToken}`).send(body);
-      const tooMany = await hold({ position: 'A', count: sold + 1 });
-      expect(tooMany.body.error).toMatchObject({ code: 'HOLD_LIMIT_EXCEEDED', details: { allowed: sold } });
-      expect((await hold({ position: 'A', count: 1 })).body.data).toMatchObject({ action: 'created', count: 1 });
+      expect((await hold({ position: 'A', count: sold + 1 })).body.data).toMatchObject({
+        action: 'created',
+        count: sold + 1,
+      });
       expect((await hold({ position: 'A', count: 2 })).body.data).toMatchObject({ action: 'updated', count: 2 });
       expect((await v1('/admin/draws/3/bidding', adminToken)).body.data.holds).toEqual(
         expect.arrayContaining([expect.objectContaining({ position: 'A', typeId: null, count: 2 })]),

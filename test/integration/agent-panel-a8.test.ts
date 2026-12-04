@@ -43,8 +43,15 @@ describe.skipIf(!database.ok)('Phase A8: agent panel', () => {
   });
 
   it('refuses an agent on every admin route (403 before any work)', async () => {
+    // read-only region and area lists are public by design (shop registration, 2026-11-28)
+    const publicReads = new Set([
+      'GET /admin/shop-regions',
+      'GET /admin/shop-regions/:id',
+      'GET /admin/shop-areas',
+      'GET /admin/shop-areas/:id',
+    ]);
     const refused: string[] = [];
-    for (const policy of ADMIN_ROUTE_POLICIES) {
+    for (const policy of ADMIN_ROUTE_POLICIES.filter((x) => !publicReads.has(`${x.method} ${x.path}`))) {
       const url = policy.path.replace(/:[A-Za-z]+/g, '1');
       const res = await call(policy.method, url, t.agent).send({});
       if (res.status !== 403) refused.push(`${policy.method} ${url} → ${res.status}`);

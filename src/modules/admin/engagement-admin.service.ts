@@ -157,8 +157,10 @@ async function storeQr(file: Express.Multer.File) {
   return (await storeUpload(file, env.UPLOAD_DIR_QR, encryptedName, env.UPLOAD_ALLOWED_IMAGE_TYPES)).fileName;
 }
 
+const DEFAULT_DAILY_LIMIT = '100000.00';
+
 export async function createPaymentAccount(
-  input: { name: string; upiId: string; timeSlot: string },
+  input: { name: string; upiId: string; timeSlot: string; dailyLimit?: number },
   qr: Express.Multer.File | undefined,
   actor: Principal,
 ) {
@@ -171,12 +173,19 @@ export async function createPaymentAccount(
       .where('u.time_slot', input.timeSlot)
       .where('s.enabled', 1)
       .first('u.id');
+    const dailyLimit = input.dailyLimit === undefined ? DEFAULT_DAILY_LIMIT : input.dailyLimit.toFixed(2);
     await trx('api_payment_account_settings').insert({
       account_id: Number(newId),
       enabled: enabledAccount ? 0 : 1,
-      daily_limit: '100000.00',
+      daily_limit: dailyLimit,
     });
-    await audit(actor, 'admin.payment_account.create', { type: 'upi_details', id: Number(newId) }, { after: row }, trx);
+    await audit(
+      actor,
+      'admin.payment_account.create',
+      { type: 'upi_details', id: Number(newId) },
+      { after: { ...row, dailyLimit } },
+      trx,
+    );
     return Number(newId);
   });
   cache.invalidate('upi:accounts');
@@ -192,7 +201,7 @@ export async function setPaymentAccountEnabled(id: number, enabled: boolean, act
       await trx('api_payment_account_settings').insert({
         account_id: id,
         enabled: enabled ? 1 : 0,
-        daily_limit: '100000.00',
+        daily_limit: DEFAULT_DAILY_LIMIT,
       });
     } else {
       await trx('api_payment_account_settings')
@@ -212,7 +221,7 @@ export async function setPaymentAccountEnabled(id: number, enabled: boolean, act
 
 export async function updatePaymentAccount(
   id: number,
-  input: { name?: string; upiId?: string; timeSlot?: string },
+  input: { name?: string; upiId?: string; timeSlot?: string; dailyLimit?: number },
   qr: Express.Multer.File | undefined,
   actor: Principal,
 ) {
@@ -226,7 +235,26 @@ export async function updatePaymentAccount(
     if (input.timeSlot !== undefined) changes.time_slot = input.timeSlot;
     if (qrFile) changes.upi_qr_code = qrFile;
     if (Object.keys(changes).length) await trx('upi_details').where('id', id).update(changes);
-    await audit(actor, 'admin.payment_account.update', { type: 'upi_details', id }, { before, after: changes }, trx);
+    let limitChange: { before: string | null; after: string } | null = null;
+    if (input.dailyLimit !== undefined) {
+      // the owner can raise or lower an account's daily deposit limit (default ₹1,00,000)
+      const settings = await trx('api_payment_account_settings').where('account_id', id).forUpdate().first();
+      const dailyLimit = input.dailyLimit.toFixed(2);
+      if (settings)
+        await trx('api_payment_account_settings').where('account_id', id).update({ daily_limit: dailyLimit });
+      else await trx('api_payment_account_settings').insert({ account_id: id, enabled: 0, daily_limit: dailyLimit });
+      limitChange = { before: settings ? String(settings.daily_limit) : null, after: dailyLimit };
+    }
+    await audit(
+      actor,
+      'admin.payment_account.update',
+      { type: 'upi_details', id },
+      {
+        before: { ...before, dailyLimit: limitChange?.before },
+        after: { ...changes, ...(limitChange ? { dailyLimit: limitChange.after } : {}) },
+      },
+      trx,
+    );
     return { ...before, ...changes };
   });
   cache.invalidate('upi:accounts');

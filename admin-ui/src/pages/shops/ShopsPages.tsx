@@ -476,6 +476,7 @@ export function ShopRegionsPage() {
     });
   const statusColumn = {
     title: 'Status',
+    width: 120,
     render: (_: unknown, r: { status: number }) => <StatusTag status={r.status} />,
   };
 
@@ -483,7 +484,7 @@ export function ShopRegionsPage() {
     <>
       <PageHeader description="Where shops are. A shop picks its region and area when it registers in the app; inactive regions and areas are not offered." />
       <Row gutter={[16, 16]}>
-        <Col xs={24} lg={10}>
+        <Col xs={24} xxl={10}>
           <Card
             className="panel-card"
             variant="borderless"
@@ -503,6 +504,7 @@ export function ShopRegionsPage() {
               loading={regions.isLoading}
               dataSource={regions.data?.data ?? []}
               pagination={false}
+              scroll={{ x: 'max-content' }}
               rowClassName={(r) => (r.id === regionId ? 'ant-table-row-selected' : '')}
               onRow={(r) => ({
                 onClick: () => setRegionId(r.id === regionId ? undefined : r.id),
@@ -517,9 +519,12 @@ export function ShopRegionsPage() {
                   ? [
                       {
                         title: '',
+                        key: 'actions',
+                        width: 92,
+                        fixed: 'right' as const,
                         align: 'right' as const,
                         render: (_: unknown, r: Region) => (
-                          <Space onClick={(e) => e.stopPropagation()}>
+                          <Space size={6} onClick={(e) => e.stopPropagation()}>
                             <Button
                               size="small"
                               icon={<EditOutlined />}
@@ -542,7 +547,7 @@ export function ShopRegionsPage() {
             />
           </Card>
         </Col>
-        <Col xs={24} lg={14}>
+        <Col xs={24} xxl={14}>
           <Card
             className="panel-card"
             variant="borderless"
@@ -570,6 +575,7 @@ export function ShopRegionsPage() {
               loading={areas.isLoading}
               dataSource={areas.data?.data ?? []}
               pagination={{ pageSize: 20, hideOnSinglePage: true }}
+              scroll={{ x: 'max-content' }}
               columns={[
                 { title: 'Area', dataIndex: 'name' },
                 { title: 'Region', dataIndex: 'regionName' },
@@ -579,9 +585,12 @@ export function ShopRegionsPage() {
                   ? [
                       {
                         title: '',
+                        key: 'actions',
+                        width: 92,
+                        fixed: 'right' as const,
                         align: 'right' as const,
                         render: (_: unknown, a: Area) => (
-                          <Space>
+                          <Space size={6}>
                             <Button
                               size="small"
                               icon={<EditOutlined />}

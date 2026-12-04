@@ -31,6 +31,9 @@ if (generate.status !== 0) process.exit(generate.status ?? 1);
 // Postman collection of the plan P1–P4 changes only (postman/chakra-api-changes-p1-p4.postman_collection.json)
 const changes = run(['tsx', 'scripts/build-changes-collection.ts']);
 if (changes.status !== 0) process.exit(changes.status ?? 1);
+// Postman collection for the Android team (postman/chakra-api-mobile-changes.postman_collection.json)
+const mobile = run(['tsx', 'scripts/build-mobile-collection.ts']);
+if (mobile.status !== 0) process.exit(mobile.status ?? 1);
 // Word version of the reference (docs/API_REFERENCE.docx)
 const word = run(['tsx', 'scripts/generate-api-docx.ts']);
 if (word.status !== 0) process.exit(word.status ?? 1);

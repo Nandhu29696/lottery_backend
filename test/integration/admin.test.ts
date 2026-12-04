@@ -588,6 +588,18 @@ describe.skipIf(!database.ok)('Phase 9 management API', () => {
     const qrName = upi.body.data.qrCodeUrl.split('/').pop();
     expect(qrName).toMatch(/^[0-9a-f]{32}\.png$/);
     files.push(path.resolve(env.UPLOAD_ROOT, env.UPLOAD_DIR_QR, qrName));
+    // the daily deposit limit: ₹1,00,000 by default, the owner can raise it per account
+    const limitOf = async () =>
+      (await api('get', '/admin/payment-accounts')).body.data.find((a: { id: number }) => a.id === upi.body.data.id)
+        .dailyLimit;
+    expect(await limitOf()).toBe('100000.00');
+    const raised = await api('patch', `/admin/payment-accounts/${upi.body.data.id}`).field('dailyLimit', '250000');
+    expect(raised.status).toBe(200);
+    expect(await limitOf()).toBe('250000.00');
+    expect((await api('patch', `/admin/payment-accounts/${upi.body.data.id}`).field('dailyLimit', '0')).status).toBe(
+      422,
+    );
+    await db('api_payment_account_settings').where('account_id', upi.body.data.id).delete();
     expect((await api('delete', `/admin/payment-accounts/${upi.body.data.id}`)).status).toBe(200);
   });
 

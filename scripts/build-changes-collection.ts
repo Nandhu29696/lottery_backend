@@ -130,7 +130,7 @@ const SECTIONS: Section[] = [
       '- **Customer signup / OTP request** (commit 82f63e6, not a plan phase): the response also has the OTP as `code` when `API_RETURN_OTP=true` (test servers only; default off).',
       '- **Shop sales** (2026-11-26): a retry of the same bill answers with the first receipt (v1: HTTP 200, `replayed: true`).',
       '- **Declare / correct a result** (2026-12-02): needs `checkId` from `POST …/result/check` (`422 RESULT_CHECK_REQUIRED`, `409 RESULT_CHECK_STALE`).',
-      '- **Customer sign-in, OTP, refresh, purchases, deposits, withdrawals** (2026-12-02): `403 ACCOUNT_PENDING` / `ACCOUNT_REJECTED` while `CUSTOMER_APPROVAL_REQUIRED` is on and the account is not approved.',
+      '- **Customer approval** (added 2026-12-02, removed 2026-12-04): no `ACCOUNT_PENDING` / `ACCOUNT_REJECTED`; customers sign in right after the OTP.',
       '- **Admin deposits and withdrawals lists** (2026-12-02): new `creditedTo` / `paidTo`, `debitedFrom` and `decision` (who and when).',
       '- **Payback target** (2026-12-02): `GET /admin/payback/target` also returns `setting` (70/30 or 60/40).',
     ].join('\n'),

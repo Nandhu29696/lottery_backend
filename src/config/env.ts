@@ -35,12 +35,6 @@ const schema = z.object({
   SHOP_LEGACY_PREFIX: z.string().default('/admin/auth'),
   SHOP_LEGACY_ROUTES_ENABLED: bool(true),
 
-  /**
-   * APPROVALS_RESULTS_NOTIFICATIONS_PLAN.md §2: new customers wait for an admin's approval
-   * before they can sign in, buy, deposit or withdraw. Existing customers are not affected.
-   */
-  CUSTOMER_APPROVAL_REQUIRED: bool(false),
-
   /** §4 (R1): declaring or correcting a result needs a fresh pre-check (`checkId`). */
   RESULT_PRECHECK_REQUIRED: bool(true),
 

@@ -14,7 +14,6 @@ import {
 import type { BankAccountsRow, RechargeRequestRow, TransactionsRow } from '../../db/schema.generated.js';
 import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
-import { assertCustomerApproved } from '../accounts/account-approval.service.js';
 import { recordWalletDecision } from './wallet-decisions.js';
 import type { Principal } from '../auth/tokens.service.js';
 import { assertPaymentAccountCanReceive } from './payment-accounts.service.js';
@@ -126,7 +125,6 @@ export async function createDepositRequest(input: DepositInput): Promise<number>
   try {
     id = await withTransaction(
       async (trx) => {
-        await assertCustomerApproved(input.userId, trx);
         const existing = await trx('recharge_request')
           .select('id')
           .where('transactionId', input.upiTransactionId)
@@ -320,7 +318,6 @@ export async function requestWithdrawal(userId: number, amount: Money, checkBala
     async (trx) => {
       const user = await usersRepository.lockForUpdate(trx, userId);
       if (!user) throw notFound('User not found');
-      await assertCustomerApproved(userId, trx);
       if (await transactionsRepository.findPendingWithdrawal(userId, trx)) {
         throw conflict('PENDING_WITHDRAWAL', 'You already have a pending withdrawal request');
       }

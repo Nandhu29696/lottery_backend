@@ -5,6 +5,8 @@ import {
   Empty,
   Form,
   Input,
+  InputNumber,
+  Progress,
   Select,
   Skeleton,
   Space,
@@ -20,6 +22,7 @@ import { del, patch, useApi, useApiMutation } from '../../api/hooks';
 import { FormModal, PageHeader } from '../../components/common';
 import { useConfirm } from '../../components/useConfirm';
 import { useAuth } from '../../auth/AuthProvider';
+import { money } from '../../lib/format';
 
 interface UpiAccount {
   id: number;
@@ -50,8 +53,11 @@ interface FormValues {
   name: string;
   upiId: string;
   timeSlot: string;
+  dailyLimit: number;
   qrCode?: UploadFile[];
 }
+
+const DEFAULT_DAILY_LIMIT = 100000;
 
 /** The QR image, or a clear placeholder when there is none or the file is missing. */
 function QrImage({ url, upiId }: { url: string | null; upiId: string }) {
@@ -86,6 +92,7 @@ export function UpiAccountsPage() {
       form.set('name', v.values.name);
       form.set('upiId', v.values.upiId);
       form.set('timeSlot', v.values.timeSlot);
+      form.set('dailyLimit', String(v.values.dailyLimit));
       const file = v.values.qrCode?.[0]?.originFileObj;
       if (file) form.set('qrCode', file);
       return v.id
@@ -106,7 +113,7 @@ export function UpiAccountsPage() {
   return (
     <>
       <PageHeader
-        description="Customers see an enabled account for the current time slot. Each account accepts up to ₹1,00,000 in approved deposits per calendar day; enable another account when the limit is reached."
+        description="Customers see an enabled account for the current time slot. Each account accepts approved deposits up to its daily limit (₹1,00,000 unless changed with Edit); raise the limit or enable another account when it is reached."
         actions={
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>
             New UPI account
@@ -133,43 +140,54 @@ export function UpiAccountsPage() {
         <div className="dash-grid upi-grid">
           {rows.map((a) => (
             <div key={a.id} className="panel-card upi-card">
-              <QrImage url={a.qrCodeUrl} upiId={a.upiId} />
-              <div className="upi-body">
-                <Tag color="geekblue">{a.timeSlot}</Tag>
-                <div className="upi-name">{a.name}</div>
-                <Typography.Text copyable className="mono-number" style={{ fontWeight: 500 }}>
-                  {a.upiId}
-                </Typography.Text>
-                <div style={{ marginTop: 8 }}>
-                  <Typography.Text>
-                    Today: {a.acceptedToday} / {a.dailyLimit}
+              <div className="upi-main">
+                <QrImage url={a.qrCodeUrl} upiId={a.upiId} />
+                <div className="upi-body">
+                  <Tag color="geekblue">{a.timeSlot}</Tag>
+                  <div className="upi-name">{a.name}</div>
+                  <Typography.Text copyable className="mono-number upi-id">
+                    {a.upiId}
                   </Typography.Text>
+                </div>
+              </div>
+              <div className="upi-usage">
+                <div className="upi-usage-line">
+                  <span>
+                    Today <b className="tabular">{money(a.acceptedToday)}</b> of{' '}
+                    <span className="tabular">{money(a.dailyLimit)}</span>
+                  </span>
                   {a.limitReached ? (
-                    <Tag color="error" style={{ marginLeft: 8 }}>
-                      Daily limit reached
-                    </Tag>
+                    <Tag color="error">Daily limit reached</Tag>
                   ) : (
-                    <Tag color={a.enabled ? 'success' : 'default'} style={{ marginLeft: 8 }}>
-                      {a.enabled ? 'Enabled' : 'Disabled'}
-                    </Tag>
+                    <Tag color={a.enabled ? 'success' : 'default'}>{a.enabled ? 'Enabled' : 'Disabled'}</Tag>
                   )}
                 </div>
-                <Space style={{ marginTop: 12 }}>
-                  {isSuperAdmin ? (
-                    <Switch
-                      checked={a.enabled}
-                      checkedChildren="Enabled"
-                      unCheckedChildren="Disabled"
-                      onChange={(enabled) => changeEnabled.mutate({ id: a.id, enabled })}
-                      aria-label={`${a.enabled ? 'Disable' : 'Enable'} ${a.upiId}`}
-                    />
-                  ) : null}
+                <Progress
+                  percent={Math.min(100, (Number(a.acceptedToday) / Math.max(1, Number(a.dailyLimit))) * 100)}
+                  showInfo={false}
+                  size="small"
+                  status={a.limitReached ? 'exception' : 'normal'}
+                  aria-label="Share of the daily limit used today"
+                />
+              </div>
+              <div className="upi-actions">
+                {isSuperAdmin ? (
+                  <Switch
+                    checked={a.enabled}
+                    checkedChildren="Enabled"
+                    unCheckedChildren="Disabled"
+                    onChange={(enabled) => changeEnabled.mutate({ id: a.id, enabled })}
+                    aria-label={`${a.enabled ? 'Disable' : 'Enable'} ${a.upiId}`}
+                  />
+                ) : (
+                  <span />
+                )}
+                <Space size={8}>
                   <Button icon={<EditOutlined />} onClick={() => setEditing(a)}>
                     Edit
                   </Button>
                   <Button
                     danger
-                    type="text"
                     icon={<DeleteOutlined />}
                     aria-label="Delete UPI account"
                     onClick={() =>
@@ -195,8 +213,13 @@ export function UpiAccountsPage() {
         title={editing === 'new' ? 'New UPI account' : 'Edit UPI account'}
         initialValues={
           editing && editing !== 'new'
-            ? { name: editing.name, upiId: editing.upiId, timeSlot: editing.timeSlot }
-            : undefined
+            ? {
+                name: editing.name,
+                upiId: editing.upiId,
+                timeSlot: editing.timeSlot,
+                dailyLimit: Number(editing.dailyLimit),
+              }
+            : { dailyLimit: DEFAULT_DAILY_LIMIT }
         }
         onClose={() => setEditing(null)}
         onSubmit={(values) => save.mutateAsync({ id: editing && editing !== 'new' ? editing.id : undefined, values })}
@@ -215,6 +238,21 @@ export function UpiAccountsPage() {
             </Form.Item>
             <Form.Item name="timeSlot" label="Time slot" rules={[{ required: true }]}>
               <Select options={SLOTS.map((s) => ({ value: s, label: s }))} />
+            </Form.Item>
+            <Form.Item
+              name="dailyLimit"
+              label="Daily limit (₹)"
+              extra="Approved deposits this account may take per calendar day. Default ₹1,00,000."
+              rules={[{ required: true, message: 'Enter the daily limit' }]}
+            >
+              <InputNumber
+                min={1}
+                max={99999999}
+                step={10000}
+                precision={2}
+                prefix="₹"
+                style={{ width: '100%' }}
+              />
             </Form.Item>
             <Form.Item
               name="qrCode"

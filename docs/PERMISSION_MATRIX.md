@@ -16,6 +16,11 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | GET | `/admin/draws/:drawId/bidding.csv` | reports.bidding | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/kubera-draws/:drawId/bidding` | reports.bidding | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/draws/:drawId/holds` | holds.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| GET | `/admin/draws/:drawId/extra-tickets` | reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/draws/:drawId/extra-tickets.csv` | reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/draws/:drawId/check-winning` | reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/hold-tickets` | reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/draws/:drawId/hold-tickets.csv` | reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/draws/:drawId/result` | results.view | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | POST | `/admin/draws/:drawId/result` | results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/draws/:drawId/result` | results.correct | ✅ | — | — | — | — | 🔒 | — | — |
@@ -122,10 +127,12 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | GET | `/admin/reports/game-wise` | reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/commission-earned` | agents.view | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/shop-regions` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/shop-regions/:id` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | POST | `/admin/shop-regions` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | PUT | `/admin/shop-regions/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | DELETE | `/admin/shop-regions/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/shop-areas` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/shop-areas/:id` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | POST | `/admin/shop-areas` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | PUT | `/admin/shop-areas/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | DELETE | `/admin/shop-areas/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
@@ -140,9 +147,7 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | GET | `/admin/shop-reports/summary` | shops.view, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/shop-reports/tickets` | shops.view, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/shop-reports/bills` | shops.view, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
-| GET | `/admin/account-approvals` | customers.view, customers.edit, shops.view, shops.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
-| POST | `/admin/customers/:id/approve` | customers.edit | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
-| POST | `/admin/customers/:id/reject` | customers.edit | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| GET | `/admin/account-approvals` | shops.view, shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/customers/:id/history` | customers.view, transactions.view | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/reports/kubera-activity` | reports.accounts, shops.view, reports.finance | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/notifications/status` | results.view, results.declare, engagement.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |

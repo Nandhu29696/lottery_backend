@@ -117,6 +117,13 @@ export const ADMIN_MENU: MenuGroup[] = [
         summary: 'Bidding, holds and declaring digit results',
       },
       {
+        path: '/results/holds',
+        title: 'Hold tickets',
+        access: ['reports.bidding', 'holds.manage'],
+        phase: 'HOLD',
+        summary: 'Kerala and Dear: tickets kept per number, holds per column, extra tickets',
+      },
+      {
         path: '/results/kubera',
         title: 'Kubera results',
         access: ['results.view', 'results.declare'],
@@ -186,13 +193,6 @@ export const ADMIN_MENU: MenuGroup[] = [
         phase: 'A7',
         summary: 'Customer list, details, edits and wallet changes',
       },
-      {
-        path: '/customers/approvals',
-        title: 'Account approvals',
-        access: ['customers.view', 'customers.edit', 'shops.view', 'shops.manage'],
-        phase: 'Approvals',
-        summary: 'New customers waiting for approval; who approved each account and when',
-      },
     ],
   },
   {
@@ -255,6 +255,13 @@ export const ADMIN_MENU: MenuGroup[] = [
         access: ['shops.manage'],
         phase: 'P4',
         summary: 'Ticket-price overrides by shop, area or region',
+      },
+      {
+        path: '/shops/approvals',
+        title: 'Shop approvals',
+        access: ['shops.view', 'shops.manage'],
+        phase: 'Approvals',
+        summary: 'Registered shops waiting for activation; who activated each shop and when',
       },
     ],
   },

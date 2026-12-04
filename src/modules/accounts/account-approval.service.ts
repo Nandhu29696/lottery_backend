@@ -1,22 +1,13 @@
 import type { Knex } from 'knex';
-import { AppError, notFound } from '../../common/errors.js';
 import { currentDateTime } from '../../common/time.js';
-import { env } from '../../config/env.js';
 import { db } from '../../db/knex.js';
-import { auditRepository } from '../../db/repositories/system.repository.js';
-import { withTransaction } from '../../db/transaction.js';
-import { logActivity } from '../../logging/activity.js';
-import type { Principal } from '../auth/tokens.service.js';
 
 /**
- * APPROVALS_RESULTS_NOTIFICATIONS_PLAN.md §2 (L1, L2): accounts are activated by an
- * explicit approval, with who approved and when.
+ * APPROVALS_RESULTS_NOTIFICATIONS_PLAN.md §2 (L1, L2): shop accounts are activated by an
+ * explicit approval, with who approved and when (api_shops.status is recorded here).
  *
- * - Customers: with CUSTOMER_APPROVAL_REQUIRED on, a new sign-up waits (`pending`) until
- *   an admin approves it. Customers who had an account before approvals started have no
- *   row and count as approved (decision D16). With the switch off, sign-ups are recorded
- *   as approved by the system, so the history is complete either way.
- * - Shops: their activation (api_shops.status) is recorded here too, with the approver.
+ * Customers need no approval (owner decision 2026-12-03; customer approval removed
+ * 2026-12-04). Customer rows written before that stay as history and are not used.
  *
  * The `users` table is not changed.
  */
@@ -71,31 +62,6 @@ export async function recordApproval(
       created_at: now,
     });
   }
-}
-
-/** Called when a customer signs up (v1 and legacy). */
-export function recordCustomerSignup(exec: Exec, userId: number) {
-  return env.CUSTOMER_APPROVAL_REQUIRED
-    ? recordApproval(exec, 'customer', userId, 'pending', null)
-    : recordApproval(exec, 'customer', userId, 'approved', { type: 'system', id: 'approval-not-required' });
-}
-
-const MESSAGES = {
-  pending: 'Your account is waiting for approval',
-  rejected: 'Your account was not approved. Please contact support',
-} as const;
-
-/** The state that decides whether a customer may sign in and use the app. */
-export async function customerApprovalStatus(userId: number, exec: Exec = db): Promise<ApprovalStatus> {
-  const row = await findApproval('customer', userId, exec);
-  return row?.status ?? 'approved'; // no row: account from before approvals started (D16)
-}
-
-/** Refuses a customer whose account is not approved (sign-in, refresh, purchases, deposits, withdrawals). */
-export async function assertCustomerApproved(userId: number, exec: Exec = db): Promise<void> {
-  const status = await customerApprovalStatus(userId, exec);
-  if (status === 'approved') return;
-  throw new AppError(403, status === 'pending' ? 'ACCOUNT_PENDING' : 'ACCOUNT_REJECTED', MESSAGES[status]);
 }
 
 // ---------------------------------------------------------------------------
@@ -161,47 +127,6 @@ export async function listApprovals(
       decidedByName: undefined,
     })),
   };
-}
-
-/** Approve or reject a customer account (shops are activated on the Shops screen). */
-export async function decideCustomer(
-  actor: Principal,
-  userId: number,
-  decision: 'approve' | 'reject',
-  reason: string | null,
-) {
-  const result = await withTransaction(
-    async (trx) => {
-      const user = await trx('users').where('id', userId).first();
-      if (!user) throw notFound('Customer not found');
-      const before = await findApproval('customer', userId, trx);
-      const status: ApprovalStatus = decision === 'approve' ? 'approved' : 'rejected';
-      await recordApproval(trx, 'customer', userId, status, { type: actor.type, id: actor.id }, reason);
-      if (status === 'rejected') {
-        // a rejected customer is signed out everywhere
-        await trx('api_refresh_tokens')
-          .where({ subject_type: 'customer', subject_id: String(userId) })
-          .whereNull('revoked_at')
-          .update({ revoked_at: currentDateTime() });
-      }
-      await auditRepository.record(
-        {
-          actorType: actor.type,
-          actorId: actor.id,
-          action: `account.customer.${decision}`,
-          entityType: 'users',
-          entityId: userId,
-          before: { status: before?.status ?? 'approved' },
-          after: { status, reason },
-        },
-        trx,
-      );
-      return { id: userId, status };
-    },
-    { label: `account.customer.${decision}` },
-  );
-  logActivity({ action: `account.customer.${decision}`, entity: { type: 'users', id: userId }, details: result });
-  return result;
 }
 
 /** Approval state of many customers at once (customer list). */

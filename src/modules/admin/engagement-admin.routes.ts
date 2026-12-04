@@ -51,6 +51,8 @@ const upiFields = z.object({
     .trim()
     .regex(/^[\w.-]{2,}@[a-zA-Z]{2,}$/, 'Invalid UPI id'),
   timeSlot: z.enum(UPI_TIME_SLOTS),
+  /** approved deposits this account may take per calendar day (₹); default 1,00,000 */
+  dailyLimit: z.coerce.number().min(1).max(99_999_999).multipleOf(0.01).optional(),
 });
 const upiCreateDoc = upiFields
   .extend({ qrCode: z.any().openapi({ type: 'string', format: 'binary' }) })

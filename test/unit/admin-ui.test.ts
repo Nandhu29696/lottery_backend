@@ -57,6 +57,7 @@ describe('admin panel menus', () => {
       'My customers',
       'Tickets',
       'Buyers',
+      'My shops', // agent's assigned shops (2026-11-28)
       'Transactions',
       'My prices',
       'Commission',

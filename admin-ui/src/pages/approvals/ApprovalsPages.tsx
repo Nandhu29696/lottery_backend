@@ -41,7 +41,7 @@ import { messageOf } from '../../lib/errors';
 import { count, date, dateTime, money, time } from '../../lib/format';
 
 /*
- * APPROVALS_RESULTS_NOTIFICATIONS_PLAN.md: account approvals (§2), the payback setting
+ * APPROVALS_RESULTS_NOTIFICATIONS_PLAN.md: shop approvals (§2), the payback setting
  * (§5), Kubera buying and selling (§6) and result notifications (§7).
  */
 
@@ -52,11 +52,11 @@ const STATE: Record<string, { label: string; color: string; icon: ReactNode }> =
 };
 
 // ---------------------------------------------------------------------------
-// Account approvals
+// Shop approvals (customers need no approval: removed 2026-12-04)
 // ---------------------------------------------------------------------------
 
 interface ApprovalRow {
-  kind: 'customer' | 'shop';
+  kind: 'shop';
   id: number;
   name: string | null;
   mobile: string | null;
@@ -67,43 +67,21 @@ interface ApprovalRow {
   decidedBy: { type: string; id: string; name: string | null } | null;
 }
 
-export function AccountApprovalsPage() {
-  const { identity } = useAuth();
-  const canDecide = can(identity, ['customers.edit']);
-  const confirm = useConfirm();
-  const [kind, setKind] = useState<'customer' | 'shop' | undefined>('customer');
+export function ShopApprovalsPage() {
   const [status, setStatus] = useState<string | undefined>('pending');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
-  const [rejecting, setRejecting] = useState<ApprovalRow | null>(null);
   const list = useApi<ApprovalRow[]>(
     '/admin/account-approvals',
-    { kind, status, page, limit },
+    { kind: 'shop', status, page, limit },
     { placeholderData: (p) => p },
   );
-  const reject = useApiMutation((v: { reason: string }) => post(`/admin/customers/${rejecting!.id}/reject`, v), {
-    refresh: ['/admin/account-approvals'],
-    done: 'Account rejected',
-    quiet: true,
-  });
 
   return (
     <>
-      <PageHeader description="New customers wait here until someone approves them; until then they cannot sign in, buy, deposit or withdraw. Customers who had an account before approvals started are not affected. Shops are activated on the Shops screen and are listed here with who activated them." />
+      <PageHeader description="A shop that registers in the shop app waits here until it is activated on the Shops screen; until then it cannot sign in or sell. Each shop shows who activated it and when." />
       <Card className="panel-card" variant="borderless">
         <Space wrap style={{ marginBottom: 16 }}>
-          <Segmented
-            value={kind ?? 'all'}
-            onChange={(v) => {
-              setKind(v === 'all' ? undefined : (v as 'customer' | 'shop'));
-              setPage(1);
-            }}
-            options={[
-              { value: 'customer', label: 'Customers' },
-              { value: 'shop', label: 'Shops' },
-              { value: 'all', label: 'All' },
-            ]}
-          />
           <Segmented
             value={status ?? 'all'}
             onChange={(v) => {
@@ -112,7 +90,7 @@ export function AccountApprovalsPage() {
             }}
             options={[
               { value: 'pending', label: 'Waiting' },
-              { value: 'approved', label: 'Approved' },
+              { value: 'approved', label: 'Activated' },
               { value: 'rejected', label: 'Rejected' },
               { value: 'all', label: 'All' },
             ]}
@@ -125,7 +103,7 @@ export function AccountApprovalsPage() {
           loading={list.isFetching}
           dataSource={list.data?.data ?? []}
           scroll={{ x: 900 }}
-          locale={{ emptyText: status === 'pending' ? 'Nobody is waiting for approval' : 'No accounts' }}
+          locale={{ emptyText: status === 'pending' ? 'No shop is waiting for activation' : 'No shops' }}
           pagination={{
             current: page,
             pageSize: limit,
@@ -138,10 +116,10 @@ export function AccountApprovalsPage() {
           }}
           columns={[
             {
-              title: 'Account',
+              title: 'Shop',
               render: (_, r) => (
                 <span>
-                  <b>{r.name ?? '—'}</b> <Tag>{r.kind === 'customer' ? 'Customer' : 'Shop'}</Tag>
+                  <b>{r.name ?? '—'}</b>
                   <div className="muted text-xs">{r.mobile ?? ''}</div>
                 </span>
               ),
@@ -154,9 +132,9 @@ export function AccountApprovalsPage() {
                 </Tag>
               ),
             },
-            { title: 'Signed up', dataIndex: 'requestedAt', render: (v: string) => dateTime(v) },
+            { title: 'Registered', dataIndex: 'requestedAt', render: (v: string) => dateTime(v) },
             {
-              title: 'Decided by',
+              title: 'Activated by',
               render: (_, r) =>
                 r.decidedBy ? (
                   <span>
@@ -172,68 +150,14 @@ export function AccountApprovalsPage() {
               dataIndex: 'reason',
               render: (v: string | null) => v ?? <span className="muted">—</span>,
             },
-            ...(canDecide
-              ? [
-                  {
-                    title: '',
-                    align: 'right' as const,
-                    render: (_: unknown, r: ApprovalRow) =>
-                      r.kind !== 'customer' ? (
-                        <span className="muted text-xs">Activate on the Shops screen</span>
-                      ) : (
-                        <Space>
-                          {r.status !== 'approved' ? (
-                            <Button
-                              size="small"
-                              type="primary"
-                              onClick={() =>
-                                confirm({
-                                  title: `Approve ${r.name ?? 'this customer'}?`,
-                                  content: 'The customer can then sign in, buy tickets, deposit and withdraw.',
-                                  okText: 'Approve',
-                                  action: () =>
-                                    post(`/admin/customers/${r.id}/approve`, {}).then(() => void list.refetch()),
-                                  done: 'Account approved',
-                                })
-                              }
-                            >
-                              Approve
-                            </Button>
-                          ) : null}
-                          {r.status !== 'rejected' ? (
-                            <Button size="small" danger onClick={() => setRejecting(r)}>
-                              Reject
-                            </Button>
-                          ) : null}
-                        </Space>
-                      ),
-                  },
-                ]
-              : []),
+            {
+              title: '',
+              align: 'right' as const,
+              render: () => <span className="muted text-xs">Activate on the Shops screen</span>,
+            },
           ]}
         />
       </Card>
-      <FormModal<{ reason: string }>
-        open={rejecting !== null}
-        title={rejecting ? `Reject ${rejecting.name ?? 'customer'}` : ''}
-        okText="Reject"
-        onClose={() => setRejecting(null)}
-        onSubmit={(v) => reject.mutateAsync(v)}
-      >
-        {() => (
-          <>
-            <Alert
-              type="warning"
-              showIcon
-              style={{ marginBottom: 12 }}
-              title="The customer is signed out everywhere and cannot sign in until approved."
-            />
-            <Form.Item name="reason" label="Reason" rules={[{ required: true, min: 3, max: 200 }]}>
-              <Input.TextArea rows={2} maxLength={200} />
-            </Form.Item>
-          </>
-        )}
-      </FormModal>
     </>
   );
 }
