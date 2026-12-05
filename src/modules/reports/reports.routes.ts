@@ -4,7 +4,8 @@ import { sendOk } from '../../common/response.js';
 import { validate } from '../../common/validate.js';
 import { TREND_DAYS } from './dashboard.service.js';
 import { ErrorResponse, registry } from '../../docs/openapi.js';
-import { authenticate, principalOf, requireRole } from '../../middleware/auth.js';
+import { principalOf } from '../../middleware/auth.js';
+import { agentOnly } from '../admin/admin-common.js';
 import { accessOfRequest, adminArea } from '../access/guard.js';
 import { adminDashboardFor, agentDashboardFor, kuberaBidding, toCsv } from './reports.service.js';
 import {
@@ -128,7 +129,7 @@ for (const [method, path, summary, request] of [
 
 export const reportsRouter = Router();
 
-reportsRouter.get('/agent/dashboard', authenticate, requireRole('agent'), async (req, res) => {
+reportsRouter.get('/agent/dashboard', ...agentOnly, async (req, res) => {
   const { days } = validate(dashboardQuery, req.query);
   sendOk(res, await agentDashboardFor(principalOf(req).id, days));
 });

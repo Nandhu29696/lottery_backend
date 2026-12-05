@@ -21,6 +21,7 @@ import { engagementAdminRouter } from './modules/admin/engagement-admin.routes.j
 import { jobsAdminRouter } from './modules/admin/jobs-admin.routes.js';
 import { scheduleAdminRouter } from './modules/admin/schedule-admin.routes.js';
 import { adminGuard } from './modules/access/guard.js';
+import { dataVisibilityRouter } from './modules/access/data-visibility.routes.js';
 import { approvalsRouter } from './modules/access/approvals.routes.js';
 import { staffAdminRouter } from './modules/access/staff.routes.js';
 import { auditRouter } from './modules/access/audit.routes.js';
@@ -59,6 +60,7 @@ export function createV1Router(): Router {
   router.use(jobsAdminRouter);
   // Phase A1: staff accounts, roles, permissions and super admin approvals
   router.use(staffAdminRouter);
+  router.use(dataVisibilityRouter);
   router.use(approvalsRouter);
   // Phase A2: account reports (PHP "Accounts" menu), old commission table, audit log
   router.use(accountsReportsRouter);

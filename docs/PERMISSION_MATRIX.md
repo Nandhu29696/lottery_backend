@@ -118,6 +118,8 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | POST | `/admin/approvals/:id/cancel` | any signed-in admin | ✅ | ✅ | ✅ | ✅ | ✅ | 🔒 | — | — |
 | POST | `/admin/approvals/:id/approve` | approvals.decide | ✅ | — | — | — | — | 🔒 | — | — |
 | POST | `/admin/approvals/:id/reject` | approvals.decide | ✅ | — | — | — | — | 🔒 | — | — |
+| GET | `/admin/data-visibility` | any signed-in admin | ✅ | ✅ | ✅ | ✅ | ✅ | 🔒 | — | — |
+| PUT | `/admin/data-visibility` | any signed-in admin | ✅ | ✅ | ✅ | ✅ | ✅ | 🔒 | — | — |
 | GET | `/admin/reports/digit-tickets` | reports.accounts | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/reports/kubera-tickets` | reports.accounts | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/reports/digit-history` | reports.accounts | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |

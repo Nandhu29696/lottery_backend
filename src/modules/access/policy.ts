@@ -166,6 +166,10 @@ export const ADMIN_ROUTE_POLICIES: readonly RoutePolicy[] = [
   p('POST', '/admin/approvals/:id/approve', ['approvals.decide']),
   p('POST', '/admin/approvals/:id/reject', ['approvals.decide']),
 
+  // Super admin "Sign-off" (hide all data): everyone reads the status; the handler lets only the super admin change it
+  p('GET', '/admin/data-visibility', 'any'),
+  p('PUT', '/admin/data-visibility', 'any'),
+
   // Account reports (PHP "Accounts" menu) and the old commission table — phase A2
   p('GET', '/admin/reports/digit-tickets', ['reports.accounts']),
   p('GET', '/admin/reports/kubera-tickets', ['reports.accounts']),

@@ -52,6 +52,13 @@ vi.mock('../../src/modules/access/access.service.js', async (original) => ({
   },
 }));
 
+// super admin "Sign-off": data hidden from everyone (no database here)
+const visibility = { hidden: false };
+vi.mock('../../src/modules/access/data-visibility.js', async (original) => ({
+  ...(await original<object>()),
+  getDataVisibility: async () => ({ hidden: visibility.hidden, updatedAt: null, updatedBy: null }),
+}));
+
 const { adminGuard } = await import('../../src/modules/access/guard.js');
 const { errorHandler } = await import('../../src/middleware/error-handler.js');
 
@@ -135,6 +142,21 @@ describe('permission matrix (every admin route × every caller)', () => {
         const status = (await call(method, path, caller)).status;
         expect(status === 200, `${method} ${path} as ${caller}`).toBe(caller === 'super');
       }
+    }
+  });
+
+  it('while the super admin has hidden the data, refuses everyone (super admin too) with 423 except on the status route', async () => {
+    visibility.hidden = true;
+    try {
+      for (const caller of KEYS) {
+        const data = (await call('GET', '/admin/dashboard', caller)).status;
+        const status = (await call('GET', '/admin/data-visibility', caller)).status;
+        const expectedData = caller === 'inactive' ? 401 : caller === 'agent' || caller === 'customer' ? 403 : 423;
+        expect(data, `dashboard as ${caller}`).toBe(expectedData);
+        expect(status, `status as ${caller}`).toBe(expected('any', caller));
+      }
+    } finally {
+      visibility.hidden = false;
     }
   });
 });

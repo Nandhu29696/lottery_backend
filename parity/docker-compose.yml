@@ -1,0 +1,17 @@
+# Tracker B0 step 2 — run from backend-node/parity:  docker compose up --build -d
+# PHP customer API on http://localhost:8080/chakra/admin/auth/… reading the local copy
+# of the database named in ../.env.e2e (never staging or production).
+name: chakra-parity
+services:
+  php:
+    build:
+      context: .
+      additional_contexts:
+        chakra: '../../_public_html chakrayudra/chakra'
+    image: chakra-parity-php:7.2
+    ports:
+      - '127.0.0.1:8080:80'
+    env_file:
+      - ../.env.e2e
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'

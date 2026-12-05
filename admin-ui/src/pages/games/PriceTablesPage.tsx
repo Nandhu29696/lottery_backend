@@ -112,6 +112,7 @@ function TierTable3({ tiers, target }: { tiers: Tier3[]; target: number }) {
       size="small"
       rowKey={(t) => String(t.id ?? t.typeId)}
       pagination={false}
+      scroll={{ x: 'max-content' }}
       dataSource={tiers}
       locale={{ emptyText: 'No 3D tiers' }}
       columns={[
@@ -143,6 +144,7 @@ function TierTable4({ tiers, target }: { tiers: Tier4[]; target: number }) {
       size="small"
       rowKey={(t) => String(t.id ?? t.typeId)}
       pagination={false}
+      scroll={{ x: 'max-content' }}
       dataSource={tiers}
       locale={{ emptyText: 'No 4D tiers' }}
       columns={[
@@ -293,10 +295,10 @@ export function PriceTablesPage({ agent = false }: { agent?: boolean }) {
                 </Descriptions.Item>
               </Descriptions>
               <Row gutter={[16, 16]}>
-                <Col xs={24} xl={10}>
+                <Col xs={24} xxl={10}>
                   <TierTable3 tiers={t.tiers3d} target={targets['3D']} />
                 </Col>
-                <Col xs={24} xl={14}>
+                <Col xs={24} xxl={14}>
                   <TierTable4 tiers={t.tiers4d} target={targets['4D']} />
                 </Col>
               </Row>

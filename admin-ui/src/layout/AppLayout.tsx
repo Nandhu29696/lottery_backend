@@ -11,6 +11,8 @@ import {
   CrownOutlined,
   CustomerServiceOutlined,
   DownOutlined,
+  EyeInvisibleOutlined,
+  EyeOutlined,
   FileTextOutlined,
   FundOutlined,
   HistoryOutlined,
@@ -43,10 +45,12 @@ import {
   UserOutlined,
   WalletOutlined,
 } from '@ant-design/icons';
-import { Button, Drawer, Dropdown, type MenuProps } from 'antd';
+import { Button, Drawer, Dropdown, Result, Tag, Tooltip, type MenuProps } from 'antd';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
+import { useDataVisibility } from '../auth/dataVisibility';
+import { useConfirm } from '../components/useConfirm';
 import { roleLabel } from '../auth/identity';
 import { BrandMark } from '../components/BrandMark';
 import { menuFor, screenFor, type MenuGroup } from '../navigation/menu';
@@ -192,6 +196,8 @@ export function AppLayout() {
   const location = useLocation();
   const clock = useIstClock();
   const [menuOpen, setMenuOpen] = useState(false);
+  const { visibility, change } = useDataVisibility(identity);
+  const confirm = useConfirm();
 
   const groups = useMemo(() => menuFor(identity), [identity]);
   const screen = location.pathname === '/' ? null : screenFor(location.pathname);
@@ -205,6 +211,22 @@ export function AppLayout() {
 
   if (!identity) return null;
   const agent = identity.type === 'agent';
+  const hidden = visibility?.hidden ?? false;
+  // everyone, the super admin too, sees a notice instead of the screens while the data is hidden
+  const blocked = hidden;
+  const toggleData = () =>
+    confirm({
+      title: hidden ? 'Show the data again?' : 'Sign-off: hide all data?',
+      content: hidden
+        ? 'You, staff and agents will see the screens and data again.'
+        : 'All screens show "Data is hidden" instead of data, for you, every other admin-panel user and every agent, until you press Show data. The customer app and the shop app are not affected.',
+      okText: hidden ? 'Show data' : 'Hide data',
+      danger: !hidden,
+      action: async () => {
+        await change.mutateAsync(!hidden);
+      },
+      done: hidden ? 'Data is visible again' : 'Data hidden from everyone',
+    });
   const userMenu: MenuProps['items'] = [
     {
       key: 'who',
@@ -266,6 +288,31 @@ export function AppLayout() {
               <span className="live-dot" aria-hidden="true" />
               {clock} IST
             </span>
+            {visibility?.canChange ? (
+              <>
+                {hidden ? (
+                  <Tag color="red" className="hidden! md:inline-flex!" data-testid="data-hidden-tag">
+                    Data hidden
+                  </Tag>
+                ) : null}
+                <Tooltip
+                  title={
+                    hidden ? 'Data is hidden from everyone: show it again' : 'Hide all data from everyone, you included'
+                  }
+                >
+                  <Button
+                    data-testid="signoff-button"
+                    danger={!hidden}
+                    type={hidden ? 'primary' : 'default'}
+                    icon={hidden ? <EyeOutlined /> : <EyeInvisibleOutlined />}
+                    onClick={toggleData}
+                    loading={change.isPending}
+                  >
+                    <span className="hidden sm:inline">{hidden ? 'Show data' : 'Sign-off'}</span>
+                  </Button>
+                </Tooltip>
+              </>
+            ) : null}
             <Dropdown menu={{ items: userMenu }} placement="bottomRight" trigger={['click']}>
               <button type="button" className="user-button" aria-label="Account menu">
                 <span className="avatar">{initials(identity.name) || <UserOutlined />}</span>
@@ -280,12 +327,27 @@ export function AppLayout() {
         </header>
 
         <main className="app-content">
-          {isDashboard ? null : (
-            <div className="page-title-block">
-              <h1 className="app-header-title">{pageTitle}</h1>
-            </div>
+          {blocked ? (
+            <Result
+              data-testid="data-hidden-notice"
+              icon={<EyeInvisibleOutlined />}
+              title="Data is hidden by the super admin"
+              subTitle={
+                visibility?.canChange
+                  ? 'Sign-off is on. Press Show data at the top to see the screens again.'
+                  : 'Your screens will come back here as soon as the super admin shows the data again.'
+              }
+            />
+          ) : (
+            <>
+              {isDashboard ? null : (
+                <div className="page-title-block">
+                  <h1 className="app-header-title">{pageTitle}</h1>
+                </div>
+              )}
+              <Outlet />
+            </>
           )}
-          <Outlet />
         </main>
       </div>
     </div>

@@ -4,6 +4,7 @@ import { authenticate } from '../../middleware/auth.js';
 import { accessOf, can, type Access } from './access.service.js';
 import { ALL_PERMISSIONS, type Permission } from './permissions.js';
 import { findPolicy } from './policy.js';
+import { dataHiddenError, getDataVisibility } from './data-visibility.js';
 
 declare module 'express-serve-static-core' {
   interface Request {
@@ -31,6 +32,11 @@ export const adminGuard: RequestHandler[] = [
       const access = await accessOf(principal);
       if (!access) return next(new AppError(401, 'ACCOUNT_INACTIVE', 'Account is not active'));
       req.access = access;
+
+      // super admin "Sign-off": data hidden from everyone, the super admin too (the switch route stays open)
+      if (req.path !== '/data-visibility' && (await getDataVisibility()).hidden) {
+        return next(dataHiddenError());
+      }
 
       const policy = findPolicy(req.method, `/admin${req.path}`);
       if (!policy) {

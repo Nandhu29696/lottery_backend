@@ -11,6 +11,7 @@ import { ErrorResponse, registry } from '../../docs/openapi.js';
 import { logActivity } from '../../logging/activity.js';
 import { authenticate, requireRole } from '../../middleware/auth.js';
 import type { Principal } from '../auth/tokens.service.js';
+import { assertDataVisible } from '../access/data-visibility.js';
 
 /**
  * Shared pieces of the Phase 9 management API (admin / agent / catalogue CRUD).
@@ -20,7 +21,14 @@ import type { Principal } from '../auth/tokens.service.js';
  * roles. `adminArea` on each router only re-asserts that the guard ran.
  */
 export { adminArea } from '../access/guard.js';
-export const agentOnly: RequestHandler[] = [authenticate, requireRole('agent')];
+/** Agent area; refused with 423 while the super admin has hidden the data (data-visibility.ts). */
+export const agentOnly: RequestHandler[] = [
+  authenticate,
+  requireRole('agent'),
+  (_req, _res, next) => {
+    assertDataVisible().then(() => next(), next);
+  },
+];
 
 // ---------------------------------------------------------------------------
 // Validation building blocks (values are stored the way PHP stores them: text)
