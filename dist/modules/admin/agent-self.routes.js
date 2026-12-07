@@ -1,15 +1,19 @@
 import { Router } from 'express';
 import { DateTime } from 'luxon';
 import { z } from 'zod';
-import { paginationQuery } from '../../common/pagination.js';
-import { sendOk } from '../../common/response.js';
+import { pageMeta, paginationQuery, toOffset } from '../../common/pagination.js';
+import { sendCreated, sendOk } from '../../common/response.js';
 import { notFound } from '../../common/errors.js';
 import { addDays, today } from '../../common/time.js';
 import { validate } from '../../common/validate.js';
 import { principalOf } from '../../middleware/auth.js';
+import { walletLimiter } from '../../middleware/rate-limit.js';
+import { withIdempotency } from '../orders/idempotency.js';
+import { createAgentWithdrawalRequest, getAgentBankAccount, getAgentWallet, listAgentWithdrawalRequests, updateAgentBankAccount, } from '../wallet/agent-wallet.service.js';
 import { buyersReport, customerTickets, isCustomerOf } from '../reports/accounts-reports.service.js';
+import { createSenderSupportRequest, listSenderSupportRequests } from '../content/support-senders.service.js';
 import { toCsv } from '../reports/reports.service.js';
-import { agentOnly, dateInput, documentRoutes, idParam, invalidField } from './admin-common.js';
+import { agentOnly, dateInput, documentRoutes, idParam, invalidField, positiveAmountInput } from './admin-common.js';
 import { commissionReportQuery } from './agents-admin.routes.js';
 import { commissionReport, getCommissions, listPayouts } from './agents-admin.service.js';
 import { kuberaPricePatch, priceTableBody } from './catalogue-admin.routes.js';
@@ -66,6 +70,25 @@ function period(query) {
     return { from, to };
 }
 const sendCsv = (res, name, header, rows) => void res.status(200).type('text/csv; charset=utf-8').attachment(`${name}.csv`).send(toCsv(header, rows));
+const agentSupportBody = z.object({ message: z.string().trim().min(1).max(1000) });
+const agentBankAccountBody = z
+    .object({
+    accountHolderName: z.string().trim().min(2).max(100),
+    accountNumber: z.string().regex(/^\d{9,17}$/, 'Account number has 9-17 digits'),
+    ifsc: z
+        .string()
+        .trim()
+        .transform((value) => value.toUpperCase())
+        .pipe(z.string().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'Invalid IFSC code')),
+    upiId: z
+        .string()
+        .trim()
+        .max(100)
+        .regex(/^[\w.-]{2,}@[a-zA-Z]{2,}$/, 'Invalid UPI id'),
+    email: z.email().max(254),
+})
+    .openapi('AgentBankAccount');
+const agentWithdrawalBody = z.object({ amount: positiveAmountInput }).openapi('AgentWithdrawalRequest');
 documentRoutes('Agent', [
     {
         method: 'get',
@@ -107,6 +130,31 @@ documentRoutes('Agent', [
     { method: 'get', path: '/api/v1/agent/payouts', summary: 'My payouts', query: payoutQuery },
     {
         method: 'get',
+        path: '/api/v1/agent/wallet',
+        summary: 'My earned commission, pending withdrawals and available payout balance (no deposits)',
+    },
+    { method: 'get', path: '/api/v1/agent/bank-account', summary: 'My payout bank account (account number masked)' },
+    {
+        method: 'put',
+        path: '/api/v1/agent/bank-account',
+        summary: 'Create or update my payout bank account',
+        body: agentBankAccountBody,
+    },
+    {
+        method: 'get',
+        path: '/api/v1/agent/withdrawals',
+        summary: 'My commission withdrawal requests',
+        query: paginationQuery,
+    },
+    {
+        method: 'post',
+        path: '/api/v1/agent/withdrawals',
+        summary: 'Request commission payout (Idempotency-Key required; admin approval required)',
+        body: agentWithdrawalBody,
+        created: true,
+    },
+    {
+        method: 'get',
         path: '/api/v1/agent/transactions',
         summary: 'Wallet transactions of my customers (PHP Agent → User Management → Transactions)',
         query: ownTransactionQuery,
@@ -118,6 +166,14 @@ documentRoutes('Agent', [
         summary: 'Sales, winnings and balance for my assigned shops or one selected shop',
         query: ownShopReportQuery,
     },
+    {
+        method: 'post',
+        path: '/api/v1/agent/support-requests',
+        summary: 'Send a message to support (shown on the admin Support screen)',
+        body: agentSupportBody,
+        created: true,
+    },
+    { method: 'get', path: '/api/v1/agent/support-requests', summary: 'My support messages and whether they were read' },
 ]);
 export const agentSelfRouter = Router();
 agentSelfRouter.use([
@@ -127,12 +183,23 @@ agentSelfRouter.use([
     '/agent/commissions',
     '/agent/commission-report',
     '/agent/payouts',
+    '/agent/wallet',
+    '/agent/bank-account',
+    '/agent/withdrawals',
     '/agent/transactions',
     '/agent/tickets',
     '/agent/buyers',
     '/agent/shops',
     '/agent/shop-reports',
+    '/agent/support-requests',
 ], ...agentOnly);
+agentSelfRouter.post('/agent/support-requests', async (req, res) => {
+    const { message } = validate(agentSupportBody, req.body);
+    sendCreated(res, await createSenderSupportRequest('agent', principalOf(req).id, message));
+});
+agentSelfRouter.get('/agent/support-requests', async (req, res) => {
+    sendOk(res, await listSenderSupportRequests('agent', principalOf(req).id));
+});
 agentSelfRouter.get('/agent/users', async (req, res) => {
     const query = validate(userQuery, req.query);
     const { users, meta } = await listUsers({ agentId: principalOf(req).id, search: query.search }, query);
@@ -171,6 +238,32 @@ agentSelfRouter.get('/agent/commission-report', async (req, res) => {
 });
 agentSelfRouter.get('/agent/payouts', async (req, res) => {
     sendOk(res, await listPayouts({ ...validate(payoutQuery, req.query), agentId: principalOf(req).id }));
+});
+agentSelfRouter.get('/agent/wallet', async (req, res) => {
+    sendOk(res, await getAgentWallet(principalOf(req).id));
+});
+agentSelfRouter.get('/agent/bank-account', async (req, res) => {
+    sendOk(res, await getAgentBankAccount(principalOf(req).id));
+});
+agentSelfRouter.put('/agent/bank-account', async (req, res) => {
+    sendOk(res, await updateAgentBankAccount(principalOf(req).id, validate(agentBankAccountBody, req.body), principalOf(req)));
+});
+agentSelfRouter.get('/agent/withdrawals', async (req, res) => {
+    const query = validate(paginationQuery, req.query);
+    const { rows, total } = await listAgentWithdrawalRequests(principalOf(req).id, toOffset(query));
+    sendOk(res, rows, pageMeta(query, total));
+});
+agentSelfRouter.post('/agent/withdrawals', walletLimiter, async (req, res) => {
+    const body = validate(agentWithdrawalBody, req.body);
+    const agentId = principalOf(req).id;
+    const result = await withIdempotency({ subjectType: 'agent', subjectId: agentId, endpoint: 'agent.withdrawals' }, req.get('idempotency-key'), body, async () => ({
+        status: 201,
+        body: {
+            success: true,
+            data: await createAgentWithdrawalRequest(agentId, body.amount, principalOf(req)),
+        },
+    }));
+    res.status(result.status).setHeader('Idempotent-Replayed', String(result.replayed)).json(result.body);
 });
 // Phase A2: PHP's sidebar links to Agent/agent_user_transaction, which was never implemented
 agentSelfRouter.get('/agent/transactions', async (req, res) => {

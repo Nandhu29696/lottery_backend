@@ -16,6 +16,32 @@ describe('redact', () => {
     });
   });
 
+  it('hides every field whose name contains password, token or secret', () => {
+    expect(
+      redact({
+        currentPassword: 'old-one-1',
+        newPassword: 'new-one-2',
+        password_hash: '$2b$10$abc',
+        generatedPassword: 'Gen-3',
+        resetToken: 'tok',
+        clientSecret: 'sec',
+        mustChangePassword: true,
+        tokenExpiresIn: undefined,
+        username: 'e2e_manager',
+      }),
+    ).toEqual({
+      currentPassword: '[REDACTED]',
+      newPassword: '[REDACTED]',
+      password_hash: '[REDACTED]',
+      generatedPassword: '[REDACTED]',
+      resetToken: '[REDACTED]',
+      clientSecret: '[REDACTED]',
+      mustChangePassword: true,
+      tokenExpiresIn: undefined,
+      username: 'e2e_manager',
+    });
+  });
+
   it('truncates large payloads', () => {
     const out = redactAndTruncate({ text: 'a'.repeat(500) }, 50) as string;
     expect(out).toContain('[truncated');

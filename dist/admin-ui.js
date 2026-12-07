@@ -79,8 +79,15 @@ export function mountAdminUi(app) {
         res.setHeader('Content-Encoding', encoding);
         res.type(path.extname(name));
         res.sendFile(path.join(assetsDir, `${name}.${encoding === 'br' ? 'br' : 'gz'}`), (error) => {
-            if (error)
-                next(error);
+            if (!error)
+                return;
+            // the panel was rebuilt while the server ran: the old file is gone → normal 404, not 500
+            if (error.code === 'ENOENT' && !res.headersSent) {
+                for (const header of ['Content-Encoding', 'Cache-Control', 'Vary', 'Content-Type'])
+                    res.removeHeader(header);
+                return next();
+            }
+            next(error);
         });
     });
     app.use(express.static(dir, {

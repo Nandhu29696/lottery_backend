@@ -31,6 +31,8 @@ const upiFields = z.object({
         .trim()
         .regex(/^[\w.-]{2,}@[a-zA-Z]{2,}$/, 'Invalid UPI id'),
     timeSlot: z.enum(UPI_TIME_SLOTS),
+    /** approved deposits this account may take per calendar day (₹); default 1,00,000 */
+    dailyLimit: z.coerce.number().min(1).max(99_999_999).multipleOf(0.01).optional(),
 });
 const upiCreateDoc = upiFields
     .extend({ qrCode: z.any().openapi({ type: 'string', format: 'binary' }) })
@@ -49,7 +51,10 @@ const notificationBody = z
     .openapi('NotificationSend');
 const notificationPatch = notificationBody.omit({ userId: true }).partial().openapi('NotificationUpdate');
 const notificationDeleteQuery = z.object({ broadcast: z.enum(['true', 'false']).default('true') });
-const supportQuery = paginationQuery.extend({ unread: z.enum(['true', 'false']).optional() });
+const supportQuery = paginationQuery.extend({
+    unread: z.enum(['true', 'false']).optional(),
+    sender: z.enum(['customer', 'shop', 'agent']).optional(),
+});
 const supportReadBody = z
     .object({ ids: z.array(z.number().int().positive()).max(500).optional() })
     .openapi('SupportMarkRead');
@@ -120,7 +125,12 @@ documentRoutes('Admin: engagement', [
         params: idParam,
         query: notificationDeleteQuery,
     },
-    { method: 'get', path: '/api/v1/admin/support-requests', summary: 'Customer support requests', query: supportQuery },
+    {
+        method: 'get',
+        path: '/api/v1/admin/support-requests',
+        summary: 'Support requests from customers, shops and agents (`sender` says who sent each)',
+        query: supportQuery,
+    },
     {
         method: 'post',
         path: '/api/v1/admin/support-requests/mark-read',
@@ -182,7 +192,7 @@ engagementAdminRouter.delete('/admin/notifications/:id', async (req, res) => {
 });
 engagementAdminRouter.get('/admin/support-requests', async (req, res) => {
     const query = validate(supportQuery, req.query);
-    const { requests, meta } = await listSupportRequests({ unread: query.unread === 'true' }, query);
+    const { requests, meta } = await listSupportRequests({ unread: query.unread === 'true', sender: query.sender }, query);
     sendOk(res, requests, meta);
 });
 engagementAdminRouter.post('/admin/support-requests/mark-read', async (req, res) => {

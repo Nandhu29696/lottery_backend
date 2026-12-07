@@ -134,6 +134,7 @@ export async function listPaymentAccounts() {
 async function storeQr(file) {
     return (await storeUpload(file, env.UPLOAD_DIR_QR, encryptedName, env.UPLOAD_ALLOWED_IMAGE_TYPES)).fileName;
 }
+const DEFAULT_DAILY_LIMIT = '100000.00';
 export async function createPaymentAccount(input, qr, actor) {
     if (!qr)
         throw invalidField('qrCode', 'The UPI QR code image is required');
@@ -145,12 +146,13 @@ export async function createPaymentAccount(input, qr, actor) {
             .where('u.time_slot', input.timeSlot)
             .where('s.enabled', 1)
             .first('u.id');
+        const dailyLimit = input.dailyLimit === undefined ? DEFAULT_DAILY_LIMIT : input.dailyLimit.toFixed(2);
         await trx('api_payment_account_settings').insert({
             account_id: Number(newId),
             enabled: enabledAccount ? 0 : 1,
-            daily_limit: '100000.00',
+            daily_limit: dailyLimit,
         });
-        await audit(actor, 'admin.payment_account.create', { type: 'upi_details', id: Number(newId) }, { after: row }, trx);
+        await audit(actor, 'admin.payment_account.create', { type: 'upi_details', id: Number(newId) }, { after: { ...row, dailyLimit } }, trx);
         return Number(newId);
     });
     cache.invalidate('upi:accounts');
@@ -166,7 +168,7 @@ export async function setPaymentAccountEnabled(id, enabled, actor) {
             await trx('api_payment_account_settings').insert({
                 account_id: id,
                 enabled: enabled ? 1 : 0,
-                daily_limit: '100000.00',
+                daily_limit: DEFAULT_DAILY_LIMIT,
             });
         }
         else {
@@ -195,7 +197,21 @@ export async function updatePaymentAccount(id, input, qr, actor) {
             changes.upi_qr_code = qrFile;
         if (Object.keys(changes).length)
             await trx('upi_details').where('id', id).update(changes);
-        await audit(actor, 'admin.payment_account.update', { type: 'upi_details', id }, { before, after: changes }, trx);
+        let limitChange = null;
+        if (input.dailyLimit !== undefined) {
+            // the owner can raise or lower an account's daily deposit limit (default ₹1,00,000)
+            const settings = await trx('api_payment_account_settings').where('account_id', id).forUpdate().first();
+            const dailyLimit = input.dailyLimit.toFixed(2);
+            if (settings)
+                await trx('api_payment_account_settings').where('account_id', id).update({ daily_limit: dailyLimit });
+            else
+                await trx('api_payment_account_settings').insert({ account_id: id, enabled: 0, daily_limit: dailyLimit });
+            limitChange = { before: settings ? String(settings.daily_limit) : null, after: dailyLimit };
+        }
+        await audit(actor, 'admin.payment_account.update', { type: 'upi_details', id }, {
+            before: { ...before, dailyLimit: limitChange?.before },
+            after: { ...changes, ...(limitChange ? { dailyLimit: limitChange.after } : {}) },
+        }, trx);
         return { ...before, ...changes };
     });
     cache.invalidate('upi:accounts');
@@ -310,16 +326,29 @@ export async function deleteNotification(id, wholeBroadcast, actor) {
 // ---------------------------------------------------------------------------
 // Support requests
 // ---------------------------------------------------------------------------
+/** Customer requests come from the app; shop and agent requests carry their sender in api_support_senders. */
 export async function listSupportRequests(filter, page) {
-    const base = db('support_requests as s');
+    const base = db('support_requests as s').leftJoin('api_support_senders as ss', 'ss.support_request_id', 's.id');
     if (filter.unread)
         base.where('s.is_read', '0');
+    if (filter.sender === 'customer')
+        base.whereNull('ss.support_request_id');
+    else if (filter.sender)
+        base.where('ss.sender_type', filter.sender);
     const { offset, limit } = toOffset(page);
     const [rows, total] = await Promise.all([
         base
             .clone()
-            .leftJoin('users as u', 'u.id', 's.user_id')
-            .select('s.*', 'u.user_name', 'u.mobileNo')
+            .leftJoin('users as u', function () {
+            this.on('u.id', '=', 's.user_id').andOnNull('ss.support_request_id');
+        })
+            .leftJoin('api_shops as sh', function () {
+            this.on('sh.id', '=', 'ss.sender_id').andOnVal('ss.sender_type', '=', 'shop');
+        })
+            .leftJoin('agents as ag', function () {
+            this.on('ag.id', '=', 'ss.sender_id').andOnVal('ss.sender_type', '=', 'agent');
+        })
+            .select('s.*', 'u.user_name', 'u.mobileNo', 'ss.sender_type', 'ss.sender_id', 'sh.shop_name', 'sh.unique_name', 'sh.mobile as shop_mobile', 'ag.name as agent_name', 'ag.phone as agent_phone')
             .orderBy('s.id', 'desc')
             .offset(offset)
             .limit(limit),
@@ -331,6 +360,16 @@ export async function listSupportRequests(filter, page) {
             userId: s.user_id,
             customerName: s.user_name,
             customerMobile: s.mobileNo,
+            sender: s.sender_type === 'shop'
+                ? {
+                    type: 'shop',
+                    id: Number(s.sender_id),
+                    name: s.shop_name ? `${s.shop_name} (${s.unique_name ?? ''})` : null,
+                    mobile: s.shop_mobile,
+                }
+                : s.sender_type === 'agent'
+                    ? { type: 'agent', id: Number(s.sender_id), name: s.agent_name, mobile: s.agent_phone }
+                    : { type: 'customer', id: s.user_id, name: s.user_name, mobile: s.mobileNo },
             message: s.message,
             createdAt: s.created_at,
             read: String(s.is_read) === '1',

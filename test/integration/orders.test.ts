@@ -366,6 +366,9 @@ describe.skipIf(!database.ok)('purchases', () => {
           lines: [{ position: 'A', number: '1', count: 1 }],
           expectedTotal: '13.00',
         };
+        // an earlier test (legacy Kubera purchase) already bought on this draw for this customer
+        const ticketsOnDraw = () => db('kubera_prizeselection').where({ user_id: ids.agent, game_id: '4518' });
+        const before = (await ticketsOnDraw()).length;
         const first = await agentV1('/agent/sales/kubera', body, AGENT_KUBERA_SALE_KEY);
         expect(first.status).toBe(201);
         expect(first.body.data).toMatchObject({
@@ -374,12 +377,13 @@ describe.skipIf(!database.ok)('purchases', () => {
           ticketCount: 1,
           wallet: { before: '1000.00', after: '987.00' },
         });
-        expect(await db('kubera_prizeselection').where({ user_id: ids.agent, game_id: '4518' })).toHaveLength(1);
+        expect(await ticketsOnDraw()).toHaveLength(before + 1);
 
         const replay = await agentV1('/agent/sales/kubera', body, AGENT_KUBERA_SALE_KEY);
         expect(replay.status).toBe(201);
         expect(replay.headers['idempotent-replayed']).toBe('true');
         expect(await wallet(ids.agent)).toBe('987.00');
+        expect(await ticketsOnDraw()).toHaveLength(before + 1);
       });
     });
 

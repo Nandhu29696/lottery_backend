@@ -3,6 +3,7 @@ import { authenticate } from '../../middleware/auth.js';
 import { accessOf, can } from './access.service.js';
 import { ALL_PERMISSIONS } from './permissions.js';
 import { findPolicy } from './policy.js';
+import { dataHiddenError, getDataVisibility } from './data-visibility.js';
 const noAccess = () => forbidden('You do not have access to this resource');
 /**
  * Mounted once in front of every /api/v1/admin router (src/routes.ts):
@@ -23,6 +24,10 @@ export const adminGuard = [
             if (!access)
                 return next(new AppError(401, 'ACCOUNT_INACTIVE', 'Account is not active'));
             req.access = access;
+            // super admin "Sign-off": data hidden from everyone, the super admin too (the switch route stays open)
+            if (req.path !== '/data-visibility' && (await getDataVisibility()).hidden) {
+                return next(dataHiddenError());
+            }
             const policy = findPolicy(req.method, `/admin${req.path}`);
             if (!policy) {
                 return ALL_PERMISSIONS.every((p) => can(access, p)) ? next() : next(noAccess());

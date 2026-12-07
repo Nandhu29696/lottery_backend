@@ -27,11 +27,6 @@ const schema = z.object({
      */
     SHOP_LEGACY_PREFIX: z.string().default('/admin/auth'),
     SHOP_LEGACY_ROUTES_ENABLED: bool(true),
-    /**
-     * APPROVALS_RESULTS_NOTIFICATIONS_PLAN.md §2: new customers wait for an admin's approval
-     * before they can sign in, buy, deposit or withdraw. Existing customers are not affected.
-     */
-    CUSTOMER_APPROVAL_REQUIRED: bool(false),
     /** §4 (R1): declaring or correcting a result needs a fresh pre-check (`checkId`). */
     RESULT_PRECHECK_REQUIRED: bool(true),
     /**
@@ -208,7 +203,8 @@ const schema = z.object({
     AUTHKEY_COUNTRY_CODE: z.string().default('91'),
     SMS_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
     RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
-    RATE_LIMIT_GLOBAL_MAX: z.coerce.number().int().positive().default(300),
+    // 1000 per minute per IP (owner 2026-12-07): many mobile users share one carrier IP, and the panel's own files count too
+    RATE_LIMIT_GLOBAL_MAX: z.coerce.number().int().positive().default(1000),
     RATE_LIMIT_OTP_MAX: z.coerce.number().int().positive().default(5),
     RATE_LIMIT_LOGIN_MAX: z.coerce.number().int().positive().default(10),
     /** failed panel sign-ins per username in 15 minutes (phase A9) */

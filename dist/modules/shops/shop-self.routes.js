@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { DateTime } from 'luxon';
 import { z } from 'zod';
 import { legacyMoney } from '../../common/money.js';
-import { sendOk } from '../../common/response.js';
+import { sendCreated, sendOk } from '../../common/response.js';
 import { addDays, normalizeTime, today } from '../../common/time.js';
 import { validate } from '../../common/validate.js';
 import { authenticate, principalOf, requireRole } from '../../middleware/auth.js';
@@ -12,7 +12,8 @@ import { issueTokens } from '../auth/tokens.service.js';
 import { findShopKuberaDraw, listShopDigitDraws, shopDigitGameDetails } from './shop-catalogue.service.js';
 import { shopAccountReport, todayDigitTickets, todayKuberaTicketsV1 } from './shop-reports.service.js';
 import { reserveBillNumber, sellDigitBill, sellKuberaBill } from './shop-sales.service.js';
-import { requireActiveShop, shopLogin, shopProfile } from './shops.service.js';
+import { createSenderSupportRequest, listSenderSupportRequests } from '../content/support-senders.service.js';
+import { registerShop, requireActiveShop, shopLogin, shopProfile } from './shops.service.js';
 /**
  * Plan P4: the token-secured shop API (/api/v1) for a new shop app version and other
  * clients — the same services as the compatibility routes, but the shop id always comes
@@ -22,6 +23,19 @@ const loginBody = z.object({
     mobile: z.string().regex(/^\d{10}$/, 'Mobile must be 10 digits'),
     deviceId: z.string().trim().min(4).max(64),
 });
+const registerBody = z.object({
+    name: z.string().trim().min(1).max(50).openapi({ description: 'Shop name (at most 50 characters)' }),
+    mobile: z.string().regex(/^\d{10}$/, 'Mobile must be 10 digits'),
+    deviceId: z.string().trim().min(4).max(64).openapi({ description: 'Device id the shop will sign in with' }),
+    regionId: z.coerce.number().int().positive().openapi({ description: 'From GET /api/v1/admin/shop-regions (public)' }),
+    areaId: z.coerce
+        .number()
+        .int()
+        .positive()
+        .openapi({ description: 'From GET /api/v1/admin/shop-areas?regionId= (public)' }),
+    uniqueName: z.string().trim().openapi({ description: '3 letters or digits, unique; printed on bill numbers' }),
+});
+const supportBody = z.object({ message: z.string().trim().min(1).max(1000) });
 const billBody = z.object({ game: z.enum(['digits', 'kubera']) });
 const price = z
     .union([z.string(), z.number()])
@@ -68,7 +82,23 @@ documentRoutes('Shop app', [
         summary: 'Shop sign-in with mobile and device id (tokens)',
         body: loginBody,
     },
+    {
+        method: 'post',
+        path: '/api/v1/shop/register',
+        summary: 'Register a shop (public, like the old register_shop): waits for the admin to activate it before it can sign in',
+        body: registerBody,
+        public: true,
+        created: true,
+    },
     { method: 'get', path: '/api/v1/shop/me', summary: 'My shop: name, code, region, area, status' },
+    {
+        method: 'post',
+        path: '/api/v1/shop/support-requests',
+        summary: 'Send a message to support (shown on the admin Support screen)',
+        body: supportBody,
+        created: true,
+    },
+    { method: 'get', path: '/api/v1/shop/support-requests', summary: 'My support messages and whether they were read' },
     { method: 'get', path: '/api/v1/shop/games', summary: 'Digit draws and the Kubera draw on sale now' },
     {
         method: 'get',
@@ -118,6 +148,23 @@ function profileOf(shop) {
         active: shop.status === 1,
     };
 }
+// Same rules and messages as the old register_shop; the shop waits for activation (no tokens yet).
+shopSelfRouter.post('/shop/register', loginLimiter, async (req, res) => {
+    const body = validate(registerBody, req.body);
+    const shop = await registerShop(body);
+    sendCreated(res, {
+        ...shop,
+        active: false,
+        message: 'Registered. The shop can sign in after the admin activates it.',
+    });
+});
+shopSelfRouter.post('/shop/support-requests', ...shopOnly, async (req, res) => {
+    const { message } = validate(supportBody, req.body);
+    sendCreated(res, await createSenderSupportRequest('shop', principalOf(req).id, message));
+});
+shopSelfRouter.get('/shop/support-requests', ...shopOnly, async (req, res) => {
+    sendOk(res, await listSenderSupportRequests('shop', principalOf(req).id));
+});
 shopSelfRouter.get('/shop/me', ...shopOnly, async (req, res) => {
     const shop = await shopProfile(principalOf(req).id);
     if (!shop)

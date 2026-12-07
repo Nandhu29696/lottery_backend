@@ -110,10 +110,32 @@ export async function shopAccountReport(shopId, from, to) {
         .whereBetween('klg.draw_date', [from, to])
         .groupBy('klg.draw_date', 'klg.sub_category', 'klg.draw_time', 'tc.sub_category')
         .select('klg.draw_date', 'klg.sub_category', 'klg.draw_time', 'tc.sub_category as category_name', db.raw('SUM(k.amount) AS sales'), db.raw('SUM(k.winning_amount) AS winning')));
-    const rows = [
-        ...digits.map((r) => ({ ...r, game: 'digits' })),
-        ...kubera.map((r) => ({ ...r, game: 'kubera' })),
+    // the old shop system's tickets (imported history, P4-S0) count like the shop's own sales
+    const history = (await db('api_shop_history_lines as h')
+        .join('api_shop_history_draws as hd', 'hd.id', 'h.history_draw_id')
+        .leftJoin('ticket_category as tc', 'tc.id', 'hd.sub_category_id')
+        .where('h.shop_id', shopId)
+        .whereBetween('hd.draw_date', [from, to])
+        .groupBy('h.kind', 'hd.draw_date', 'hd.sub_category_id', 'hd.draw_time', 'tc.sub_category')
+        .select('h.kind', 'hd.draw_date', 'hd.sub_category_id as sub_category', 'hd.draw_time', 'tc.sub_category as category_name', db.raw('SUM(h.amount) AS sales'), db.raw('SUM(h.winning_amount) AS winning')));
+    const byDraw = new Map();
+    const all = [
+        ...digits.map((x) => ({ ...x, game: 'digits' })),
+        ...kubera.map((x) => ({ ...x, game: 'kubera' })),
+        ...history.map((x) => ({ ...x, game: x.kind === 'kubera' ? 'kubera' : 'digits' })),
     ];
+    for (const r of all) {
+        const key = `${r.game}|${String(r.draw_date)}|${Number(r.sub_category)}|${normalizeTime(String(r.draw_time))}`;
+        const prev = byDraw.get(key);
+        byDraw.set(key, prev
+            ? {
+                ...prev,
+                sales: legacyMoney(prev.sales).plus(legacyMoney(r.sales)).toFixed(2),
+                winning: legacyMoney(prev.winning).plus(legacyMoney(r.winning)).toFixed(2),
+            }
+            : r);
+    }
+    const rows = [...byDraw.values()];
     rows.sort((a, b) => String(b.draw_date).localeCompare(String(a.draw_date)) ||
         a.game.localeCompare(b.game) ||
         Number(a.sub_category) - Number(b.sub_category) ||
@@ -168,10 +190,118 @@ function linesOf(game, f) {
         q.where('s.region_id', f.regionId);
     if (f.areaId !== undefined)
         q.where('s.area_id', f.areaId);
+    if (f.subCategoryId !== undefined)
+        q.where('dr.sub_category', String(f.subCategoryId));
+    if (f.drawId !== undefined)
+        q.where('l.draw_id', f.drawId);
+    if (f.historyDrawId !== undefined)
+        q.whereRaw('1 = 0');
+    return q;
+}
+/** The old shop system's imported tickets (P4-S0), with the same filters as linesOf. */
+function historyLinesOf(game, f) {
+    const q = db('api_shop_history_lines as l')
+        .join('api_shop_history_draws as dr', 'dr.id', 'l.history_draw_id')
+        .join('api_shops as s', 's.id', 'l.shop_id')
+        .where('l.kind', game)
+        .whereBetween('dr.draw_date', [f.from, f.to]);
+    if (f.agentId !== undefined) {
+        q.join('api_shop_agent_assignments as owner', 'owner.shop_id', 's.id').where('owner.agent_id', f.agentId);
+    }
+    if (f.shopId !== undefined)
+        q.where('l.shop_id', f.shopId);
+    if (f.shopIds !== undefined)
+        q.whereIn('l.shop_id', f.shopIds);
+    if (f.regionId !== undefined)
+        q.where('s.region_id', f.regionId);
+    if (f.areaId !== undefined)
+        q.where('s.area_id', f.areaId);
+    if (f.subCategoryId !== undefined)
+        q.where('dr.sub_category_id', f.subCategoryId);
+    if (f.historyDrawId !== undefined)
+        q.where('dr.id', f.historyDrawId);
+    if (f.drawId !== undefined)
+        q.whereRaw('1 = 0');
     return q;
 }
 const games = (f) => (f.game === 'all' ? ['digits', 'kubera'] : [f.game]);
-/** Sales, tickets, bills, winnings and balance, grouped by shop, draw or day. */
+export const SUMMARY_GROUPS = ['shop', 'area', 'region', 'draw', 'day', 'game'];
+const GAME_ORDER = ['1D', '2D', '3D', '4D', 'KUBERA'];
+/** Groups a shop line query (this system's or the old system's) and adds the group's columns. */
+function groupLines(q, select, group, game, history) {
+    if (group === 'shop') {
+        q.leftJoin('api_shop_regions as r', 'r.id', 's.region_id').leftJoin('api_shop_areas as a', 'a.id', 's.area_id');
+        q.groupBy('s.id', 's.shop_name', 's.unique_name', 'r.name', 'a.name');
+        select.push('s.id as shopId', 's.shop_name as shopName', 's.unique_name as uniqueName', 'r.name as regionName', 'a.name as areaName');
+    }
+    else if (group === 'area') {
+        q.leftJoin('api_shop_regions as r', 'r.id', 's.region_id').leftJoin('api_shop_areas as a', 'a.id', 's.area_id');
+        q.groupBy('s.area_id', 'a.name', 'r.name');
+        select.push('s.area_id as areaId', 'a.name as areaName', 'r.name as regionName');
+    }
+    else if (group === 'region') {
+        q.leftJoin('api_shop_regions as r', 'r.id', 's.region_id');
+        q.groupBy('s.region_id', 'r.name');
+        select.push('s.region_id as regionId', 'r.name as regionName');
+    }
+    else if (group === 'draw') {
+        if (history) {
+            q.leftJoin('ticket_category as tc', 'tc.id', 'dr.sub_category_id');
+            q.groupBy('dr.id', 'dr.draw_date', 'dr.draw_time', 'tc.sub_category', 'dr.result_value');
+            select.push('dr.id as historyDrawId', 'dr.draw_date as drawDate', 'dr.draw_time as drawTime', 'tc.sub_category as lottery', db.raw('dr.result_value IS NOT NULL AS declared'));
+        }
+        else {
+            q.leftJoin('ticket_category as tc', db.raw('tc.id = dr.sub_category'));
+            q.groupBy('dr.id', 'dr.draw_date', 'dr.draw_time', 'tc.sub_category');
+            select.push('dr.id as drawId', 'dr.draw_date as drawDate', 'dr.draw_time as drawTime', 'tc.sub_category as lottery', db.raw(game === 'digits'
+                ? `(SELECT COUNT(*) FROM draw_results x WHERE x.game_name = CAST(dr.id AS CHAR)) AS declared`
+                : `(SELECT COUNT(*) FROM kubera_draw_results x WHERE x.game_name = CAST(dr.id AS CHAR)) AS declared`));
+        }
+    }
+    else if (group === 'game') {
+        // game type and 3D / 4D tier (PHP Shop Accounts / Game Report). The old system's
+        // tickets keep their game type, but not a tier of this system (its price ids differ).
+        if (game === 'kubera') {
+            select.push(db.raw("'KUBERA' AS gameType"), db.raw('NULL AS typeId'), db.raw('NULL AS typeName'));
+        }
+        else if (history) {
+            q.groupBy('l.game_type');
+            select.push('l.game_type as gameType', db.raw('NULL AS typeId'), db.raw('NULL AS typeName'));
+        }
+        else {
+            q.leftJoin('3d_price_selections as p3', 'p3.id', 'l.price_id_3d')
+                .leftJoin('4d_price_selections as p4', 'p4.id', 'l.price_id_4d')
+                .leftJoin('3d_4d_types as t', db.raw('t.id = COALESCE(p3.type_id, p4.type_id)'));
+            q.groupBy('l.game_type', 't.id', 't.type_name');
+            select.push('l.game_type as gameType', 't.id as typeId', 't.type_name as typeName');
+        }
+    }
+    else {
+        q.groupBy('dr.draw_date');
+        select.push('dr.draw_date as drawDate');
+    }
+}
+/** Merge key of a summary part: one row per shop, area, region, day or game type / tier; draws stay per game. */
+function partKey(group, p) {
+    switch (group) {
+        case 'shop':
+            return `s${p.shopId}`;
+        case 'area':
+            return `a${p.areaId ?? ''}`;
+        case 'region':
+            return `r${p.regionId ?? ''}`;
+        case 'day':
+            return `d${p.drawDate}`;
+        case 'game': {
+            const type = String(p.gameType).toUpperCase();
+            const tiered = type === '3D' || type === '4D';
+            return `g${type}|${tiered ? (p.history ? 'old' : (p.typeId ?? '')) : ''}`;
+        }
+        default:
+            return p.history ? `${p.game}h${p.historyDrawId}` : `${p.game}${p.drawId}`;
+    }
+}
+/** Sales, tickets, bills, winnings and balance, grouped by shop, area, region, draw, day or game type / tier. */
 export async function shopSalesSummary(f, group) {
     const parts = [];
     for (const game of games(f)) {
@@ -183,30 +313,32 @@ export async function shopSalesSummary(f, group) {
             db.raw('COUNT(DISTINCT l.bill_id) AS bills'),
             db.raw('SUM(l.winning_amount) AS winnings'),
         ];
-        if (group === 'shop') {
-            q.leftJoin('api_shop_regions as r', 'r.id', 's.region_id').leftJoin('api_shop_areas as a', 'a.id', 's.area_id');
-            q.groupBy('s.id', 's.shop_name', 's.unique_name', 'r.name', 'a.name');
-            select.push('s.id as shopId', 's.shop_name as shopName', 's.unique_name as uniqueName', 'r.name as regionName', 'a.name as areaName');
+        groupLines(q, select, group, game, false);
+        for (const row of (await q.select(select))) {
+            if (group === 'game' && num(row.line_count) === 0)
+                continue;
+            parts.push({ ...row, game, history: false });
         }
-        else if (group === 'draw') {
-            q.leftJoin('ticket_category as tc', db.raw('tc.id = dr.sub_category'));
-            q.groupBy('dr.id', 'dr.draw_date', 'dr.draw_time', 'tc.sub_category');
-            select.push('dr.id as drawId', 'dr.draw_date as drawDate', 'dr.draw_time as drawTime', 'tc.sub_category as lottery');
-            select.push(db.raw(game === 'digits'
-                ? `(SELECT COUNT(*) FROM draw_results x WHERE x.game_name = CAST(dr.id AS CHAR)) AS declared`
-                : `(SELECT COUNT(*) FROM kubera_draw_results x WHERE x.game_name = CAST(dr.id AS CHAR)) AS declared`));
+        // imported history of the old shop system: same figures, bills counted by bill number
+        const h = historyLinesOf(game, f);
+        const hSelect = [
+            db.raw('SUM(l.amount) AS sales'),
+            db.raw('SUM(l.count) AS tickets'),
+            db.raw('COUNT(*) AS line_count'),
+            db.raw('COUNT(DISTINCT l.bill_no) AS bills'),
+            db.raw('SUM(l.winning_amount) AS winnings'),
+        ];
+        groupLines(h, hSelect, group, game, true);
+        for (const row of (await h.select(hSelect))) {
+            if (group === 'game' && num(row.line_count) === 0)
+                continue;
+            parts.push({ ...row, ...(group === 'draw' ? { drawId: null } : {}), game, history: true });
         }
-        else {
-            q.groupBy('dr.draw_date');
-            select.push('dr.draw_date as drawDate');
-        }
-        for (const row of (await q.select(select)))
-            parts.push({ ...row, game });
     }
     // one row per shop / day across both games; draws stay per game
     const merged = new Map();
     for (const p of parts) {
-        const key = group === 'shop' ? `s${p.shopId}` : group === 'day' ? `d${p.drawDate}` : `${p.game}${p.drawId}`;
+        const key = partKey(group, p);
         const prev = merged.get(key);
         const sales = legacyMoney(p.sales).plus(legacyMoney(prev?.sales));
         const winnings = legacyMoney(p.winnings).plus(legacyMoney(prev?.winnings));
@@ -214,6 +346,15 @@ export async function shopSalesSummary(f, group) {
             ...(prev ?? p),
             ...(group === 'draw' ? { game: p.game, declared: num(p.declared) > 0 } : {}),
             ...(group !== 'draw' ? { game: prev && prev.game !== p.game ? 'all' : p.game } : {}),
+            ...(group === 'game'
+                ? {
+                    gameType: String(p.gameType).toUpperCase(),
+                    typeId: p.typeId === null || p.typeId === undefined ? null : num(p.typeId),
+                    typeName: p.typeName ?? null,
+                    /** true: the old shop system's tickets, whose 3D / 4D tier is not recorded */
+                    oldSystem: Boolean(p.history) && ['3D', '4D'].includes(String(p.gameType).toUpperCase()),
+                }
+                : {}),
             sales: sales.toFixed(2),
             winnings: winnings.toFixed(2),
             balance: sales.minus(winnings).toFixed(2),
@@ -223,13 +364,27 @@ export async function shopSalesSummary(f, group) {
         });
     }
     const rows = [...merged.values()].map((r) => {
-        const { line_count: _ignored, ...rest } = r;
-        return rest;
+        const { line_count: _ignored, history: _history, ...rest } = r;
+        return group === 'draw' ? { ...rest, history: r.history } : rest;
     });
-    rows.sort((a, b) => group === 'shop'
-        ? legacyMoney(b.sales).comparedTo(legacyMoney(a.sales))
-        : String(b.drawDate).localeCompare(String(a.drawDate)) ||
-            String(b.drawTime ?? '').localeCompare(String(a.drawTime ?? '')));
+    const byName = (a, b) => String(a ?? '~').localeCompare(String(b ?? '~'));
+    rows.sort((a, b) => {
+        switch (group) {
+            case 'shop':
+                return legacyMoney(b.sales).comparedTo(legacyMoney(a.sales));
+            case 'area':
+                return byName(a.areaName, b.areaName);
+            case 'region':
+                return byName(a.regionName, b.regionName);
+            case 'game':
+                return (GAME_ORDER.indexOf(String(a.gameType)) - GAME_ORDER.indexOf(String(b.gameType)) ||
+                    Number(a.oldSystem) - Number(b.oldSystem) ||
+                    num(a.typeId) - num(b.typeId));
+            default:
+                return (String(b.drawDate).localeCompare(String(a.drawDate)) ||
+                    String(b.drawTime ?? '').localeCompare(String(a.drawTime ?? '')));
+        }
+    });
     const totals = rows.reduce((t, r) => ({
         sales: t.sales.plus(legacyMoney(r.sales)),
         winnings: t.winnings.plus(legacyMoney(r.winnings)),
@@ -243,9 +398,20 @@ export async function shopSalesSummary(f, group) {
             winnings: totals.winnings.toFixed(2),
             balance: totals.sales.minus(totals.winnings).toFixed(2),
             tickets: totals.tickets,
-            bills: totals.bills,
+            // one bill can hold several game types: count each bill once in the game-wise total
+            bills: group === 'game' ? await distinctBills(f) : totals.bills,
         },
     };
+}
+/** Bills of the filter, each counted once (this system's bill ids, the old system's bill numbers). */
+async function distinctBills(f) {
+    let bills = 0;
+    for (const game of games(f)) {
+        const live = (await linesOf(game, f).countDistinct({ n: 'l.bill_id' }).first());
+        const old = (await historyLinesOf(game, f).countDistinct({ n: 'l.bill_no' }).first());
+        bills += num(live?.n) + num(old?.n);
+    }
+    return bills;
 }
 /** Ticket lines of shops (one game), newest first, with result status. */
 export async function shopTicketLines(f, offset, limit) {
@@ -254,8 +420,6 @@ export async function shopTicketLines(f, offset, limit) {
         .leftJoin('ticket_category as tc', db.raw('tc.id = dr.sub_category'));
     if (f.billNo)
         q.where('b.bill_no', f.billNo);
-    if (f.drawId !== undefined)
-        q.where('l.draw_id', f.drawId);
     const results = f.game === 'digits' ? 'draw_results' : 'kubera_draw_results';
     q.leftJoin(`${results} as res`, db.raw('res.game_name = CAST(dr.id AS CHAR)'));
     const total = num((await q.clone().count({ n: '*' }).first())?.n);

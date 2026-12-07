@@ -95,6 +95,8 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | DELETE | `/admin/agents/:id/commissions/kubera/:subCategoryId` | agents.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | POST | `/admin/agents/:id/payouts` | agents.payout | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/agent-payouts` | agents.view, agents.payout | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/agent-withdrawals` | agents.payout | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| PUT | `/admin/agent-withdrawals/:id` | agents.payout | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/agent-commission-report` | agents.view | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/banners` | engagement.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | POST | `/admin/banners` | engagement.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |

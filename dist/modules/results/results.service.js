@@ -474,6 +474,18 @@ export async function previewResult(kind, drawId, value) {
         };
     });
 }
+/**
+ * HOLD_PLAN.md (Check Winning): what each customer ticket line of a digit draw would win with
+ * this number, by line id — the same settlement plan as a declaration, read-only.
+ */
+export async function previewDigitLineWinnings(drawId, winningNumber) {
+    return db.transaction(async (trx) => {
+        const draw = await trx('lotterygames').where('id', drawId).first();
+        if (!draw)
+            throw notFound('Draw not found');
+        return (await planForDigitDraw(trx, draw, winningNumber)).lineWinnings;
+    });
+}
 export function listWinners(kind, drawId, offset, limit) {
     const table = kind === 'digits' ? 'digits_prizeselection as l' : 'kubera_prizeselection as l';
     const drawColumn = kind === 'digits' ? 'l.ticket_id' : 'l.game_id';

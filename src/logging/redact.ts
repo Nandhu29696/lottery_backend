@@ -40,6 +40,16 @@ const PARTIAL_KEYS = new Set(
   ['mobile', 'mobileno', 'mobile_number', 'phone', 'email', 'email_id', 'emailid'].map((key) => key.toLowerCase()),
 );
 
+// Any key that CONTAINS one of these is a secret too (currentPassword, newPassword,
+// password_hash, generatedPassword, resetToken, clientSecret...). Yes/no flags such as
+// mustChangePassword stay readable: only text and number values are hidden.
+const SECRET_KEY_PARTS = /password|passwd|token|secret/i;
+
+function isSecretKey(name: string, value: unknown): boolean {
+  if (SECRET_KEYS.has(name)) return true;
+  return SECRET_KEY_PARTS.test(name) && (typeof value === 'string' || typeof value === 'number');
+}
+
 export const SENSITIVE_SQL_PATTERN = /password|otp|token|account_no|ifsc|upi_address|upi_id|transactionid/i;
 
 function maskPartial(value: unknown): string {
@@ -57,7 +67,7 @@ export function redact(value: unknown, depth = 0): unknown {
   const output: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
     const name = key.toLowerCase();
-    if (SECRET_KEYS.has(name)) output[key] = REDACTED;
+    if (isSecretKey(name, item)) output[key] = REDACTED;
     else if (PARTIAL_KEYS.has(name) && item !== null && item !== undefined && item !== '')
       output[key] = maskPartial(item);
     else output[key] = redact(item, depth + 1);

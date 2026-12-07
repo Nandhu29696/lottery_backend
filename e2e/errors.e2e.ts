@@ -25,7 +25,8 @@ function watch(page: Page) {
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
   page.on('response', (r) => {
     const id = r.headers()['x-request-id'];
-    if (id && new URL(r.url()).pathname.startsWith('/api/')) seenRequestIds.add(id);
+    // ids starting e2e-ref- belong to answers simulated in the browser, never sent by the server
+    if (id && !id.startsWith('e2e-ref-') && new URL(r.url()).pathname.startsWith('/api/')) seenRequestIds.add(id);
   });
   return problems;
 }
@@ -38,6 +39,9 @@ async function signIn(page: Page, role: RoleKey) {
   await page.locator('button[type=submit]').click();
   await expect(page.locator('.crumbs b')).toHaveText('Dashboard');
 }
+
+/** The customers list request (the Customers screen calls GET /api/v1/admin/users). */
+const customersList = (url: URL) => url.pathname === '/api/v1/admin/users';
 
 const errorBody = (status: number, code: string, message: string, requestId: string) => ({
   status,
@@ -75,7 +79,7 @@ test('an address that does not exist shows "Page not found" inside the panel', a
 test('server error (500): the screen shows the message and a reference; the panel keeps working', async ({ page }) => {
   const problems = watch(page);
   await signIn(page, 'manager');
-  await page.route('**/api/v1/admin/customers**', (route) =>
+  await page.route(customersList, (route) =>
     route.fulfill(errorBody(500, 'INTERNAL_ERROR', 'The server had a problem. Please try again.', 'e2e-ref-500')),
   );
   await page.goto('/customers');
@@ -83,7 +87,7 @@ test('server error (500): the screen shows the message and a reference; the pane
   await expect(alert).toBeVisible({ timeout: 20_000 }); // react-query retries a 5xx twice first
   await expect(alert).toContainText('The server had a problem');
   await expect(alert).toContainText('e2e-ref-500');
-  await page.unroute('**/api/v1/admin/customers**');
+  await page.unroute(customersList);
   await page.locator('.app-sidebar a[data-nav-item="/"]').click();
   await expect(page.locator('.crumbs b')).toHaveText('Dashboard');
   expect(problems).toEqual([]);
@@ -92,7 +96,7 @@ test('server error (500): the screen shows the message and a reference; the pane
 test('no connection: a failed request says so instead of a blank screen', async ({ page }) => {
   const problems = watch(page);
   await signIn(page, 'manager');
-  await page.route('**/api/v1/admin/customers**', (route) => route.abort('internetdisconnected'));
+  await page.route(customersList, (route) => route.abort('internetdisconnected'));
   await page.goto('/customers');
   await expect(page.getByText('No connection to the server.').first()).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('.app-sidebar')).toBeVisible();
@@ -103,7 +107,7 @@ test('expired access token: the panel renews the session once and repeats the re
   const problems = watch(page);
   await signIn(page, 'manager');
   let refused = 0;
-  await page.route('**/api/v1/admin/customers**', async (route) => {
+  await page.route(customersList, async (route) => {
     if (refused++ === 0) {
       return route.fulfill(errorBody(401, 'TOKEN_EXPIRED', 'Access token expired', 'e2e-ref-401'));
     }
@@ -124,7 +128,7 @@ test('session ended elsewhere: the panel goes back to sign-in with a message', a
   await page.route('**/api/v1/auth/refresh', (route) =>
     route.fulfill(errorBody(401, 'REFRESH_INVALID', 'Session ended', 'e2e-ref-refresh')),
   );
-  await page.route('**/api/v1/admin/customers**', (route) =>
+  await page.route(customersList, (route) =>
     route.fulfill(errorBody(401, 'TOKEN_EXPIRED', 'Access token expired', 'e2e-ref-401b')),
   );
   await page.locator('.app-sidebar a[data-nav-item="/customers"]').click();

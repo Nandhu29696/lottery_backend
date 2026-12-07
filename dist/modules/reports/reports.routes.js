@@ -4,9 +4,11 @@ import { sendOk } from '../../common/response.js';
 import { validate } from '../../common/validate.js';
 import { TREND_DAYS } from './dashboard.service.js';
 import { ErrorResponse, registry } from '../../docs/openapi.js';
-import { authenticate, principalOf, requireRole } from '../../middleware/auth.js';
+import { principalOf } from '../../middleware/auth.js';
+import { agentOnly } from '../admin/admin-common.js';
 import { accessOfRequest, adminArea } from '../access/guard.js';
-import { adminDashboardFor, agentDashboardFor, digitBidding, kuberaBidding, setHold, toCsv, } from './reports.service.js';
+import { adminDashboardFor, agentDashboardFor, kuberaBidding, toCsv } from './reports.service.js';
+import { checkWinning, digitBidding, extraTickets, extraTicketsCsv, extraTicketsFileName, HOLD_POSITIONS, holdTicketsCsv, holdTicketsView, setHold, } from './holds.service.js';
 /** /api/v1/admin reports and /api/v1/agent dashboard. */
 const drawParam = z.object({ drawId: z.coerce.number().int().positive() });
 const filterQuery = z.object({
@@ -15,11 +17,18 @@ const filterQuery = z.object({
 });
 const holdBody = z
     .object({
-    position: z.enum(['A', 'B', 'C', 'AB', 'BC', 'AC', 'ABC', 'ABCD']),
+    position: z.enum(HOLD_POSITIONS),
     typeId: z.number().int().positive().nullable().default(null),
     count: z.number().int().min(0),
 })
     .openapi('HoldRequest');
+const checkWinningQuery = z.object({
+    number: z.string().regex(/^\d{4}$/, 'Enter the 4-digit winning number'),
+});
+const holdTicketsQuery = z.object({
+    subCategoryId: z.coerce.number().int().positive().optional(),
+    drawId: z.coerce.number().int().positive().optional(),
+});
 /** Phase A4: days of the daily trend on the dashboards (7–90, default 14). */
 const dashboardQuery = z.object({
     days: z.coerce.number().int().min(TREND_DAYS.min).max(TREND_DAYS.max).default(TREND_DAYS.default),
@@ -42,7 +51,7 @@ for (const [method, path, summary, request] of [
     [
         'get',
         '/api/v1/admin/draws/{drawId}/bidding',
-        'Tickets sold per number/position/tier, with holds',
+        'Tickets sold per number/position/tier (customer + shop tickets), with the hold, held and extra per number (holds only on Kerala and Dear; no hold on a position = no extra)',
         { params: drawParam, query: filterQuery },
     ],
     [
@@ -54,8 +63,38 @@ for (const [method, path, summary, request] of [
     [
         'put',
         '/api/v1/admin/draws/{drawId}/holds',
-        'Hold tickets of a position/tier (0 removes; max = tickets sold)',
+        'Set this draw’s hold per number for a position/tier (0 removes it; no limit, can be set before sales)',
         { params: drawParam, body: { content: { 'application/json': { schema: holdBody } } } },
+    ],
+    [
+        'get',
+        '/api/v1/admin/draws/{drawId}/extra-tickets',
+        'Tickets sold beyond the hold, per number, position and tier (PHP Extra Tickets)',
+        { params: drawParam },
+    ],
+    [
+        'get',
+        '/api/v1/admin/draws/{drawId}/extra-tickets.csv',
+        'Extra tickets as the PHP CSV (extra_tickets_<date>_<time>.csv)',
+        { params: drawParam },
+    ],
+    [
+        'get',
+        '/api/v1/admin/draws/{drawId}/check-winning',
+        'What the draw would pay if this 4-digit number won, per game/tier, split into held and extra (PHP Check Winning)',
+        { params: drawParam, query: checkWinningQuery },
+    ],
+    [
+        'get',
+        '/api/v1/admin/hold-tickets',
+        'Hold Tickets screen: lotteries that use holds, recent draws, and per draw the held tickets per number, position and tier (no date needed: opens on the current draw)',
+        { query: holdTicketsQuery },
+    ],
+    [
+        'get',
+        '/api/v1/admin/draws/{drawId}/hold-tickets.csv',
+        'Held tickets as the PHP CSV (hold_tickets_<date>_<time>.csv)',
+        { params: drawParam },
     ],
     [
         'get',
@@ -75,7 +114,7 @@ for (const [method, path, summary, request] of [
     });
 }
 export const reportsRouter = Router();
-reportsRouter.get('/agent/dashboard', authenticate, requireRole('agent'), async (req, res) => {
+reportsRouter.get('/agent/dashboard', ...agentOnly, async (req, res) => {
     const { days } = validate(dashboardQuery, req.query);
     sendOk(res, await agentDashboardFor(principalOf(req).id, days));
 });
@@ -102,6 +141,36 @@ reportsRouter.put('/admin/draws/:drawId/holds', ...admin, async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
     const body = validate(holdBody, req.body);
     sendOk(res, await setHold(drawId, body.position, body.typeId, body.count, principalOf(req)));
+});
+reportsRouter.get('/admin/draws/:drawId/extra-tickets', ...admin, async (req, res) => {
+    const { drawId } = validate(drawParam, req.params);
+    sendOk(res, await extraTickets(drawId));
+});
+reportsRouter.get('/admin/draws/:drawId/extra-tickets.csv', ...admin, async (req, res) => {
+    const { drawId } = validate(drawParam, req.params);
+    const report = await extraTickets(drawId);
+    res
+        .status(200)
+        .type('text/csv; charset=utf-8')
+        .setHeader('Content-Disposition', `attachment; filename="${extraTicketsFileName(report)}"`)
+        .send(extraTicketsCsv(report));
+});
+reportsRouter.get('/admin/draws/:drawId/check-winning', ...admin, async (req, res) => {
+    const { drawId } = validate(drawParam, req.params);
+    const { number } = validate(checkWinningQuery, req.query);
+    sendOk(res, await checkWinning(drawId, number));
+});
+reportsRouter.get('/admin/hold-tickets', ...admin, async (req, res) => {
+    sendOk(res, await holdTicketsView(validate(holdTicketsQuery, req.query)));
+});
+reportsRouter.get('/admin/draws/:drawId/hold-tickets.csv', ...admin, async (req, res) => {
+    const { drawId } = validate(drawParam, req.params);
+    const { fileName, csv } = await holdTicketsCsv(drawId);
+    res
+        .status(200)
+        .type('text/csv; charset=utf-8')
+        .setHeader('Content-Disposition', `attachment; filename="${fileName}"`)
+        .send(csv);
 });
 reportsRouter.get('/admin/kubera-draws/:drawId/bidding', ...admin, async (req, res) => {
     const { drawId } = validate(drawParam, req.params);

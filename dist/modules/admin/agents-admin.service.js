@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { notFound } from '../../common/errors.js';
+import { conflict, notFound } from '../../common/errors.js';
 import { legacyMoney, money, sum } from '../../common/money.js';
 import { currentDateTime, currentTime, today } from '../../common/time.js';
 import { env } from '../../config/env.js';
@@ -390,24 +390,84 @@ export async function deleteKuberaCommission(agentId, subCategoryId, actor) {
  */
 export async function payAgent(agentId, amount, actor) {
     return withTransaction(async (trx) => {
-        await requireAgent(agentId, trx);
-        const row = (await trx('commission_earned').where('agent_id', agentId).orderBy('id').forUpdate().first());
-        const balance = legacyMoney(row?.commission_earned);
-        const value = money(amount);
-        if (!row || balance.lt(value)) {
-            throw inUse('INSUFFICIENT_BALANCE', 'Insufficient Balance!', {
-                required: value.toFixed(2),
-                available: balance.toFixed(2),
-            });
-        }
-        const payout = { agent_id: agentId, date: today(), time: currentTime(), payout_amount: value.toFixed(2) };
-        const [id] = await trx('agent_payouts').insert(payout);
+        return payAgentInTransaction(agentId, amount, actor, trx);
+    });
+}
+async function payAgentInTransaction(agentId, amount, actor, trx, approvedRequestId) {
+    await requireAgent(agentId, trx);
+    const rows = (await trx('commission_earned')
+        .select('id', 'commission_earned')
+        .where('agent_id', agentId)
+        .orderBy('id')
+        .forUpdate());
+    const balance = sum(rows.map((row) => legacyMoney(row.commission_earned).toFixed(2)));
+    const pendingQuery = trx('api_agent_withdrawal_requests')
+        .where({ agent_id: agentId, status: 'pending' })
+        .sum({ amount: 'amount' });
+    if (approvedRequestId !== undefined)
+        pendingQuery.whereNot('id', approvedRequestId);
+    const pending = (await pendingQuery.first());
+    const available = balance.minus(legacyMoney(pending?.amount));
+    const value = money(amount);
+    if (!rows.length || available.lt(value)) {
+        throw inUse('INSUFFICIENT_BALANCE', 'Insufficient Balance!', {
+            required: value.toFixed(2),
+            available: available.toFixed(2),
+        });
+    }
+    const payout = { agent_id: agentId, date: today(), time: currentTime(), payout_amount: value.toFixed(2) };
+    const [id] = await trx('agent_payouts').insert(payout);
+    let remainder = value;
+    for (const row of rows) {
+        if (!remainder.greaterThan(0))
+            break;
+        const rowBalance = legacyMoney(row.commission_earned);
+        const deduction = rowBalance.lessThan(remainder) ? rowBalance : remainder;
+        if (!deduction.greaterThan(0))
+            continue;
         await trx('commission_earned')
             .where('id', row.id)
-            .update({ commission_earned: trx.raw('commission_earned - ?', [value.toFixed(2)]) });
-        const after = { id: Number(id), ...payout, balanceAfter: balance.minus(value).toFixed(2) };
-        await audit(actor, 'admin.agent.payout', { type: 'agent_payouts', id: after.id }, { before: { balance: balance.toFixed(2) }, after }, trx);
-        return after;
+            .update({ commission_earned: trx.raw('commission_earned - ?', [deduction.toFixed(2)]) });
+        remainder = remainder.minus(deduction);
+    }
+    const after = { id: Number(id), ...payout, balanceAfter: balance.minus(value).toFixed(2) };
+    await audit(actor, 'admin.agent.payout', { type: 'agent_payouts', id: after.id }, { before: { balance: balance.toFixed(2) }, after }, trx);
+    return after;
+}
+export async function decideAgentWithdrawal(id, decision, actor, note) {
+    return withTransaction(async (trx) => {
+        const request = await trx('api_agent_withdrawal_requests').where('id', id).forUpdate().first();
+        if (!request)
+            throw notFound('Agent withdrawal request not found');
+        if (request.status !== 'pending') {
+            throw conflict('WITHDRAWAL_ALREADY_DECIDED', 'This agent withdrawal request has already been decided');
+        }
+        const payout = decision === 'approve'
+            ? await payAgentInTransaction(Number(request.agent_id), String(request.amount), actor, trx, Number(request.id))
+            : null;
+        const status = decision === 'approve' ? 'paid' : 'rejected';
+        const decidedAt = currentDateTime();
+        await trx('api_agent_withdrawal_requests')
+            .where('id', id)
+            .update({
+            status,
+            decided_by_type: actor.type,
+            decided_by_id: String(actor.id),
+            decided_at: decidedAt,
+            payout_id: payout?.id ?? null,
+            note: note ?? null,
+        });
+        const result = {
+            id,
+            agentId: Number(request.agent_id),
+            amount: legacyMoney(request.amount).toFixed(2),
+            status,
+            decidedAt,
+            payoutId: payout?.id ?? null,
+            note: note ?? null,
+        };
+        await audit(actor, `admin.agent.withdrawal.${decision}`, { type: 'api_agent_withdrawal_requests', id }, { before: { status: request.status }, after: result }, trx);
+        return result;
     });
 }
 /** PHP get_payouts($start, $end, $agent). */

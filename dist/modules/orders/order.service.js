@@ -12,12 +12,10 @@ import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
 import { digitTicketCommission } from './digit-pricing.js';
 import { assertWithinExposure } from '../exposure/exposure.service.js';
-import { assertCustomerApproved } from '../accounts/account-approval.service.js';
 async function debitWallet(trx, userId, charge) {
     const user = await usersRepository.lockForUpdate(trx, userId);
     if (!user)
         throw notFound('User not found');
-    await assertCustomerApproved(userId, trx);
     const wallet = legacyMoney(user.wallet);
     if (wallet.lessThan(charge)) {
         throw new AppError(409, 'INSUFFICIENT_BALANCE', 'Insufficient wallet balance', {
@@ -49,6 +47,9 @@ async function placeDigitOrderUnmetered(input) {
             priceId4d: l.priceId4d,
         })));
         const wallet = await debitWallet(trx, userId, charge);
+        if (input.requiredAgentId !== undefined && wallet.agentId !== input.requiredAgentId) {
+            throw notFound('Customer not found');
+        }
         await digitLinesRepository.insertMany(lines.map((line) => ({
             user_id: userId,
             ticket_id: draw.id,
@@ -96,7 +97,7 @@ async function placeDigitOrderUnmetered(input) {
     }, { label: input.label });
     logActivity({
         action: 'ticket.purchase.digits',
-        actor: { type: 'customer', id: userId },
+        actor: input.actor ?? { type: 'customer', id: userId },
         entity: { type: 'lotterygames', id: draw.id },
         details: {
             transactionId: receipt.transactionId,
@@ -118,6 +119,9 @@ async function placeKuberaOrderUnmetered(input) {
         // plan P3 / R3: no number may cost more than its cap (EXPOSURE_LIMIT_MODE=enforce)
         await assertWithinExposure(trx, 'kubera', draw, lines.map((l) => ({ game: 'KUBERA', position: l.position, number: l.number, count: l.count })));
         const wallet = await debitWallet(trx, userId, charge);
+        if (input.requiredAgentId !== undefined && wallet.agentId !== input.requiredAgentId) {
+            throw notFound('Customer not found');
+        }
         await kuberaLinesRepository.insertMany(lines.map((line, index) => ({
             user_id: userId,
             game_id: String(draw.id),
@@ -159,7 +163,7 @@ async function placeKuberaOrderUnmetered(input) {
     }, { label: input.label });
     logActivity({
         action: 'ticket.purchase.kubera',
-        actor: { type: 'customer', id: userId },
+        actor: input.actor ?? { type: 'customer', id: userId },
         entity: { type: 'kubera_lotterygames', id: draw.id },
         details: { transactionId: receipt.transactionId, total: receipt.total, lines: receipt.lineCount },
     });

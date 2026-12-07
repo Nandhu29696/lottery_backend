@@ -1,11 +1,8 @@
-import { AppError, notFound } from '../../common/errors.js';
+import { notFound } from '../../common/errors.js';
 import { legacyMoney } from '../../common/money.js';
 import { currentDateTime, today } from '../../common/time.js';
 import { env } from '../../config/env.js';
 import { db } from '../../db/knex.js';
-import { auditRepository } from '../../db/repositories/system.repository.js';
-import { withTransaction } from '../../db/transaction.js';
-import { logActivity } from '../../logging/activity.js';
 import { commissionPayable, dailyTrend, latestPendingApprovals, todaysDraws, todayTotals, TREND_DAYS, } from './dashboard.service.js';
 /** Admin / agent dashboards and the draw risk reports (bidding, holds). */
 const count = async (query) => Number((await query)?.n ?? 0);
@@ -153,131 +150,6 @@ export async function agentDashboard(agentId) {
         commissionEarned: legacyMoney(earned?.commission_earned).toFixed(2),
         totalSales: legacyMoney(earned?.total_sales).toFixed(2),
     };
-}
-async function findDraw(drawId) {
-    const draw = await db('lotterygames').where('id', drawId).first();
-    if (!draw)
-        throw notFound('Draw not found');
-    return draw;
-}
-/** Tickets sold per number, position and 3D/4D tier for one digit draw, plus the admin holds. */
-export async function digitBidding(drawId, filter) {
-    const draw = await findDraw(drawId);
-    const tierSql = 'CASE WHEN LENGTH(d.number) = 3 THEN t3.type_id WHEN LENGTH(d.number) = 4 THEN t4.type_id ELSE NULL END';
-    const query = db('digits_prizeselection as d')
-        .leftJoin('3d_price_selections as t3', 't3.id', 'd.3d_id')
-        .leftJoin('4d_price_selections as t4', 't4.id', 'd.4d_id')
-        .leftJoin('users as s', 's.id', 'd.user_id')
-        .where('d.ticket_id', drawId)
-        .select('d.number', 'd.selected_position', db.raw(`${tierSql} AS type_id`), db.raw('SUM(d.count) AS count'))
-        .groupBy('d.number', 'd.selected_position', db.raw(tierSql))
-        .orderBy('d.number', 'asc');
-    if (filter.userId)
-        query.where('d.user_id', filter.userId);
-    if (filter.agentId)
-        query.where('s.agent_id', filter.agentId);
-    const rows = (await query);
-    const typeIds = [...new Set(rows.map((r) => r.type_id).filter((id) => Boolean(id)))];
-    const types = typeIds.length ? await db('3d_4d_types').select('id', 'type_name').whereIn('id', typeIds) : [];
-    const typeNames = new Map(types.map((t) => [t.id, t.type_name]));
-    const holds = await db('hold_bids').where('ticket_id', drawId).orderBy('id');
-    return {
-        draw: { id: draw.id, subCategoryId: Number(draw.sub_category), drawDate: draw.draw_date, drawTime: draw.draw_time },
-        lines: rows.map((r) => ({
-            number: r.number,
-            position: r.selected_position,
-            typeId: r.type_id ? Number(r.type_id) : null,
-            typeName: r.type_id ? (typeNames.get(Number(r.type_id)) ?? null) : null,
-            count: Number(r.count),
-        })),
-        holds: holds.map((h) => ({
-            id: h.id,
-            position: h.position,
-            typeId: h.type_id ? Number(h.type_id) : null,
-            count: h.count,
-        })),
-        totalTickets: rows.reduce((n, r) => n + Number(r.count), 0),
-    };
-}
-/** Tickets sold for a position (optionally one 3D/4D tier) — the most that may be held. */
-async function soldForHold(drawId, position, typeId) {
-    const query = db('digits_prizeselection').where('ticket_id', drawId).sum({ total: 'count' });
-    if (typeId !== null) {
-        const type = await db('3d_4d_types').select('id', 'game_type').where('id', typeId).first();
-        if (!type)
-            throw new AppError(422, 'VALIDATION_FAILED', 'Request validation failed', [
-                { path: 'typeId', message: 'Unknown 3D/4D type' },
-            ]);
-        const table = type.game_type === 2 ? '3d_price_selections' : '4d_price_selections';
-        const column = type.game_type === 2 ? '3d_id' : '4d_id';
-        const priceIds = (await db(table).select('id').where('type_id', typeId)).map((r) => r.id);
-        if (!priceIds.length)
-            return 0;
-        query.whereIn(column, priceIds);
-    }
-    if (position)
-        query.where('selected_position', position);
-    return Number((await query.first())?.total ?? 0);
-}
-/**
- * Sets the held count for a position (and tier) of a draw; 0 removes the hold.
- * The count may not exceed the tickets sold (PHP rule).
- */
-export async function setHold(drawId, position, typeId, holdCount, actor) {
-    const draw = await findDraw(drawId);
-    const maxAllowed = await soldForHold(drawId, position, typeId);
-    const drawDatetime = `${draw.draw_date} ${draw.draw_time}`;
-    const result = await withTransaction(async (trx) => {
-        const match = trx('hold_bids').where({
-            position,
-            subcategory_id: Number(draw.sub_category),
-            draw_datetime: drawDatetime,
-            ticket_id: drawId,
-        });
-        if (typeId !== null)
-            match.where('type_id', String(typeId));
-        else
-            match.where((q) => q.whereNull('type_id').orWhere('type_id', ''));
-        const existing = await match.forUpdate().first();
-        if (holdCount === 0) {
-            if (existing)
-                await trx('hold_bids').where('id', existing.id).delete();
-            return { action: existing ? 'removed' : 'none', count: 0 };
-        }
-        if (holdCount > maxAllowed) {
-            throw new AppError(409, 'HOLD_LIMIT_EXCEEDED', `Hold limit exceeded. Allowed: ${maxAllowed}`, {
-                allowed: maxAllowed,
-            });
-        }
-        if (existing) {
-            await trx('hold_bids').where('id', existing.id).update({ count: holdCount });
-            return { action: 'updated', count: holdCount };
-        }
-        await trx('hold_bids').insert({
-            position,
-            count: holdCount,
-            subcategory_id: Number(draw.sub_category),
-            draw_datetime: drawDatetime,
-            ticket_id: drawId,
-            // NOT NULL column: 1D/2D holds store '' like the existing rows
-            type_id: typeId === null ? '' : String(typeId),
-        });
-        return { action: 'created', count: holdCount };
-    });
-    await auditRepository.record({
-        actorType: actor.type,
-        actorId: actor.id,
-        action: 'risk.hold',
-        entityType: 'lotterygames',
-        entityId: drawId,
-        after: { position, typeId, ...result },
-    });
-    logActivity({
-        action: 'risk.hold',
-        entity: { type: 'lotterygames', id: drawId },
-        details: { position, typeId, ...result },
-    });
-    return { ...result, allowed: maxAllowed };
 }
 /** Kubera tickets sold per position and number. */
 export async function kuberaBidding(drawId, filter) {

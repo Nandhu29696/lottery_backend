@@ -1,6 +1,6 @@
 import { cache } from '../../common/cache.js';
 import { DateTime } from 'luxon';
-import { addDays, BUSINESS_ZONE, currentTime, isTimeWithin, normalizeTime, today } from '../../common/time.js';
+import { addDays, BUSINESS_ZONE, currentDateTime, currentTime, isTimeWithin, normalizeTime, today, } from '../../common/time.js';
 import { env } from '../../config/env.js';
 import { CATEGORY, categoriesRepository, pricesRepository } from '../../db/repositories/catalogue.repository.js';
 import { digitDrawsRepository } from '../../db/repositories/schedule.repository.js';
@@ -81,36 +81,70 @@ export async function listActiveDigitGames(agentId) {
         }
     }
     // Step 4: prices of the chosen table.
-    return [...chosen.values()].map(({ table, draw }) => {
-        const categoryId = Number(table.category);
-        const threeD = pickTiers(data.threeD.filter((p) => String(p.lottery_id) === String(table.id) && p.type_category_id === categoryId), agentId);
-        const fourD = pickTiers(data.fourD.filter((p) => String(p.lottery_id) === String(table.id) && p.type_category_id === categoryId), agentId);
-        return {
-            drawId: draw.id,
-            priceTableId: table.id,
-            priceTableAgentId: table.agent_id,
-            subCategoryId: table.category,
-            name: data.names.get(table.category) ?? null,
-            drawDate: draw.draw_date,
-            startTime: draw.start_time,
-            endTime: draw.end_time,
-            drawTime: draw.draw_time,
-            oneD: { ticketPrice: table['1D_price'], winAmount: table['1D_amount'] },
-            twoD: { ticketPrice: table['2D_price'], winAmount: table['2D_amount'] },
-            threeD: threeD.map((p) => ({
-                priceId: p.id,
-                name: p.type_label,
-                ticketPrice: p.ticket_price,
-                winAmounts: { C: p.win_amount_c, BC: p.win_amount_bc, ABC: p.win_amount_abc },
-            })),
-            fourD: fourD.map((p) => ({
-                priceId: p.id,
-                name: p.type_label,
-                ticketPrice: p.ticket_price,
-                winAmounts: { D: p.win_amount_d, CD: p.win_amount_cd, BCD: p.win_amount_bcd, ABCD: p.win_amount_abcd },
-            })),
-        };
-    });
+    return [...chosen.values()].map(({ table, draw }) => toDigitGame(table, draw, data, agentId));
+}
+/** Games an agent can still book, paired with the best available price table. */
+export async function listBookableDigitGames(agentId) {
+    const day = today();
+    const nowAt = currentDateTime();
+    const data = await loadCatalogue(agentId, day);
+    const tablesByCategory = new Map();
+    for (const table of data.tables) {
+        const existing = tablesByCategory.get(table.category);
+        if (!existing || (existing.agent_id === 0 && table.agent_id === agentId)) {
+            tablesByCategory.set(table.category, table);
+        }
+    }
+    const chosen = new Map();
+    for (const draw of data.draws) {
+        if (String(draw.category) !== '1')
+            continue;
+        const table = tablesByCategory.get(draw.sub_category);
+        if (!table)
+            continue;
+        const window = bookingWindow({ drawDate: draw.draw_date, startTime: draw.start_time, endTime: draw.end_time });
+        if (nowAt < window.opensAt || nowAt >= window.closesAt)
+            continue;
+        const existing = chosen.get(draw.sub_category);
+        if (!existing ||
+            window.closesAt < existing.closesAt ||
+            (window.closesAt === existing.closesAt && draw.id < existing.draw.id)) {
+            chosen.set(draw.sub_category, { table, draw, closesAt: window.closesAt });
+        }
+    }
+    return [...chosen.values()]
+        .sort((a, b) => Number(a.draw.sub_category) - Number(b.draw.sub_category))
+        .map(({ table, draw }) => toDigitGame(table, draw, data, agentId));
+}
+function toDigitGame(table, draw, data, agentId) {
+    const categoryId = Number(table.category);
+    const threeD = pickTiers(data.threeD.filter((p) => String(p.lottery_id) === String(table.id) && p.type_category_id === categoryId), agentId);
+    const fourD = pickTiers(data.fourD.filter((p) => String(p.lottery_id) === String(table.id) && p.type_category_id === categoryId), agentId);
+    return {
+        drawId: draw.id,
+        priceTableId: table.id,
+        priceTableAgentId: table.agent_id,
+        subCategoryId: table.category,
+        name: data.names.get(table.category) ?? null,
+        drawDate: draw.draw_date,
+        startTime: draw.start_time,
+        endTime: draw.end_time,
+        drawTime: draw.draw_time,
+        oneD: { ticketPrice: table['1D_price'], winAmount: table['1D_amount'] },
+        twoD: { ticketPrice: table['2D_price'], winAmount: table['2D_amount'] },
+        threeD: threeD.map((p) => ({
+            priceId: p.id,
+            name: p.type_label,
+            ticketPrice: p.ticket_price,
+            winAmounts: { C: p.win_amount_c, BC: p.win_amount_bc, ABC: p.win_amount_abc },
+        })),
+        fourD: fourD.map((p) => ({
+            priceId: p.id,
+            name: p.type_label,
+            ticketPrice: p.ticket_price,
+            winAmounts: { D: p.win_amount_d, CD: p.win_amount_cd, BCD: p.win_amount_bcd, ABCD: p.win_amount_abcd },
+        })),
+    };
 }
 /** True when the catalogue has any price table at all (distinguishes PHP's two "not found" messages). */
 export async function hasDigitPriceTables(agentId) {

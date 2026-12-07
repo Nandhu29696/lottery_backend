@@ -212,8 +212,6 @@ legacyWalletRouter.all('/recharge_request', multipart('payment_proof'), walletLi
         await createDepositRequest({ userId, name, amount, upiTransactionId, accountId, proofFile: proof });
     }
     catch (error) {
-        if (error instanceof AppError && (error.code === 'ACCOUNT_PENDING' || error.code === 'ACCOUNT_REJECTED'))
-            return sendLegacy(res, { status: '0', message: error.message });
         if (error instanceof AppError && error.code === 'DUPLICATE_TRANSACTION_ID') {
             return sendLegacy(res, { status: '0', message: 'This transaction ID has already been used.' });
         }
@@ -237,8 +235,6 @@ legacyWalletRouter.all('/withdraw_request', walletLimiter, async (req, res) => {
         txn = await requestWithdrawal(userId, amount, env.FIX_WITHDRAW_BALANCE_CHECK);
     }
     catch (error) {
-        if (error instanceof AppError && (error.code === 'ACCOUNT_PENDING' || error.code === 'ACCOUNT_REJECTED'))
-            return sendLegacy(res, { status: '0', message: error.message });
         if (error instanceof AppError && error.code === 'PENDING_WITHDRAWAL') {
             return sendLegacy(res, { status: '0', message: 'You already have a pending withdrawal request' });
         }

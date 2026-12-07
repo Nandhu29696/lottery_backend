@@ -7,13 +7,13 @@ import { validate } from '../../common/validate.js';
 import { CATEGORY, categoriesRepository } from '../../db/repositories/catalogue.repository.js';
 import { ErrorResponse, registry } from '../../docs/openapi.js';
 import { authenticate, principalOf } from '../../middleware/auth.js';
-import { bookingWindow, listActiveDigitGames, listDigitDrawTimings } from './digit-games.service.js';
+import { bookingWindow, listActiveDigitGames, listBookableDigitGames, listDigitDrawTimings, } from './digit-games.service.js';
 import { findActiveKuberaGame, kuberaBookingWindow } from './kubera-games.service.js';
 import { agentIdForPrincipal } from './pricing-scope.js';
 import { getStateLotteryDraws, listStateLotteryGames } from './state-lottery.service.js';
 /**
  * /api/v1 catalogue: categories, digit games, Kubera, state lottery.
- * Prices depend on the caller (customer -> referring agent), so game routes need a token.
+ * Customer prices use their referring agent; agent catalogue results use the agent's own pricing scope.
  */
 const tierSchema = z.object({
     priceId: z.number(),
@@ -79,9 +79,12 @@ registry.registerPath({
     method: 'get',
     path: '/api/v1/digit-games',
     tags: ['Catalogue'],
-    summary: 'Active digit game per sub-category, with prices for the caller',
+    summary: 'Customer active draws or agent booking-open draws, with caller prices',
     security: [{ bearerAuth: [] }],
-    responses: { 200: { description: 'Active games', ...json(envelope(z.array(digitGameSchema))) }, ...authErrors },
+    responses: {
+        200: { description: 'Role-appropriate digit games', ...json(envelope(z.array(digitGameSchema))) },
+        ...authErrors,
+    },
 });
 registry.registerPath({
     method: 'get',
@@ -134,7 +137,9 @@ catalogueRouter.get('/categories', async (req, res) => {
     sendOk(res, rows.map((r) => ({ id: r.id, name: r.sub_category.trim() })));
 });
 catalogueRouter.get('/digit-games', authenticate, async (req, res) => {
-    const games = await listActiveDigitGames(await agentIdForPrincipal(principalOf(req)));
+    const principal = principalOf(req);
+    const agentId = await agentIdForPrincipal(principal);
+    const games = principal.type === 'agent' ? await listBookableDigitGames(agentId) : await listActiveDigitGames(agentId);
     sendOk(res, games.map((g) => ({
         drawId: g.drawId,
         subCategoryId: Number(g.subCategoryId),

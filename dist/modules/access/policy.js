@@ -19,6 +19,11 @@ export const ADMIN_ROUTE_POLICIES = [
     p('GET', '/admin/draws/:drawId/bidding.csv', ['reports.bidding']),
     p('GET', '/admin/kubera-draws/:drawId/bidding', ['reports.bidding']),
     p('PUT', '/admin/draws/:drawId/holds', ['holds.manage']),
+    p('GET', '/admin/draws/:drawId/extra-tickets', ['reports.bidding', 'holds.manage']),
+    p('GET', '/admin/draws/:drawId/extra-tickets.csv', ['reports.bidding', 'holds.manage']),
+    p('GET', '/admin/draws/:drawId/check-winning', ['reports.bidding', 'holds.manage']),
+    p('GET', '/admin/hold-tickets', ['reports.bidding', 'holds.manage']),
+    p('GET', '/admin/draws/:drawId/hold-tickets.csv', ['reports.bidding', 'holds.manage']),
     // Results (declaring needs approval unless the caller can approve — see results.routes)
     p('GET', '/admin/draws/:drawId/result', ['results.view']),
     p('POST', '/admin/draws/:drawId/result', ['results.declare']),
@@ -107,6 +112,8 @@ export const ADMIN_ROUTE_POLICIES = [
     p('DELETE', '/admin/agents/:id/commissions/kubera/:subCategoryId', ['agents.manage']),
     p('POST', '/admin/agents/:id/payouts', ['agents.payout']),
     p('GET', '/admin/agent-payouts', ['agents.view', 'agents.payout']),
+    p('GET', '/admin/agent-withdrawals', ['agents.payout']),
+    p('PUT', '/admin/agent-withdrawals/:id', ['agents.payout']),
     p('GET', '/admin/agent-commission-report', ['agents.view']),
     // Content and support
     p('GET', '/admin/banners', ['engagement.manage']),
@@ -133,6 +140,9 @@ export const ADMIN_ROUTE_POLICIES = [
     p('POST', '/admin/approvals/:id/cancel', 'any'),
     p('POST', '/admin/approvals/:id/approve', ['approvals.decide']),
     p('POST', '/admin/approvals/:id/reject', ['approvals.decide']),
+    // Super admin "Sign-off" (hide all data): everyone reads the status; the handler lets only the super admin change it
+    p('GET', '/admin/data-visibility', 'any'),
+    p('PUT', '/admin/data-visibility', 'any'),
     // Account reports (PHP "Accounts" menu) and the old commission table — phase A2
     p('GET', '/admin/reports/digit-tickets', ['reports.accounts']),
     p('GET', '/admin/reports/kubera-tickets', ['reports.accounts']),
@@ -143,11 +153,14 @@ export const ADMIN_ROUTE_POLICIES = [
     p('GET', '/admin/reports/game-wise', ['reports.finance']),
     p('GET', '/admin/commission-earned', ['agents.view']),
     // Plan P4: shops, regions and areas; what shops sold
+    // the region and area reads are also answered without sign-in (shopLocationPublicRouter, for shop registration)
     p('GET', '/admin/shop-regions', ['shops.view', 'shops.manage', 'reports.finance']),
+    p('GET', '/admin/shop-regions/:id', ['shops.view', 'shops.manage', 'reports.finance']),
     p('POST', '/admin/shop-regions', ['shops.manage']),
     p('PUT', '/admin/shop-regions/:id', ['shops.manage']),
     p('DELETE', '/admin/shop-regions/:id', ['shops.manage']),
     p('GET', '/admin/shop-areas', ['shops.view', 'shops.manage', 'reports.finance']),
+    p('GET', '/admin/shop-areas/:id', ['shops.view', 'shops.manage', 'reports.finance']),
     p('POST', '/admin/shop-areas', ['shops.manage']),
     p('PUT', '/admin/shop-areas/:id', ['shops.manage']),
     p('DELETE', '/admin/shop-areas/:id', ['shops.manage']),
@@ -163,9 +176,7 @@ export const ADMIN_ROUTE_POLICIES = [
     p('GET', '/admin/shop-reports/tickets', ['shops.view', 'reports.finance']),
     p('GET', '/admin/shop-reports/bills', ['shops.view', 'reports.finance']),
     // Approvals plan §2: account approvals (customers here; shops are activated on the Shops screen)
-    p('GET', '/admin/account-approvals', ['customers.view', 'customers.edit', 'shops.view', 'shops.manage']),
-    p('POST', '/admin/customers/:id/approve', ['customers.edit']),
-    p('POST', '/admin/customers/:id/reject', ['customers.edit']),
+    p('GET', '/admin/account-approvals', ['shops.view', 'shops.manage']),
     p('GET', '/admin/customers/:id/history', ['customers.view', 'transactions.view']),
     // Approvals plan §6: Kubera buying (customers) and selling (shops) together
     p('GET', '/admin/reports/kubera-activity', ['reports.accounts', 'shops.view', 'reports.finance']),

@@ -226,7 +226,8 @@ const schema = z.object({
   SMS_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
 
   RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
-  RATE_LIMIT_GLOBAL_MAX: z.coerce.number().int().positive().default(300),
+  // 1000 per minute per IP (owner 2026-12-07): many mobile users share one carrier IP, and the panel's own files count too
+  RATE_LIMIT_GLOBAL_MAX: z.coerce.number().int().positive().default(1000),
   RATE_LIMIT_OTP_MAX: z.coerce.number().int().positive().default(5),
   RATE_LIMIT_LOGIN_MAX: z.coerce.number().int().positive().default(10),
   /** failed panel sign-ins per username in 15 minutes (phase A9) */

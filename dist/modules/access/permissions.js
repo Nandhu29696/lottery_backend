@@ -52,7 +52,7 @@ export const PERMISSIONS = [
         description: 'Agents, their customers, commission rules and reports, payout history',
     },
     { key: 'agents.manage', group: 'Agents', description: 'Create, edit and delete agents; commission rules' },
-    { key: 'agents.payout', group: 'Agents', description: 'Pay out agent commission' },
+    { key: 'agents.payout', group: 'Agents', description: 'Review agent commission withdrawals and pay out commission' },
     { key: 'shops.view', group: 'Shops', description: 'Shops, regions and areas; what each shop sold and owes' },
     {
         key: 'shops.manage',
