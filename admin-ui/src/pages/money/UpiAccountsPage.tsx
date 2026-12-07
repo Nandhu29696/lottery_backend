@@ -4,6 +4,7 @@ import {
   Card,
   Empty,
   Form,
+  Image,
   Input,
   InputNumber,
   Progress,
@@ -59,7 +60,7 @@ interface FormValues {
 
 const DEFAULT_DAILY_LIMIT = 100000;
 
-/** The QR image, or a clear placeholder when there is none or the file is missing. */
+/** The QR image (click it to see it full size), or a clear placeholder when there is none or the file is missing. */
 function QrImage({ url, upiId }: { url: string | null; upiId: string }) {
   const [failed, setFailed] = useState(false);
   if (!url || failed) {
@@ -72,7 +73,7 @@ function QrImage({ url, upiId }: { url: string | null; upiId: string }) {
   }
   return (
     <div className="upi-qr">
-      <img src={url} alt={`QR code of ${upiId}`} onError={() => setFailed(true)} />
+      <Image src={url} alt={`QR code of ${upiId}`} onError={() => setFailed(true)} preview />
     </div>
   );
 }
@@ -254,6 +255,11 @@ export function UpiAccountsPage() {
                 style={{ width: '100%' }}
               />
             </Form.Item>
+            {editing && editing !== 'new' && editing.qrCodeUrl ? (
+              <Form.Item label="Current QR code">
+                <QrImage url={editing.qrCodeUrl} upiId={editing.upiId} />
+              </Form.Item>
+            ) : null}
             <Form.Item
               name="qrCode"
               label="QR code image"

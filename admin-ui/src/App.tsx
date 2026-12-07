@@ -49,8 +49,7 @@ const PAGES: Record<string, ReactNode> = {
   '/games/types': page(games, 'GameTypesPage')(),
   '/games/price-tables': page(games, 'PriceTablesPage')(),
   '/games/kubera-prices': page(games, 'KuberaPricesPage')(),
-  '/draws/templates': page(games, 'DrawTemplatesPage')(),
-  '/draws/digits': page(games, 'DrawsPage')({ kind: 'digits' }),
+  '/draws/digits': page(games, 'DigitDrawsPage')(),
   '/draws/kubera': page(games, 'DrawsPage')({ kind: 'kubera' }),
   '/draws/result-sources': page(games, 'ResultSourcesPage')(),
   '/results/digits': page(games, 'ResultsPage')({ kind: 'digits' }),
@@ -88,7 +87,6 @@ const PAGES: Record<string, ReactNode> = {
   '/shops/prices': page(shops, 'ShopPricingPage')(),
   // approvals, results and notifications plan
   '/shops/approvals': page(approvals, 'ShopApprovalsPage')(),
-  '/reports/kubera-activity': page(approvals, 'KuberaActivityPage')(),
   '/results/notifications': page(approvals, 'ResultNotificationsPage')(),
   // phase A8 — agent panel
   '/agent/customers': page(agentPanel, 'MyCustomersPage')(),

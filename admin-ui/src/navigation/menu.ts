@@ -81,18 +81,12 @@ export const ADMIN_MENU: MenuGroup[] = [
     icon: 'draws',
     screens: [
       {
-        path: '/draws/templates',
-        title: 'Draw times',
-        access: ['schedule.manage'],
-        phase: 'A5',
-        summary: 'Daily draw templates',
-      },
-      {
+        // Draw times (the daily schedule) is a tab of this screen (owner 2026-12-08)
         path: '/draws/digits',
         title: 'Digit draws',
         access: LOOKUP,
         phase: 'A5',
-        summary: 'Digit draws with sales and result status',
+        summary: 'Digit draws with sales and result status, and the daily draw times',
       },
       { path: '/draws/kubera', title: 'Kubera draws', access: LOOKUP, phase: 'A5', summary: 'Kubera draws of a day' },
       {
@@ -304,13 +298,6 @@ export const ADMIN_MENU: MenuGroup[] = [
         access: ['reports.finance'],
         phase: 'A7',
         summary: 'Per lottery and draw time',
-      },
-      {
-        path: '/reports/kubera-activity',
-        title: 'Kubera buying and selling',
-        access: ['reports.accounts', 'shops.view', 'reports.finance'],
-        phase: 'Approvals',
-        summary: 'Kubera tickets bought in the app and sold at shops, together, by date',
       },
       {
         path: '/reports/payback',

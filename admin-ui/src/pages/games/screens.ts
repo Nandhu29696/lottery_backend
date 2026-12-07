@@ -4,6 +4,6 @@ export { GameTypesPage } from './GameTypesPage';
 export { KuberaPricesPage } from './KuberaPricesPage';
 export { PriceTablesPage } from './PriceTablesPage';
 export { DrawsPage } from '../draws/DrawsPage';
-export { DrawTemplatesPage } from '../draws/DrawTemplatesPage';
+export { DigitDrawsPage } from '../draws/DigitDrawsPage';
 export { ResultsPage } from '../results/ResultsPage';
 export { ResultSourcesPage } from '../draws/ResultSourcesPage';
