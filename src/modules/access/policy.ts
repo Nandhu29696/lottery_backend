@@ -136,6 +136,8 @@ export const ADMIN_ROUTE_POLICIES: readonly RoutePolicy[] = [
   p('DELETE', '/admin/agents/:id/commissions/kubera/:subCategoryId', ['agents.manage']),
   p('POST', '/admin/agents/:id/payouts', ['agents.payout']),
   p('GET', '/admin/agent-payouts', ['agents.view', 'agents.payout']),
+  p('GET', '/admin/agent-withdrawals', ['agents.payout']),
+  p('PUT', '/admin/agent-withdrawals/:id', ['agents.payout']),
   p('GET', '/admin/agent-commission-report', ['agents.view']),
 
   // Content and support

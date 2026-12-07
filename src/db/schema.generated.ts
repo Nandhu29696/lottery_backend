@@ -885,6 +885,33 @@ export interface ApiWalletDecisionsRow {
   'note': string | null;
 }
 
+/** Row of `api_agent_bank_accounts` */
+export interface ApiAgentBankAccountsRow {
+  'id': number;
+  'agent_id': number;
+  'account_holder_name': string;
+  'account_number': string;
+  'ifsc': string;
+  'upi_id': string;
+  'email': string;
+  'created_at': string;
+  'updated_at': string;
+}
+
+/** Row of `api_agent_withdrawal_requests` */
+export interface ApiAgentWithdrawalRequestsRow {
+  'id': number;
+  'agent_id': number;
+  'amount': string;
+  'status': string;
+  'requested_at': string;
+  'decided_by_type': string | null;
+  'decided_by_id': string | null;
+  'decided_at': string | null;
+  'payout_id': number | null;
+  'note': string | null;
+}
+
 /** Table name -> row type. */
 export interface DbTables {
   'admin': AdminRow;
@@ -958,6 +985,8 @@ export interface DbTables {
   'api_staff_roles': ApiStaffRolesRow;
   'api_staff_users': ApiStaffUsersRow;
   'api_wallet_decisions': ApiWalletDecisionsRow;
+  'api_agent_bank_accounts': ApiAgentBankAccountsRow;
+  'api_agent_withdrawal_requests': ApiAgentWithdrawalRequestsRow;
 }
 
 export type TableName = keyof DbTables;

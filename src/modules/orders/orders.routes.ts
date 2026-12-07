@@ -10,9 +10,11 @@ import { KUBERA_POSITIONS } from '../../db/repositories/results.repository.js';
 import { ErrorResponse, registry } from '../../docs/openapi.js';
 import { purchaseLimiter } from '../../middleware/rate-limit.js';
 import { authenticate, principalOf, requireRole } from '../../middleware/auth.js';
+import { agentOnly } from '../admin/admin-common.js';
 import { bookingWindow, drawNumber } from '../catalogue/digit-games.service.js';
 import { kuberaBookingWindow } from '../catalogue/kubera-games.service.js';
 import { agentIdForUser } from '../catalogue/pricing-scope.js';
+import { isCustomerOf } from '../reports/accounts-reports.service.js';
 import { digitUnitPrice, loadDigitPricing, type DigitType } from './digit-pricing.js';
 import { withIdempotency } from './idempotency.js';
 import { loadKuberaPricing } from './kubera-pricing.js';
@@ -96,6 +98,17 @@ const kuberaOrderBody = z
   })
   .openapi('KuberaOrderRequest');
 
+const agentDigitOrderBody = digitOrderBody
+  .extend({
+    userId: z.number().int().positive().openapi({ description: 'Assigned registered customer to charge and ticket' }),
+  })
+  .openapi('AgentDigitOrderRequest');
+const agentKuberaOrderBody = kuberaOrderBody
+  .extend({
+    userId: z.number().int().positive().openapi({ description: 'Assigned registered customer to charge and ticket' }),
+  })
+  .openapi('AgentKuberaOrderRequest');
+
 const receiptSchema = z
   .object({
     transactionId: z.string(),
@@ -113,7 +126,7 @@ const idempotencyHeader = z.object({
 });
 const orderErrors = {
   401: { description: 'Not authenticated', ...json(ErrorResponse) },
-  404: { description: 'Draw not found', ...json(ErrorResponse) },
+  404: { description: 'Draw or customer not found', ...json(ErrorResponse) },
   409: {
     description: 'BOOKING_CLOSED / INSUFFICIENT_BALANCE / PRICE_CHANGED / IDEMPOTENCY_IN_PROGRESS',
     ...json(ErrorResponse),
@@ -135,6 +148,27 @@ for (const [path, body, summary] of [
     responses: {
       201: {
         description: 'Purchased (a retry with the same Idempotency-Key replays this response)',
+        ...json(z.object({ success: z.literal(true), data: receiptSchema })),
+      },
+      ...orderErrors,
+    },
+  });
+}
+
+for (const [path, body, summary] of [
+  ['/api/v1/agent/sales/digits', agentDigitOrderBody, 'Sell digit tickets for an assigned customer'],
+  ['/api/v1/agent/sales/kubera', agentKuberaOrderBody, 'Sell Kubera tickets for an assigned customer'],
+] as const) {
+  registry.registerPath({
+    method: 'post',
+    path,
+    tags: ['Agent'],
+    summary,
+    security: [{ bearerAuth: [] }],
+    request: { headers: idempotencyHeader, body: json(body) },
+    responses: {
+      201: {
+        description: "Purchased using the assigned customer's wallet",
         ...json(z.object({ success: z.literal(true), data: receiptSchema })),
       },
       ...orderErrors,
@@ -272,6 +306,136 @@ ordersRouter.post('/orders/kubera', async (req, res) => {
               count: l.count,
               unitPrice: unitPrice.toFixed(2),
               lineTotal: unitPrice.times(l.count).toFixed(2),
+            })),
+          },
+        },
+      };
+    },
+  );
+  res.status(result.status).setHeader('Idempotent-Replayed', String(result.replayed)).json(result.body);
+});
+
+ordersRouter.post('/agent/sales/digits', ...agentOnly, purchaseLimiter, async (req, res) => {
+  const agentId = principalOf(req).id;
+  const body = validate(agentDigitOrderBody, req.body);
+  if (!(await isCustomerOf(agentId, body.userId))) throw notFound('Customer not found');
+
+  const result = await withIdempotency(
+    { subjectType: 'agent', subjectId: agentId, endpoint: 'agent.sales.digits' },
+    req.get('idempotency-key'),
+    body,
+    async () => {
+      const draw = await digitDrawsRepository.findById(body.drawId);
+      if (!draw || draw.category !== '1') throw notFound('Draw not found');
+      assertWindowOpen(bookingWindow({ drawDate: draw.draw_date, startTime: draw.start_time, endTime: draw.end_time }));
+
+      const pricing = await loadDigitPricing(draw.sub_category, agentId);
+      if (!pricing.customerTable) throw new AppError(409, 'NOT_FOR_SALE', 'This lottery is not on sale');
+
+      const lines: DigitOrderLine[] = body.lines.map((line, index) => {
+        const unit = digitUnitPrice(pricing, line.type, line.priceId ?? null);
+        if (!unit) {
+          throw new AppError(422, 'VALIDATION_FAILED', 'Request validation failed', [
+            { path: `lines.${index}.priceId`, message: 'This price tier is not available for this draw' },
+          ]);
+        }
+        return {
+          type: line.type,
+          position: line.position,
+          number: line.number,
+          count: line.count,
+          amount: unit,
+          priceId3d: line.type === '3D' ? line.priceId! : null,
+          priceId4d: line.type === '4D' ? line.priceId! : null,
+        };
+      });
+      const total = sum(lines.map((line) => line.amount.times(line.count)));
+      assertExpectedTotal(body.expectedTotal, total);
+
+      const receipt = await placeDigitOrder({
+        userId: body.userId,
+        requiredAgentId: agentId,
+        actor: { type: 'agent', id: agentId },
+        draw,
+        drawNo: drawNumber(draw.id, draw.start_time, today()),
+        lines,
+        charge: total,
+        pricing,
+        label: 'v1.agent.sales.digits',
+      });
+      return {
+        status: 201,
+        body: {
+          success: true as const,
+          data: {
+            transactionId: receipt.transactionId,
+            drawId: draw.id,
+            total: receipt.total,
+            ticketCount: receipt.ticketCount,
+            wallet: { before: receipt.walletBefore, after: receipt.walletAfter },
+            lines: lines.map((line) => ({
+              type: line.type,
+              position: line.position,
+              number: line.number,
+              count: line.count,
+              priceId: line.priceId3d ?? line.priceId4d,
+              unitPrice: line.amount.toFixed(2),
+              lineTotal: line.amount.times(line.count).toFixed(2),
+            })),
+          },
+        },
+      };
+    },
+  );
+  res.status(result.status).setHeader('Idempotent-Replayed', String(result.replayed)).json(result.body);
+});
+
+ordersRouter.post('/agent/sales/kubera', ...agentOnly, purchaseLimiter, async (req, res) => {
+  const agentId = principalOf(req).id;
+  const body = validate(agentKuberaOrderBody, req.body);
+  if (!(await isCustomerOf(agentId, body.userId))) throw notFound('Customer not found');
+
+  const result = await withIdempotency(
+    { subjectType: 'agent', subjectId: agentId, endpoint: 'agent.sales.kubera' },
+    req.get('idempotency-key'),
+    body,
+    async () => {
+      const draw = await kuberaDrawsRepository.findById(body.drawId);
+      if (!draw) throw notFound('Draw not found');
+      assertWindowOpen(kuberaBookingWindow({ drawDate: draw.draw_date, endTime: draw.end_time }));
+
+      const pricing = await loadKuberaPricing(draw.sub_category, agentId);
+      const unitPrice = pricing.unitPrice;
+      if (!unitPrice) throw new AppError(409, 'NOT_FOR_SALE', 'This lottery is not on sale');
+      const lines = body.lines.map((line) => ({ ...line, unitPrice }));
+      const total = sum(lines.map((line) => line.unitPrice.times(line.count)));
+      assertExpectedTotal(body.expectedTotal, total);
+
+      const receipt = await placeKuberaOrder({
+        userId: body.userId,
+        requiredAgentId: agentId,
+        actor: { type: 'agent', id: agentId },
+        draw,
+        lines,
+        pricing,
+        label: 'v1.agent.sales.kubera',
+      });
+      return {
+        status: 201,
+        body: {
+          success: true as const,
+          data: {
+            transactionId: receipt.transactionId,
+            drawId: draw.id,
+            total: receipt.total,
+            ticketCount: receipt.ticketCount,
+            wallet: { before: receipt.walletBefore, after: receipt.walletAfter },
+            lines: lines.map((line) => ({
+              position: line.position,
+              number: line.number,
+              count: line.count,
+              unitPrice: line.unitPrice.toFixed(2),
+              lineTotal: line.unitPrice.times(line.count).toFixed(2),
             })),
           },
         },

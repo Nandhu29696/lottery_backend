@@ -403,15 +403,40 @@ export async function deleteNotification(id: number, wholeBroadcast: boolean, ac
 // Support requests
 // ---------------------------------------------------------------------------
 
-export async function listSupportRequests(filter: { unread?: boolean }, page: Pagination) {
-  const base = db('support_requests as s');
+/** Customer requests come from the app; shop and agent requests carry their sender in api_support_senders. */
+export async function listSupportRequests(
+  filter: { unread?: boolean; sender?: 'customer' | 'shop' | 'agent' },
+  page: Pagination,
+) {
+  const base = db('support_requests as s').leftJoin('api_support_senders as ss', 'ss.support_request_id', 's.id');
   if (filter.unread) base.where('s.is_read', '0');
+  if (filter.sender === 'customer') base.whereNull('ss.support_request_id');
+  else if (filter.sender) base.where('ss.sender_type', filter.sender);
   const { offset, limit } = toOffset(page);
   const [rows, total] = await Promise.all([
     base
       .clone()
-      .leftJoin('users as u', 'u.id', 's.user_id')
-      .select('s.*', 'u.user_name', 'u.mobileNo')
+      .leftJoin('users as u', function () {
+        this.on('u.id', '=', 's.user_id').andOnNull('ss.support_request_id');
+      })
+      .leftJoin('api_shops as sh', function () {
+        this.on('sh.id', '=', 'ss.sender_id').andOnVal('ss.sender_type', '=', 'shop');
+      })
+      .leftJoin('agents as ag', function () {
+        this.on('ag.id', '=', 'ss.sender_id').andOnVal('ss.sender_type', '=', 'agent');
+      })
+      .select(
+        's.*',
+        'u.user_name',
+        'u.mobileNo',
+        'ss.sender_type',
+        'ss.sender_id',
+        'sh.shop_name',
+        'sh.unique_name',
+        'sh.mobile as shop_mobile',
+        'ag.name as agent_name',
+        'ag.phone as agent_phone',
+      )
       .orderBy('s.id', 'desc')
       .offset(offset)
       .limit(limit),
@@ -427,12 +452,30 @@ export async function listSupportRequests(filter: { unread?: boolean }, page: Pa
         is_read: string;
         user_name: string | null;
         mobileNo: string | null;
+        sender_type: 'shop' | 'agent' | null;
+        sender_id: number | null;
+        shop_name: string | null;
+        unique_name: string | null;
+        shop_mobile: string | null;
+        agent_name: string | null;
+        agent_phone: string | null;
       }[]
     ).map((s) => ({
       id: s.id,
       userId: s.user_id,
       customerName: s.user_name,
       customerMobile: s.mobileNo,
+      sender:
+        s.sender_type === 'shop'
+          ? {
+              type: 'shop' as const,
+              id: Number(s.sender_id),
+              name: s.shop_name ? `${s.shop_name} (${s.unique_name ?? ''})` : null,
+              mobile: s.shop_mobile,
+            }
+          : s.sender_type === 'agent'
+            ? { type: 'agent' as const, id: Number(s.sender_id), name: s.agent_name, mobile: s.agent_phone }
+            : { type: 'customer' as const, id: s.user_id, name: s.user_name, mobile: s.mobileNo },
       message: s.message,
       createdAt: s.created_at,
       read: String(s.is_read) === '1',

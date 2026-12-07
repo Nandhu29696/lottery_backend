@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { paginationQuery } from '../../common/pagination.js';
+import { pageMeta, paginationQuery, toOffset } from '../../common/pagination.js';
 import { sendCreated, sendOk } from '../../common/response.js';
 import { today } from '../../common/time.js';
 import { validate } from '../../common/validate.js';
@@ -18,11 +18,13 @@ import {
   listAgents,
   listPayouts,
   payAgent,
+  decideAgentWithdrawal,
   setDigitCommission,
   setKuberaCommission,
   updateAgent,
 } from './agents-admin.service.js';
 import { listUsers } from './customers-admin.service.js';
+import { listAdminAgentWithdrawalRequests } from '../wallet/agent-wallet.service.js';
 
 /** /api/v1/admin — agents, commission rules, payouts and commission reports (super admin). */
 
@@ -102,6 +104,13 @@ const payoutQuery = z.object({
   to: dateInput.optional(),
   agentId: z.coerce.number().int().positive().optional(),
 });
+const agentWithdrawalQuery = paginationQuery.extend({ status: z.enum(['pending', 'paid', 'rejected']).optional() });
+const agentWithdrawalDecision = z
+  .object({
+    decision: z.enum(['approve', 'reject']),
+    note: z.string().trim().max(200).optional(),
+  })
+  .openapi('AgentWithdrawalDecision');
 export const commissionReportQuery = z.object({
   kind: z.enum(['digits', 'kubera']).default('digits'),
   agentId: z.coerce.number().int().positive().optional(),
@@ -184,6 +193,19 @@ documentRoutes('Admin: agents', [
   { method: 'get', path: '/api/v1/admin/agent-payouts', summary: 'Payout history', query: payoutQuery },
   {
     method: 'get',
+    path: '/api/v1/admin/agent-withdrawals',
+    summary: 'List agent commission withdrawal requests and payout bank details',
+    query: agentWithdrawalQuery,
+  },
+  {
+    method: 'put',
+    path: '/api/v1/admin/agent-withdrawals/{id}',
+    summary: 'Record payout after bank transfer, or reject an agent withdrawal request',
+    params: idParam,
+    body: agentWithdrawalDecision,
+  },
+  {
+    method: 'get',
     path: '/api/v1/admin/agent-commission-report',
     summary: 'Commission earned per draw/position/tier for a date range',
     query: commissionReportQuery,
@@ -191,7 +213,10 @@ documentRoutes('Admin: agents', [
 ]);
 
 export const agentsAdminRouter = Router();
-agentsAdminRouter.use(['/admin/agents', '/admin/agent-payouts', '/admin/agent-commission-report'], ...adminArea);
+agentsAdminRouter.use(
+  ['/admin/agents', '/admin/agent-payouts', '/admin/agent-withdrawals', '/admin/agent-commission-report'],
+  ...adminArea,
+);
 
 agentsAdminRouter.get('/admin/agents', async (_req, res) => {
   sendOk(res, await listAgents());
@@ -249,6 +274,16 @@ agentsAdminRouter.post('/admin/agents/:id/payouts', async (req, res) => {
 });
 agentsAdminRouter.get('/admin/agent-payouts', async (req, res) => {
   sendOk(res, await listPayouts(validate(payoutQuery, req.query)));
+});
+agentsAdminRouter.get('/admin/agent-withdrawals', async (req, res) => {
+  const query = validate(agentWithdrawalQuery, req.query);
+  const { rows, total } = await listAdminAgentWithdrawalRequests({ ...toOffset(query), status: query.status });
+  sendOk(res, rows, pageMeta(query, total));
+});
+agentsAdminRouter.put('/admin/agent-withdrawals/:id', async (req, res) => {
+  const { id } = validate(idParam, req.params);
+  const body = validate(agentWithdrawalDecision, req.body);
+  sendOk(res, await decideAgentWithdrawal(id, body.decision, principalOf(req), body.note));
 });
 agentsAdminRouter.get('/admin/agent-commission-report', async (req, res) => {
   const query = validate(commissionReportQuery, req.query);

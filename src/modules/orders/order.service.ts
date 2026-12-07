@@ -70,6 +70,8 @@ export interface DigitOrderLine {
 
 async function placeDigitOrderUnmetered(input: {
   userId: number;
+  requiredAgentId?: number;
+  actor?: { type: 'customer' | 'agent'; id: number };
   draw: LotterygamesRow;
   drawNo: string;
   lines: DigitOrderLine[];
@@ -106,6 +108,9 @@ async function placeDigitOrderUnmetered(input: {
         })),
       );
       const wallet = await debitWallet(trx, userId, charge);
+      if (input.requiredAgentId !== undefined && wallet.agentId !== input.requiredAgentId) {
+        throw notFound('Customer not found');
+      }
 
       await digitLinesRepository.insertMany(
         lines.map((line) => ({
@@ -174,7 +179,7 @@ async function placeDigitOrderUnmetered(input: {
 
   logActivity({
     action: 'ticket.purchase.digits',
-    actor: { type: 'customer', id: userId },
+    actor: input.actor ?? { type: 'customer', id: userId },
     entity: { type: 'lotterygames', id: draw.id },
     details: {
       transactionId: receipt.transactionId,
@@ -207,6 +212,8 @@ export interface KuberaPricing {
 
 async function placeKuberaOrderUnmetered(input: {
   userId: number;
+  requiredAgentId?: number;
+  actor?: { type: 'customer' | 'agent'; id: number };
   draw: KuberaLotterygamesRow;
   lines: KuberaOrderLine[];
   pricing: KuberaPricing;
@@ -231,6 +238,9 @@ async function placeKuberaOrderUnmetered(input: {
         lines.map((l) => ({ game: 'KUBERA', position: l.position, number: l.number, count: l.count })),
       );
       const wallet = await debitWallet(trx, userId, charge);
+      if (input.requiredAgentId !== undefined && wallet.agentId !== input.requiredAgentId) {
+        throw notFound('Customer not found');
+      }
 
       await kuberaLinesRepository.insertMany(
         lines.map((line, index) => ({
@@ -293,7 +303,7 @@ async function placeKuberaOrderUnmetered(input: {
 
   logActivity({
     action: 'ticket.purchase.kubera',
-    actor: { type: 'customer', id: userId },
+    actor: input.actor ?? { type: 'customer', id: userId },
     entity: { type: 'kubera_lotterygames', id: draw.id },
     details: { transactionId: receipt.transactionId, total: receipt.total, lines: receipt.lineCount },
   });

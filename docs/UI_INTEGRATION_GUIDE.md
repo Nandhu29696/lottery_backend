@@ -20,7 +20,7 @@ For the UI team building the customer app, the admin panel, the agent panel and 
 | --- | --- |
 | Customer API (login, games, buying, tickets, results, wallet, profile, notifications) | Ready, automated tests pass |
 | Admin API (dashboard, results and payouts, deposits and withdrawals, reports, games, draws, prices, agents, customers, banners, UPI accounts, notifications, support) | Ready, automated tests pass |
-| Agent API (dashboard, own customers, their tickets and buyers, own prices with the payback limit, commission, payouts) | Ready, automated tests pass |
+| Agent API (dashboard, own customers, their tickets and buyers, own prices with the payback limit, commission, payouts and commission withdrawals) | Ready, automated tests pass |
 | Results from the official draw or a recorded random draw; exposure per number; payback and profit (plan P2, P3) | Ready, automated tests pass. The exposure limit only reports until the owner switches it on |
 | Shop API: shop sign-in, bills, sales, today's tickets, account report; admin shops, regions and areas, shop sales (plan P4) | Ready, automated tests pass. Old shop data is not imported yet |
 | Shared server for the UI team (staging URL) | **Not yet** — deployment is the next backend phase. Until then the API runs on the backend developer's machine |
@@ -108,6 +108,10 @@ On test servers with `API_RETURN_OTP=true`, signup and OTP responses also contai
 ### Shop (mobile + device id)
 
 `POST /api/v1/auth/shop/login` `{ mobile, deviceId }` returns the same tokens and `shop: { id, shopName, mobile, uniqueName, regionId, regionName, areaId, areaName, active }`. Only **active** shops can sign in (`403 SHOP_INACTIVE`: "waiting for activation"). The device id is the one the shop registered with; after a phone change the admin sets the new one. A deactivated shop's refresh token stops working — go to the login screen.
+
+**Registration (no token):** `POST /api/v1/shop/register` `{ name, mobile, deviceId, regionId, areaId, uniqueName }` → `201` with the shop and `active: false`, no tokens. The rules and messages are those of the old `register_shop`: 10-digit mobile, 3-character code (letters and digits, stored upper case), an active region and area (lists: `GET /api/v1/admin/shop-regions`, `GET /api/v1/admin/shop-areas?regionId=`, both public), `409 MOBILE_EXISTS` / `409 UNIQUE_NAME_EXISTS`. The shop signs in after the admin activates it.
+
+**Support:** `POST /api/v1/shop/support-requests` `{ message }` (1–1000 characters) and `GET /api/v1/shop/support-requests` (own messages, `read` once the admin marks them). Agents: the same under `/api/v1/agent/support-requests`. The old `submit_support_request` is for customers only.
 
 ### Using and renewing the token
 
@@ -291,11 +295,15 @@ Admin actions that change money ask for confirmation in the UI: declaring, corre
 | Screen | Endpoints |
 | --- | --- |
 | Dashboard | `GET /api/v1/agent/dashboard` |
+| Digit-game catalogue | `GET /api/v1/digit-games` (agent tokens see each category's earliest-closing draw while booking is open, priced with the agent's overrides) |
 | My customers | `GET /api/v1/agent/users` |
+| Sell for a customer | `POST /api/v1/agent/sales/digits` or `/api/v1/agent/sales/kubera` with the selected assigned customer's `userId` and an `Idempotency-Key`; the customer's wallet is charged and ticket/commission records are stored atomically |
 | Tickets of my customers / who bought | `GET /api/v1/agent/tickets?game=digits\|kubera`, `GET /api/v1/agent/buyers?game=all\|digits\|kubera` (`format=csv` to download) |
 | My prices | `GET` / `PUT /api/v1/agent/price-tables/{id}`, `GET` / `PATCH /api/v1/agent/kubera-prices/{id}`; the payback limit and the admin prizes for the editor: `GET /api/v1/agent/payback/target`. A price that pays back more than the target is refused with `422 PAYBACK_ABOVE_TARGET` |
 | Commission | `GET /api/v1/agent/commissions`, `GET /api/v1/agent/commission-report` |
-| Payouts | `GET /api/v1/agent/payouts` |
+| Commission wallet | `GET /api/v1/agent/wallet` (earned commission, pending withdrawals, available balance and paid-out total); this is not a top-up wallet and agents have no deposit endpoint |
+| Bank account | `GET` / `PUT /api/v1/agent/bank-account`; PUT body: `{ accountHolderName, accountNumber, ifsc, upiId, email }`. GET masks the account number. Bank details cannot change while a withdrawal is pending |
+| Withdrawals and payouts | `POST /api/v1/agent/withdrawals` `{ amount }` with `Idempotency-Key` submits a pending commission withdrawal; `GET /api/v1/agent/withdrawals` lists its status. Admin reviews at `GET /api/v1/admin/agent-withdrawals` and `PUT /api/v1/admin/agent-withdrawals/{id}` `{ decision: "approve" \| "reject", note? }`. Admin transfers funds manually, then approves to record the payout and deduct commission; rejection releases the reserved amount. `GET /api/v1/agent/payouts` remains payout history |
 | My customers' transactions | `GET /api/v1/agent/transactions` |
 
 ## 10. Error codes for every screen

@@ -51,7 +51,7 @@ Generated 2026-12-05 by `npm run docs:api` from the code (OpenAPI), the legacy r
   - [`GET /api/v1/auth/session`](#get-api-v1-auth-session) — Identity of the current access token (admin and staff: with roles and permissions)
 - **Catalogue**
   - [`GET /api/v1/categories`](#get-api-v1-categories) — Game sub-categories (e.g. Kerala / Dear / Shurabi lottery)
-  - [`GET /api/v1/digit-games`](#get-api-v1-digit-games) — Active digit game per sub-category, with prices for the caller
+  - [`GET /api/v1/digit-games`](#get-api-v1-digit-games) — Customer active draws or agent booking-open draws, with caller prices
   - [`GET /api/v1/digit-games/:subCategoryId/draws`](#get-api-v1-digit-games-subcategoryid-draws) — Draw timings offered for booking in a sub-category
   - [`GET /api/v1/kubera-games/active`](#get-api-v1-kubera-games-active) — Next Kubera draw open for booking (null when none)
   - [`GET /api/v1/state-lotteries`](#get-api-v1-state-lotteries) — State lotteries with upcoming draws (product currently dormant)
@@ -79,6 +79,8 @@ Generated 2026-12-05 by `npm run docs:api` from the code (OpenAPI), the legacy r
 - **Orders**
   - [`POST /api/v1/orders/digits`](#post-api-v1-orders-digits) — Buy digit tickets (1D/2D/3D/4D) for one draw
   - [`POST /api/v1/orders/kubera`](#post-api-v1-orders-kubera) — Buy Kubera tickets (one or more positions, atomic)
+  - [`POST /api/v1/agent/sales/digits`](#post-api-v1-agent-sales-digits) — Sell digit tickets for an assigned customer
+  - [`POST /api/v1/agent/sales/kubera`](#post-api-v1-agent-sales-kubera) — Sell Kubera tickets for an assigned customer
 - **Payback**
   - [`GET /api/v1/admin/payback/target`](#get-api-v1-admin-payback-target) — Payback target per game (percent of sales) and the 70/30 or 60/40 setting
   - [`PUT /api/v1/admin/payback/target`](#put-api-v1-admin-payback-target) — Choose the payback setting: 70 (70/30) or 60 (60/40) of sales paid back by the prize tables; null = the .env value. Results are never chosen from it
@@ -878,7 +880,7 @@ _Lists shortened to 2 entries._
 <a id="get-api-v1-digit-games"></a>
 ### GET `/api/v1/digit-games`
 
-Active digit game per sub-category, with prices for the caller
+Customer: active digit draw per sub-category. Agent: every digit draw still open for booking, with caller-specific prices.
 
 | | |
 | --- | --- |
@@ -2180,6 +2182,36 @@ _Lists shortened to 2 entries._
   }
 }
 ```
+
+---
+
+<a id="post-api-v1-agent-sales-digits"></a>
+### POST `/api/v1/agent/sales/digits`
+
+Sell digit tickets for an assigned customer; the customer's wallet is charged and the ticket is stored under that customer.
+
+| | |
+| --- | --- |
+| Endpoint | `POST {baseUrl}/api/v1/agent/sales/digits` |
+| Auth | Bearer token of an **agent** |
+| Headers | `Authorization: Bearer <token>`<br>`Content-Type: application/json`<br>`Idempotency-Key: <unique-key>` (required) |
+
+**Request body** (JSON): same fields as [`POST /api/v1/orders/digits`](#post-api-v1-orders-digits), plus `userId` (integer, required) for a customer assigned to the signed-in agent.
+
+The server prices with the agent's applicable price table, validates the customer assignment and booking window, and applies the customer's wallet balance. A retry with the same idempotency key and body replays the original receipt.
+
+<a id="post-api-v1-agent-sales-kubera"></a>
+### POST `/api/v1/agent/sales/kubera`
+
+Sell Kubera tickets for an assigned customer; the customer's wallet is charged and the ticket is stored under that customer.
+
+| | |
+| --- | --- |
+| Endpoint | `POST {baseUrl}/api/v1/agent/sales/kubera` |
+| Auth | Bearer token of an **agent** |
+| Headers | `Authorization: Bearer <token>`<br>`Content-Type: application/json`<br>`Idempotency-Key: <unique-key>` (required) |
+
+**Request body** (JSON): same fields as [`POST /api/v1/orders/kubera`](#post-api-v1-orders-kubera), plus `userId` (integer, required) for a customer assigned to the signed-in agent.
 
 ---
 

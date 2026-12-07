@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
@@ -24,6 +24,10 @@ const L = env.LEGACY_PREFIX;
 const MOBILES = { plain: '6100000001', agent: '6100000002', race: '6100000003', poor: '6100000004' };
 const ids: Record<keyof typeof MOBILES, number> = { plain: 0, agent: 0, race: 0, poor: 0 };
 const tokens: Partial<Record<keyof typeof MOBILES, string>> = {};
+const AGENT_SALE_KEY = `agent-sale-${randomUUID()}`;
+const AGENT_KUBERA_SALE_KEY = `agent-kubera-sale-${randomUUID()}`;
+let agentToken = '';
+let agentRefreshHash = '';
 let adminEarnedBefore = '0';
 let agent3TotalsBefore: Record<string, unknown> | undefined;
 
@@ -40,6 +44,12 @@ const v1 = (path: string, user: keyof typeof MOBILES, body: object, key: string 
   if (key) req.set('Idempotency-Key', key);
   return req.send(body);
 };
+const agentV1 = (path: string, body: object, key: string) =>
+  request(app)
+    .post(`/api/v1${path}`)
+    .set('Authorization', `Bearer ${agentToken}`)
+    .set('Idempotency-Key', key)
+    .send(body);
 const legacyDigits = (body: object) => request(app).post(`${L}/submitdigitsPrizeSelection_new`).send(body);
 const legacyKubera = (body: object) => request(app).post(`${L}/add_kubera_tickets`).send(body);
 
@@ -81,6 +91,9 @@ describe.skipIf(!database.ok)('purchases', () => {
       ids[key] = Number(id);
       tokens[key] = (await issueTokens({ type: 'customer', id: Number(id), role: 'customer' })).accessToken;
     }
+    const agentTokens = await issueTokens({ type: 'agent', id: 3, role: 'agent' });
+    agentToken = agentTokens.accessToken;
+    agentRefreshHash = createHash('sha256').update(agentTokens.refreshToken).digest('hex');
   });
 
   beforeEach(async () => {
@@ -90,6 +103,23 @@ describe.skipIf(!database.ok)('purchases', () => {
 
   afterAll(async () => {
     await cleanup();
+    await db('api_idempotency_keys')
+      .where({
+        subject_type: 'agent',
+        subject_id: '3',
+        endpoint: 'agent.sales.digits',
+        idem_key: AGENT_SALE_KEY,
+      })
+      .delete();
+    await db('api_idempotency_keys')
+      .where({
+        subject_type: 'agent',
+        subject_id: '3',
+        endpoint: 'agent.sales.kubera',
+        idem_key: AGENT_KUBERA_SALE_KEY,
+      })
+      .delete();
+    if (agentRefreshHash) await db('api_refresh_tokens').where('token_hash', agentRefreshHash).delete();
     await db('admin').where('id', 1).update({ Earned_amount: adminEarnedBefore });
     if (agent3TotalsBefore) {
       await db('commission_earned').where('id', agent3TotalsBefore.id).update(agent3TotalsBefore);
@@ -289,6 +319,68 @@ describe.skipIf(!database.ok)('purchases', () => {
       const res = await v1('/orders/digits', 'plain', order, null);
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    });
+
+    describe('v1 /agent/sales/digits', () => {
+      it('sells only for an assigned customer, debits their wallet, and replays idempotently', async () => {
+        at('2026-10-30 11:00:00');
+        const body = {
+          userId: ids.agent,
+          drawId: 1722,
+          lines: [{ type: '1D', position: 'A', number: '8', count: 2 }],
+          expectedTotal: '26.00',
+        };
+        const first = await agentV1('/agent/sales/digits', body, AGENT_SALE_KEY);
+        expect(first.status).toBe(201);
+        expect(first.body.data).toMatchObject({
+          drawId: 1722,
+          total: '26.00',
+          ticketCount: 2,
+          wallet: { before: '1000.00', after: '974.00' },
+        });
+        expect(
+          await db('digits_prizeselection').where({ user_id: ids.agent, ticket_id: 1722, number: '8' }),
+        ).toHaveLength(1);
+
+        const replay = await agentV1('/agent/sales/digits', body, AGENT_SALE_KEY);
+        expect(replay.status).toBe(201);
+        expect(replay.headers['idempotent-replayed']).toBe('true');
+        expect(await wallet(ids.agent)).toBe('974.00');
+
+        const unassigned = await agentV1(
+          '/agent/sales/digits',
+          { ...body, userId: ids.plain },
+          `agent-sale-${randomUUID()}`,
+        );
+        expect(unassigned.status).toBe(404);
+        expect(await wallet(ids.plain)).toBe('1000.00');
+      });
+    });
+
+    describe('v1 /agent/sales/kubera', () => {
+      it('sells Kubera tickets for an assigned customer and charges their wallet once', async () => {
+        at('2026-10-30 10:05:00');
+        const body = {
+          userId: ids.agent,
+          drawId: 4518,
+          lines: [{ position: 'A', number: '1', count: 1 }],
+          expectedTotal: '13.00',
+        };
+        const first = await agentV1('/agent/sales/kubera', body, AGENT_KUBERA_SALE_KEY);
+        expect(first.status).toBe(201);
+        expect(first.body.data).toMatchObject({
+          drawId: 4518,
+          total: '13.00',
+          ticketCount: 1,
+          wallet: { before: '1000.00', after: '987.00' },
+        });
+        expect(await db('kubera_prizeselection').where({ user_id: ids.agent, game_id: '4518' })).toHaveLength(1);
+
+        const replay = await agentV1('/agent/sales/kubera', body, AGENT_KUBERA_SALE_KEY);
+        expect(replay.status).toBe(201);
+        expect(replay.headers['idempotent-replayed']).toBe('true');
+        expect(await wallet(ids.agent)).toBe('987.00');
+      });
     });
 
     it('prices on the server and returns a receipt', async () => {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
@@ -24,6 +25,8 @@ const database = await pingDatabase();
 const L = env.LEGACY_PREFIX;
 let customerToken = '';
 let agentCustomerToken = '';
+let agentToken = '';
+let agentRefreshHash = '';
 
 const at = (time: string) => {
   setClock(fixedClock(time));
@@ -73,9 +76,13 @@ describe.skipIf(!database.ok)('catalogue and content', () => {
   beforeAll(async () => {
     customerToken = (await issueTokens({ type: 'customer', id: 9, role: 'customer' })).accessToken;
     agentCustomerToken = (await issueTokens({ type: 'customer', id: 26, role: 'customer' })).accessToken;
+    const agentTokens = await issueTokens({ type: 'agent', id: 8, role: 'agent' });
+    agentToken = agentTokens.accessToken;
+    agentRefreshHash = createHash('sha256').update(agentTokens.refreshToken).digest('hex');
   });
 
   afterAll(async () => {
+    if (agentRefreshHash) await db('api_refresh_tokens').where('token_hash', agentRefreshHash).delete();
     await db('api_refresh_tokens').where('subject_type', 'customer').whereIn('subject_id', ['9', '26']).delete();
     await db.destroy();
   });
@@ -342,6 +349,14 @@ describe.skipIf(!database.ok)('catalogue and content', () => {
       expect(kerala.prices.threeD).toEqual([
         { priceId: 45, name: '3D Diamond', ticketPrice: expect.any(String), winAmounts: expect.any(Object) },
       ]);
+    });
+
+    it('shows booking-open games to agents but keeps the active-draw rule for customers', async () => {
+      at('2026-10-30 13:00:00');
+      const agentGames = (await get('/digit-games', agentToken)).body.data;
+      const customerGames = (await get('/digit-games', customerToken)).body.data;
+      expect(agentGames).not.toContainEqual(expect.objectContaining({ drawId: 1722 }));
+      expect(customerGames).toContainEqual(expect.objectContaining({ drawId: 1722 }));
     });
 
     it('lists draw timings with booking state', async () => {

@@ -384,13 +384,19 @@ interface SupportRequest {
   userId: number;
   customerName: string | null;
   customerMobile: string | null;
+  /** who sent it: a customer (app), a shop (shop app) or an agent */
+  sender?: { type: 'customer' | 'shop' | 'agent'; id: number; name: string | null; mobile: string | null };
   message: string;
   createdAt: string;
   read: boolean;
 }
 
+const SENDER_LABEL = { customer: 'Customer', shop: 'Shop', agent: 'Agent' } as const;
+const SENDER_COLOR = { customer: undefined, shop: 'blue', agent: 'purple' } as const;
+
 export function SupportPage() {
   const [filter, setFilter] = useState<'unread' | 'all'>('unread');
+  const [sender, setSender] = useState<'all' | 'customer' | 'shop' | 'agent'>('all');
   const mark = useApiMutation((ids?: number[]) => post('/admin/support-requests/mark-read', ids ? { ids } : {}), {
     refresh: ['/admin/support-requests', '/admin/dashboard'],
     done: 'Marked as read',
@@ -398,7 +404,7 @@ export function SupportPage() {
   return (
     <>
       <PageHeader
-        description="Messages customers send from the app. Reply by phone or with a notification, then mark them read."
+        description="Messages from customers (app), shops (shop app) and agents. Reply by phone or with a notification, then mark them read."
         actions={
           <Button icon={<CheckOutlined />} onClick={() => mark.mutate(undefined)} loading={mark.isPending}>
             Mark all read
@@ -413,24 +419,42 @@ export function SupportPage() {
             { label: 'Unread', value: 'unread' },
             { label: 'All', value: 'all' },
           ]}
+          style={{ marginBottom: 16, marginRight: 12 }}
+        />
+        <Segmented
+          value={sender}
+          onChange={(v) => setSender(v as typeof sender)}
+          options={[
+            { label: 'Everyone', value: 'all' },
+            { label: 'Customers', value: 'customer' },
+            { label: 'Shops', value: 'shop' },
+            { label: 'Agents', value: 'agent' },
+          ]}
           style={{ marginBottom: 16 }}
         />
         <DataTable<SupportRequest>
           path="/admin/support-requests"
           rowKey="id"
-          query={{ unread: filter === 'unread' ? 'true' : undefined }}
+          query={{ unread: filter === 'unread' ? 'true' : undefined, sender: sender === 'all' ? undefined : sender }}
           emptyText={filter === 'unread' ? 'No unread messages.' : 'No messages yet'}
           columns={[
             { title: 'Received', dataIndex: 'createdAt', render: dateTime },
             {
-              title: 'Customer',
-              render: (_, s) => (
-                <span>
-                  {s.customerName ?? '—'} <span className="muted">#{s.userId}</span>
-                </span>
-              ),
+              title: 'From',
+              render: (_, s) => {
+                const from = s.sender ?? { type: 'customer' as const, id: s.userId, name: s.customerName, mobile: null };
+                return (
+                  <span>
+                    <Tag color={SENDER_COLOR[from.type]}>{SENDER_LABEL[from.type]}</Tag>
+                    {from.name ?? '—'} <span className="muted">#{from.id}</span>
+                  </span>
+                );
+              },
             },
-            { title: 'Mobile', dataIndex: 'customerMobile', render: (m: string | null) => m ?? '—' },
+            {
+              title: 'Mobile',
+              render: (_, s) => s.sender?.mobile ?? s.customerMobile ?? '—',
+            },
             {
               title: 'Message',
               dataIndex: 'message',
