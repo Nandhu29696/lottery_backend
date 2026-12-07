@@ -24,20 +24,19 @@ export const jobRunsRepository = {
      * another process already claimed it — guarantees once-per-day jobs across a cluster.
      */
     async claim(jobName, runKey, trx) {
-        try {
-            const [id] = await exec(trx)('api_job_runs').insert({
-                job_name: jobName,
-                run_key: runKey,
-                status: 'running',
-                started_at: currentDateTime(),
-            });
-            return Number(id);
-        }
-        catch (error) {
-            if (error.code === 'ER_DUP_ENTRY')
-                return null;
-            throw error;
-        }
+        // INSERT IGNORE: an existing run (the normal case on every scheduler tick after
+        // the job ran) inserts nothing and returns id 0, instead of a duplicate-key error
+        // that the SQL logger would write as ERROR every tick.
+        const [id] = await exec(trx)('api_job_runs')
+            .insert({
+            job_name: jobName,
+            run_key: runKey,
+            status: 'running',
+            started_at: currentDateTime(),
+        })
+            .onConflict()
+            .ignore();
+        return Number(id) > 0 ? Number(id) : null;
     },
     /**
      * Takes over an existing run for a retry: a failed run whose last attempt ended

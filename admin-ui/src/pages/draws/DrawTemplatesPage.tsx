@@ -69,7 +69,10 @@ export function DrawTemplatesPage() {
         <Table<Template>
           rowKey="id"
           loading={templates.isLoading}
-          dataSource={[...(templates.data?.data ?? [])].sort((a, b) => a.drawTime.localeCompare(b.drawTime))}
+          // newest "From" date first (owner 2026-12-07), then by draw time within a date
+          dataSource={[...(templates.data?.data ?? [])].sort(
+            (a, b) => b.startDate.localeCompare(a.startDate) || a.drawTime.localeCompare(b.drawTime),
+          )}
           pagination={false}
           locale={{ emptyText: 'No draw times yet' }}
           columns={[
