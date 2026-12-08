@@ -329,21 +329,95 @@ export async function registerShop(input: ShopRegistration, actor?: Principal) {
   });
 }
 
+/** owner 2026-12-08: a device id of '' means "the next sign-in sets the device". */
+const DEVICE_OPEN = '';
+
+/**
+ * The shop's device is not fixed yet (owner 2026-12-08, option 1): a shop brought over
+ * from the old app that has never signed in to the new one (its stored device id is
+ * the old app's), or a shop whose device the admin reset.
+ */
+export function deviceIsOpen(shop: Pick<ShopRow, 'device_id' | 'legacy_id' | 'last_login_at'>) {
+  return shop.device_id === DEVICE_OPEN || (shop.legacy_id !== null && shop.last_login_at === null);
+}
+
+const usableDeviceId = (deviceId: string) =>
+  deviceId === deviceId.trim() && deviceId.length >= 4 && deviceId.length <= 64;
+
 /**
  * PHP shop_login: mobile + device id. Messages are PHP's. The device id is compared
  * exactly; a shop that changes phone needs the admin to reset its device.
+ * Owner 2026-12-08: when the device is not fixed yet (see deviceIsOpen), the first
+ * sign-in of the active shop is accepted and its device id is saved; from then on
+ * the normal check applies.
  */
 export async function shopLogin(mobile: string, deviceId: string) {
   const shop = await db<ShopRow>('api_shops').where('mobile', mobile).first();
   if (!shop) throw new AppError(401, 'SHOP_NOT_FOUND', 'User does not exist');
   if (shop.device_id !== deviceId) {
-    logActivity({ action: 'auth.login.shop', status: 'failure', details: { shopId: shop.id, reason: 'device' } });
-    throw new AppError(401, 'INVALID_CREDENTIALS', 'Login Failed. Invalid Mobile Number/Unique ID');
+    const bound =
+      deviceIsOpen(shop) && shop.status === SHOP_STATUS.ACTIVE && !shop.archived_at && usableDeviceId(deviceId)
+        ? await bindDevice(shop.id, deviceId)
+        : false;
+    if (!bound) {
+      logActivity({ action: 'auth.login.shop', status: 'failure', details: { shopId: shop.id, reason: 'device' } });
+      throw new AppError(401, 'INVALID_CREDENTIALS', 'Login Failed. Invalid Mobile Number/Unique ID');
+    }
   }
   if (shop.status !== SHOP_STATUS.ACTIVE) throw notActive();
   await db('api_shops').where('id', shop.id).update({ last_login_at: currentDateTime() });
   logActivity({ action: 'auth.login.shop', actor: { type: 'shop', id: shop.id } });
   return (await shopProfile(shop.id))!;
+}
+
+/** Saves the device of the first sign-in, if the device is still open (checked again under a lock). */
+async function bindDevice(id: number, deviceId: string) {
+  return withTransaction(async (trx) => {
+    const shop = await trx<ShopRow>('api_shops').where('id', id).forUpdate().first();
+    if (!shop || !deviceIsOpen(shop) || shop.status !== SHOP_STATUS.ACTIVE || shop.archived_at) return false;
+    await trx('api_shops').where('id', id).update({ device_id: deviceId, updated_at: currentDateTime() });
+    await auditRepository.record(
+      {
+        actorType: 'shop',
+        actorId: id,
+        action: 'shop.device.bind',
+        entityType: 'api_shops',
+        entityId: id,
+        before: { device: shop.device_id === DEVICE_OPEN ? 'reset by admin' : 'old app device' },
+        after: { device: 'set by first sign-in' },
+      },
+      trx,
+    );
+    logActivity({ action: 'shop.device.bind', actor: { type: 'shop', id } });
+    return true;
+  });
+}
+
+/**
+ * Admin "Reset device" (owner 2026-12-08): the shop is signed out and its next
+ * sign-in sets the device, e.g. after it changes phone.
+ */
+export async function openShopDevice(actor: Principal, id: number) {
+  return withTransaction(async (trx) => {
+    const shop = await trx<ShopRow>('api_shops').where('id', id).forUpdate().first();
+    if (!shop) throw notFound('Shop not found');
+    await trx('api_shops').where('id', id).update({ device_id: DEVICE_OPEN, updated_at: currentDateTime() });
+    await trx('api_refresh_tokens')
+      .where({ subject_type: 'shop', subject_id: String(id) })
+      .delete();
+    await auditRepository.record(
+      {
+        ...actorOf(actor),
+        action: 'shop.device.open',
+        entityType: 'api_shops',
+        entityId: id,
+        after: { device: 'next sign-in sets it' },
+      },
+      trx,
+    );
+    logActivity({ action: 'shop.device.open', entity: { type: 'api_shops', id } });
+    return { id, deviceOpen: true };
+  });
 }
 
 export interface ShopFilter {
@@ -392,11 +466,19 @@ export async function listShops(filter: ShopFilter, offset: number, limit: numbe
       's.last_login_at as lastLoginAt',
       's.legacy_id as legacyId',
       's.archived_at as archivedAt',
+      db.raw("(s.device_id = '' OR (s.legacy_id IS NOT NULL AND s.last_login_at IS NULL)) AS deviceOpen"),
     )
     .orderBy('s.id', 'desc')
     .offset(offset)
     .limit(limit);
-  return { rows: rows.map((r: Record<string, unknown>) => ({ ...r, status: Number(r.status) })), total };
+  return {
+    rows: rows.map((r: Record<string, unknown>) => ({
+      ...r,
+      status: Number(r.status),
+      deviceOpen: Boolean(Number(r.deviceOpen)),
+    })),
+    total,
+  };
 }
 
 /**

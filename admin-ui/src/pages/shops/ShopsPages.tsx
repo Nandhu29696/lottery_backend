@@ -2,6 +2,7 @@ import {
   CheckCircleFilled,
   ClockCircleOutlined,
   InboxOutlined,
+  MobileOutlined,
   CloseCircleOutlined,
   DeleteOutlined,
   DownloadOutlined,
@@ -79,6 +80,8 @@ interface Shop {
   createdAt: string;
   lastLoginAt: string | null;
   archivedAt?: string | null;
+  /** owner 2026-12-08: the next sign-in sets the device (old-app shop not signed in yet, or reset) */
+  deviceOpen?: boolean;
 }
 interface ShopAgent {
   id: number;
@@ -229,6 +232,16 @@ export function ShopsPage() {
       danger: true,
       action: () => post(`/admin/shops/${shop.id}/archive`, {}).then(() => void shops.refetch()),
       done: 'Shop archived',
+    });
+  // owner 2026-12-08 (option 1): the shop's next sign-in sets the device, e.g. after a phone change
+  const resetDevice = (shop: Shop) =>
+    confirm({
+      title: `Reset the device of ${shop.shopName}?`,
+      content:
+        'The shop is signed out. The next sign-in with its mobile number is accepted from any phone, and that phone becomes the shop’s device. Use it when the shop changes phone. Only an active shop can sign in.',
+      okText: 'Reset device',
+      action: () => post(`/admin/shops/${shop.id}/reset-device`, {}).then(() => void shops.refetch()),
+      done: 'Device reset: the next sign-in sets it',
     });
   const restore = (shop: Shop) =>
     confirm({
@@ -391,6 +404,13 @@ export function ShopsPage() {
                   <div className="muted" style={{ fontSize: 12 }}>
                     {s.lastLoginAt ? `Signed in ${dateTime(s.lastLoginAt)}` : 'Never signed in'}
                   </div>
+                  {s.deviceOpen && !s.archivedAt ? (
+                    <Tooltip title="The next sign-in with this shop’s mobile number sets its device (old-app shop not signed in yet, or device reset)">
+                      <Tag icon={<MobileOutlined />} color="warning" style={{ marginTop: 4 }}>
+                        Next sign-in sets device
+                      </Tag>
+                    </Tooltip>
+                  ) : null}
                 </div>
               ),
             },
@@ -422,6 +442,14 @@ export function ShopsPage() {
                               icon={<EditOutlined />}
                               aria-label={`Edit ${s.shopName}`}
                               onClick={() => setEditing(s)}
+                            />
+                          </Tooltip>
+                          <Tooltip title={`Reset device of ${s.shopName}: its next sign-in sets the phone`}>
+                            <Button
+                              size="small"
+                              icon={<MobileOutlined />}
+                              aria-label={`Reset device of ${s.shopName}`}
+                              onClick={() => resetDevice(s)}
                             />
                           </Tooltip>
                           <Tooltip title={`Archive ${s.shopName}: hide it from lists, keep its sales in reports`}>

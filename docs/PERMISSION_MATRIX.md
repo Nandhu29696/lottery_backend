@@ -152,6 +152,7 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | DELETE | `/admin/shops/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | POST | `/admin/shops/:id/archive` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | POST | `/admin/shops/:id/restore` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| POST | `/admin/shops/:id/reset-device` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/shop-price-overrides` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/shop-price-overrides` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | DELETE | `/admin/shop-price-overrides/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |

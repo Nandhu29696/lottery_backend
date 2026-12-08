@@ -176,6 +176,7 @@ export const ADMIN_ROUTE_POLICIES = [
     p('DELETE', '/admin/shops/:id', ['shops.manage']),
     p('POST', '/admin/shops/:id/archive', ['shops.manage']),
     p('POST', '/admin/shops/:id/restore', ['shops.manage']),
+    p('POST', '/admin/shops/:id/reset-device', ['shops.manage']),
     p('GET', '/admin/shop-price-overrides', ['shops.view', 'shops.manage', 'reports.finance']),
     p('PUT', '/admin/shop-price-overrides', ['shops.manage']),
     p('DELETE', '/admin/shop-price-overrides/:id', ['shops.manage']),

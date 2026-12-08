@@ -871,4 +871,67 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
       });
     }
   });
+
+  it('device (owner 2026-12-08, option 1): an old-app shop sets its device on its first sign-in; reset lets the next sign-in set it', async () => {
+    const mobile = '6300000097';
+    const login = (deviceId: string) => request(app).post('/api/v1/auth/shop/login').send({ mobile, deviceId });
+    await db('api_shops').where('mobile', mobile).delete();
+    const [oldShop] = await db('api_shops').insert({
+      legacy_id: 990097,
+      shop_name: 'P4 Old App Shop',
+      mobile,
+      unique_name: 'Z8Q',
+      device_id: 'old-app-device',
+      region_id: ids.region,
+      area_id: ids.area,
+      status: 0,
+    });
+    try {
+      const listed = async () =>
+        ((await api('get', '/admin/shops?q=Z8Q')).body.data as { id: number; deviceOpen: boolean }[]).find(
+          (r) => r.id === Number(oldShop),
+        );
+      expect((await listed())?.deviceOpen).toBe(true);
+      // not active: refused, and the device stays open
+      expect((await login('new-phone-1')).status).toBe(401);
+      expect((await db('api_shops').where('id', oldShop).first()).device_id).toBe('old-app-device');
+
+      await db('api_shops').where('id', oldShop).update({ status: 1 });
+      expect((await login('new-phone-1')).status).toBe(200);
+      expect((await db('api_shops').where('id', oldShop).first()).device_id).toBe('new-phone-1');
+      expect((await listed())?.deviceOpen).toBe(false);
+      // from now on the normal check applies
+      expect((await login('someone-else')).status).toBe(401);
+      expect((await login('new-phone-1')).status).toBe(200);
+      expect(
+        await db('api_audit_log')
+          .where({ action: 'shop.device.bind', entity_id: String(oldShop) })
+          .first(),
+      ).toBeTruthy();
+
+      // a shop registered in the new app keeps the strict check
+      expect(
+        (await request(app).post('/api/v1/auth/shop/login').send({ mobile: MOBILE, deviceId: 'other-phone' })).status,
+      ).toBe(401);
+
+      // admin reset: signed out, the next sign-in (also the old-style form route) sets the device
+      const first = await login('new-phone-1');
+      const reset = await api('post', `/admin/shops/${oldShop}/reset-device`);
+      expect(reset.status).toBe(200);
+      expect(reset.body.data).toEqual({ id: Number(oldShop), deviceOpen: true });
+      expect((await listed())?.deviceOpen).toBe(true);
+      expect(
+        (await request(app).post('/api/v1/auth/refresh').send({ refreshToken: first.body.data.refreshToken })).status,
+      ).toBe(401);
+      expect((await shopApi('shop_login', { mobile, unique_id: 'new-phone-2' })).body.status).toBe('1');
+      expect((await db('api_shops').where('id', oldShop).first()).device_id).toBe('new-phone-2');
+      expect((await login('new-phone-1')).status).toBe(401);
+      expect((await api('post', '/admin/shops/999999999/reset-device')).status).toBe(404);
+    } finally {
+      await db('api_refresh_tokens')
+        .where({ subject_type: 'shop', subject_id: String(oldShop) })
+        .delete();
+      await db('api_shops').where('id', oldShop).delete();
+    }
+  });
 });

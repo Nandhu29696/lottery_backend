@@ -16,6 +16,7 @@ import {
   deleteRegionOrArea,
   deleteShop,
   setShopArchived,
+  openShopDevice,
   findArea,
   findRegion,
   listAreas,
@@ -223,6 +224,12 @@ documentRoutes('Shops', [
   },
   {
     method: 'post',
+    path: '/api/v1/admin/shops/{id}/reset-device',
+    summary: 'Reset the shop device: the shop is signed out and its next sign-in sets the device',
+    params: idParam,
+  },
+  {
+    method: 'post',
     path: '/api/v1/admin/shops/{id}/restore',
     summary: 'Restore an archived shop to the lists (it stays not active until activated)',
     params: idParam,
@@ -339,6 +346,10 @@ shopAdminRouter.post('/admin/shops/:id/archive', ...adminArea, async (req, res) 
   const { id } = validate(idParam, req.params);
   const { reason } = validate(archiveBody, req.body ?? {});
   sendOk(res, await setShopArchived(principalOf(req), id, true, reason));
+});
+shopAdminRouter.post('/admin/shops/:id/reset-device', ...adminArea, async (req, res) => {
+  const { id } = validate(idParam, req.params);
+  sendOk(res, await openShopDevice(principalOf(req), id));
 });
 shopAdminRouter.post('/admin/shops/:id/restore', ...adminArea, async (req, res) => {
   const { id } = validate(idParam, req.params);
