@@ -92,8 +92,10 @@ export const theme: ThemeConfig = {
       headerSplitColor: 'transparent',
       rowHoverBg: '#f8fafc',
       borderColor: BRAND.hairline,
-      cellPaddingBlock: 12,
-      cellPaddingBlockSM: 8,
+      // owner 2026-12-08: lower rows so more of each table fits on screen
+      cellPaddingBlock: 10,
+      cellPaddingBlockMD: 8,
+      cellPaddingBlockSM: 6,
     },
     Segmented: { itemSelectedBg: BRAND.surface, trackBg: '#f1f5f9', itemColor: BRAND.inkSecondary },
     Tabs: { itemColor: BRAND.inkSecondary, inkBarColor: BRAND.primary, titleFontSize: 14 },

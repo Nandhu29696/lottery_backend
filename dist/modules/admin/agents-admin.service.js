@@ -31,7 +31,11 @@ const agentView = (a, extra = {}) => ({
 });
 /** All agents with customer counts and commission totals (two grouped queries, no N+1). */
 export async function listAgents(agentId) {
-    const query = db('agents').orderBy('id');
+    // newest first (owner 2026-12-08: every dated list shows the latest on top)
+    const query = db('agents').orderBy([
+        { column: 'created_at', order: 'desc' },
+        { column: 'id', order: 'desc' },
+    ]);
     if (agentId)
         query.where('id', agentId);
     const agents = await query;
@@ -503,9 +507,11 @@ export async function listPayouts(filter) {
  * position (and 3D/4D tier) for a date range, with totals. Same SQL as PHP
  * (win commission = count × per-ticket win commission).
  */
+const NEWEST_DRAW_FIRST = 'MAX(dg.draw_date) DESC, MAX(dg.draw_time) DESC, ace.ticket_id DESC';
 export async function commissionReport(filter) {
     const digits = filter.kind === 'digits';
     const query = db('agent_commission_earned as ace')
+        .leftJoin(`${digits ? 'lotterygames' : 'kubera_lotterygames'} as dg`, 'dg.id', 'ace.ticket_id')
         .where('ace.category', digits ? 1 : 3)
         .where('ace.date', '>=', filter.from)
         .where('ace.date', '<=', filter.to);
@@ -525,13 +531,15 @@ export async function commissionReport(filter) {
             .leftJoin('4d_price_selections as t4', 't4.id', 'ace.4d_id')
             .select('ace.game_type', 'ace.sub_category', 'tc.sub_category as sub_category_name', 'ace.ticket_id', 'ace.selected_position', db.raw(`${typeName} AS type_name`), totals)
             .groupBy('ace.game_type', 'ace.sub_category', 'tc.sub_category', 'ace.ticket_id', 'ace.selected_position', db.raw(typeName))
-            .orderBy([{ column: 'ace.ticket_id' }, { column: 'ace.game_type' }, { column: 'ace.selected_position' }]);
+            .orderByRaw(NEWEST_DRAW_FIRST)
+            .orderBy([{ column: 'ace.game_type' }, { column: 'ace.selected_position' }]);
     }
     else {
         rows = await query
             .select('ace.sub_category', 'ace.ticket_id', 'ace.selected_position', totals)
             .groupBy('ace.sub_category', 'ace.ticket_id', 'ace.selected_position')
-            .orderBy([{ column: 'ace.ticket_id' }, { column: 'ace.selected_position' }]);
+            .orderByRaw(NEWEST_DRAW_FIRST)
+            .orderBy('ace.selected_position');
     }
     const lines = rows.map((r) => ({
         drawId: Number(r.ticket_id),

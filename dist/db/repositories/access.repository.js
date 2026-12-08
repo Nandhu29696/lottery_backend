@@ -77,7 +77,10 @@ export const staffUsersRepository = {
         return exec(trx)('api_staff_users').where('username', username).first();
     },
     list(trx) {
-        return exec(trx)('api_staff_users').orderBy('id');
+        return exec(trx)('api_staff_users').orderBy([
+            { column: 'created_at', order: 'desc' },
+            { column: 'id', order: 'desc' },
+        ]);
     },
     async create(row, trx) {
         const [id] = await exec(trx)('api_staff_users').insert(row);

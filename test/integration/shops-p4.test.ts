@@ -474,6 +474,37 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     expect(bills.body.meta.total).toBe(2);
   });
 
+  it('all tickets (owner 2026-12-08): shop lines join customer lines, newest first, each with its source', async () => {
+    const res = await api(
+      'get',
+      `/admin/reports/digit-all-tickets?from=${DAY}&to=${DAY}&drawId=${ids.digits}&limit=100`,
+    );
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const rows = res.body.data.rows as {
+      source: string;
+      shopCode: string | null;
+      billNo: string | null;
+      boughtAt: string;
+    }[];
+    expect(res.body.data.parts).toMatchObject({ shops: 3, shopsIncluded: true });
+    expect(res.body.meta.total).toBe(res.body.data.parts.customers + 3);
+    const shopRows = rows.filter((r) => r.source === 'shop');
+    expect(shopRows).toHaveLength(3);
+    for (const r of shopRows) {
+      expect(r.shopCode).toBeTruthy();
+      expect(r.billNo).toBeTruthy();
+    }
+    const times = rows.map((r) => r.boughtAt);
+    expect([...times].sort().reverse()).toEqual(times);
+    // a customer id filter is about customers only
+    const oneCustomer = await api(
+      'get',
+      `/admin/reports/digit-all-tickets?from=${DAY}&to=${DAY}&drawId=${ids.digits}&userId=999999999`,
+    );
+    expect(oneCustomer.body.data.parts).toMatchObject({ shops: 0, shopsIncluded: false });
+    expect(oneCustomer.body.meta.total).toBe(0);
+  });
+
   it('reports: totals per area and region, a lottery filter and a game type / tier split (PHP Shop Payments / Accounts)', async () => {
     const base = `/admin/shop-reports/summary?from=${DAY}&to=${DAY}&shopId=${ids.shop}`;
     const [shop] = (await api('get', base)).body.data.rows;
@@ -723,5 +754,49 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     expect((await shopApi('get_draw_results_kubera_by_date', { date: DAY })).body.status).toBe(true);
     expect((await shopJson('add_digit_tickets', { userId: ids.shop })).body.status).toBe(0);
     expect((await shopJson('add_kubera_tickets', { userId: ids.shop })).body.status).toBe(false);
+  });
+
+  it('delete (owner 2026-12-08): a shop with sales is refused; a shop that never sold is removed with its settings', async () => {
+    const refused = await api('delete', `/admin/shops/${ids.shop}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe('SHOP_HAS_SALES');
+    expect(await db('api_shops').where('id', ids.shop).first()).toBeTruthy();
+
+    const mobile = '6300000096';
+    await db('api_shops').where('mobile', mobile).delete();
+    const [unused] = await db('api_shops').insert({
+      shop_name: 'P4 Unused Shop',
+      mobile,
+      unique_name: 'Z9Q',
+      device_id: 'p4dev-unused',
+      region_id: ids.region,
+      area_id: ids.area,
+      status: 0,
+    });
+    try {
+      await db('api_shop_price_overrides').insert({
+        scope_type: 'shop',
+        scope_id: unused,
+        sub_category_id: 7,
+        game_type: '1D',
+        price_id: 0,
+        ticket_price: '1.00',
+      });
+      const removed = await api('delete', `/admin/shops/${unused}`);
+      expect(removed.status).toBe(200);
+      expect(removed.body.data).toEqual({ id: Number(unused), deleted: true });
+      expect(await db('api_shops').where('id', unused).first()).toBeUndefined();
+      expect(
+        await db('api_shop_price_overrides').where({ scope_type: 'shop', scope_id: unused }).first(),
+      ).toBeUndefined();
+      const audit = await db('api_audit_log')
+        .where({ action: 'shop.delete', entity_id: String(unused) })
+        .first();
+      expect(audit).toBeTruthy();
+      expect((await api('delete', `/admin/shops/${unused}`)).status).toBe(404);
+    } finally {
+      await db('api_shop_price_overrides').where({ scope_type: 'shop', scope_id: unused }).delete();
+      await db('api_shops').where('id', unused).delete();
+    }
   });
 });

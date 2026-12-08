@@ -23,6 +23,7 @@ import {
   Switch,
   Table,
   Tag,
+  Tooltip,
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState, type ReactNode } from 'react';
@@ -35,6 +36,7 @@ import { ErrorAlert } from '../../components/ErrorAlert';
 import { useConfirm } from '../../components/useConfirm';
 import { messageOf } from '../../lib/errors';
 import { count, date, dateTime, money, time } from '../../lib/format';
+import { PAGE_SIZE, clientPaging } from '../../components/paging';
 
 /*
  * Plan P4 (CUSTOMER_AGENT_SHOP_PLAN.md §3): shop counters that sell to walk-in players.
@@ -148,7 +150,7 @@ export function ShopsPage() {
   const [regionId, setRegionId] = useState<number | undefined>();
   const [status, setStatus] = useState<number | undefined>();
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const regions = useRegions();
   const shops = useApi<Shop[]>(
     '/admin/shops',
@@ -189,6 +191,18 @@ export function ShopsPage() {
       action: () =>
         patch(`/admin/shops/${shop.id}`, { status: shop.status === 1 ? 0 : 1 }).then(() => void shops.refetch()),
       done: shop.status === 1 ? 'Shop deactivated' : 'Shop activated',
+    });
+
+  // owner 2026-12-08: only a shop that never sold can be deleted; the server refuses the others
+  const remove = (shop: Shop) =>
+    confirm({
+      title: `Delete ${shop.shopName}?`,
+      content:
+        'Only a shop that never sold can be deleted, for example a wrong or test registration. Its account, prices and sign-in are removed and its mobile number and unique name can be registered again. A shop with sales cannot be deleted: deactivate it instead.',
+      okText: 'Delete',
+      danger: true,
+      action: () => del(`/admin/shops/${shop.id}`).then(() => void shops.refetch()),
+      done: 'Shop deleted',
     });
 
   return (
@@ -244,7 +258,7 @@ export function ShopsPage() {
           size="middle"
           loading={shops.isFetching}
           dataSource={shops.data?.data ?? []}
-          scroll={{ x: 900 }}
+          scroll={{ x: 'max-content' }}
           pagination={{
             current: page,
             pageSize: limit,
@@ -258,20 +272,26 @@ export function ShopsPage() {
           locale={{ emptyText: 'No shops yet. Shops register from the Sri Chakra app, or with “Register shop”.' }}
           columns={[
             {
-              title: 'Shop',
+              title: 'Shop / mobile',
               render: (_, s) => (
-                <span>
-                  <b>{s.shopName}</b> <Tag>{s.uniqueName}</Tag>
-                </span>
+                <div style={{ minWidth: 150, maxWidth: 200, whiteSpace: 'normal' }}>
+                  <b>{s.shopName}</b>
+                  <div className="nowrap" style={{ marginTop: 4 }}>
+                    <Tag>{s.uniqueName}</Tag>
+                    <span className="tabular muted">{s.mobile}</span>
+                  </div>
+                </div>
               ),
             },
-            { title: 'Mobile', dataIndex: 'mobile', className: 'tabular' },
             {
               title: 'Region / area',
               render: (_, s) => (
-                <span>
-                  {s.regionName ?? '—'} <span className="muted">· {s.areaName ?? '—'}</span>
-                </span>
+                <div style={{ minWidth: 110, maxWidth: 180, whiteSpace: 'normal' }}>
+                  {s.regionName ?? '—'}
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {s.areaName ?? '—'}
+                  </div>
+                </div>
               ),
             },
             {
@@ -282,7 +302,7 @@ export function ShopsPage() {
                     allowClear
                     placeholder="Unassigned"
                     value={s.agentId ?? undefined}
-                    style={{ minWidth: 170 }}
+                    style={{ width: 150 }}
                     options={(agents.data?.data ?? []).map((agent) => ({
                       value: agent.id,
                       label: agent.name,
@@ -296,22 +316,52 @@ export function ShopsPage() {
                   (s.agentName ?? '—')
                 ),
             },
-            { title: 'Status', render: (_, s) => <StatusTag status={s.status} reason={s.statusReason} /> },
-            { title: 'Registered', dataIndex: 'createdAt', render: (v: string) => date(v) },
-            { title: 'Last sign-in', dataIndex: 'lastLoginAt', render: (v: string | null) => (v ? dateTime(v) : '—') },
+            {
+              title: 'Status',
+              className: 'nowrap',
+              render: (_, s) => <StatusTag status={s.status} reason={s.statusReason} />,
+            },
+            {
+              title: 'Registered / last sign-in',
+              className: 'nowrap',
+              render: (_, s) => (
+                <div>
+                  {date(s.createdAt)}
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {s.lastLoginAt ? `Signed in ${dateTime(s.lastLoginAt)}` : 'Never signed in'}
+                  </div>
+                </div>
+              ),
+            },
             ...(canEdit
               ? [
                   {
-                    title: '',
+                    title: 'Actions',
                     align: 'right' as const,
+                    fixed: 'right' as const,
+                    className: 'nowrap',
                     render: (_: unknown, s: Shop) => (
-                      <Space>
-                        <Button size="small" onClick={() => toggle(s)} danger={s.status === 1}>
+                      <Space size={6} wrap={false}>
+                        <Button size="small" style={{ minWidth: 92 }} onClick={() => toggle(s)} danger={s.status === 1}>
                           {s.status === 1 ? 'Deactivate' : 'Activate'}
                         </Button>
-                        <Button size="small" icon={<EditOutlined />} onClick={() => setEditing(s)}>
-                          Edit
-                        </Button>
+                        <Tooltip title={`Edit ${s.shopName}`}>
+                          <Button
+                            size="small"
+                            icon={<EditOutlined />}
+                            aria-label={`Edit ${s.shopName}`}
+                            onClick={() => setEditing(s)}
+                          />
+                        </Tooltip>
+                        <Tooltip title={`Delete ${s.shopName}`}>
+                          <Button
+                            size="small"
+                            danger
+                            icon={<DeleteOutlined />}
+                            aria-label={`Delete ${s.shopName}`}
+                            onClick={() => remove(s)}
+                          />
+                        </Tooltip>
                       </Space>
                     ),
                   },
@@ -503,7 +553,7 @@ export function ShopRegionsPage() {
               size="small"
               loading={regions.isLoading}
               dataSource={regions.data?.data ?? []}
-              pagination={false}
+              pagination={clientPaging}
               scroll={{ x: 'max-content' }}
               rowClassName={(r) => (r.id === regionId ? 'ant-table-row-selected' : '')}
               onRow={(r) => ({
@@ -519,25 +569,30 @@ export function ShopRegionsPage() {
                   ? [
                       {
                         title: '',
+                        className: 'nowrap',
                         key: 'actions',
                         width: 92,
                         fixed: 'right' as const,
                         align: 'right' as const,
                         render: (_: unknown, r: Region) => (
                           <Space size={6} onClick={(e) => e.stopPropagation()}>
-                            <Button
-                              size="small"
-                              icon={<EditOutlined />}
-                              aria-label="Edit"
-                              onClick={() => setRegionForm(r)}
-                            />
-                            <Button
-                              size="small"
-                              icon={<DeleteOutlined />}
-                              aria-label="Delete"
-                              danger
-                              onClick={() => remove('region', r.id, r.name)}
-                            />
+                            <Tooltip title={'Edit'}>
+                              <Button
+                                size="small"
+                                icon={<EditOutlined />}
+                                aria-label="Edit"
+                                onClick={() => setRegionForm(r)}
+                              />
+                            </Tooltip>
+                            <Tooltip title={'Delete'}>
+                              <Button
+                                size="small"
+                                icon={<DeleteOutlined />}
+                                aria-label="Delete"
+                                danger
+                                onClick={() => remove('region', r.id, r.name)}
+                              />
+                            </Tooltip>
                           </Space>
                         ),
                       },
@@ -574,7 +629,7 @@ export function ShopRegionsPage() {
               size="small"
               loading={areas.isLoading}
               dataSource={areas.data?.data ?? []}
-              pagination={{ pageSize: 20, hideOnSinglePage: true }}
+              pagination={clientPaging}
               scroll={{ x: 'max-content' }}
               columns={[
                 { title: 'Area', dataIndex: 'name' },
@@ -585,25 +640,30 @@ export function ShopRegionsPage() {
                   ? [
                       {
                         title: '',
+                        className: 'nowrap',
                         key: 'actions',
                         width: 92,
                         fixed: 'right' as const,
                         align: 'right' as const,
                         render: (_: unknown, a: Area) => (
                           <Space size={6}>
-                            <Button
-                              size="small"
-                              icon={<EditOutlined />}
-                              aria-label="Edit"
-                              onClick={() => setAreaForm(a)}
-                            />
-                            <Button
-                              size="small"
-                              icon={<DeleteOutlined />}
-                              aria-label="Delete"
-                              danger
-                              onClick={() => remove('area', a.id, a.name)}
-                            />
+                            <Tooltip title={'Edit'}>
+                              <Button
+                                size="small"
+                                icon={<EditOutlined />}
+                                aria-label="Edit"
+                                onClick={() => setAreaForm(a)}
+                              />
+                            </Tooltip>
+                            <Tooltip title={'Delete'}>
+                              <Button
+                                size="small"
+                                icon={<DeleteOutlined />}
+                                aria-label="Delete"
+                                danger
+                                onClick={() => remove('area', a.id, a.name)}
+                              />
+                            </Tooltip>
                           </Space>
                         ),
                       },
@@ -762,7 +822,7 @@ export function ShopSalesPage() {
   const [regionId, setRegionId] = useState<number | undefined>();
   const [subCategoryId, setSubCategoryId] = useState<number | undefined>();
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const regions = useRegions();
   const shops = useApi<Shop[]>('/admin/shops', { limit: 100 }, { staleTime: 60_000 });
   const agents = useApi<ShopAgent[]>('/admin/shop-agents', undefined, { staleTime: 60_000 });
@@ -849,8 +909,8 @@ export function ShopSalesPage() {
               ),
             },
             { title: 'Game', dataIndex: 'game', render: gameLabel },
-            { title: 'Date', dataIndex: 'drawDate', render: (v: string) => date(v) },
-            { title: 'Time', dataIndex: 'drawTime', render: (v: string) => time(v) },
+            { title: 'Date', className: 'nowrap', dataIndex: 'drawDate', render: (v: string) => date(v) },
+            { title: 'Time', className: 'nowrap', dataIndex: 'drawTime', render: (v: string) => time(v) },
             {
               title: 'Result',
               dataIndex: 'declared',
@@ -885,7 +945,7 @@ export function ShopSalesPage() {
               ]
             : view === 'game'
               ? gameColumns
-              : [{ title: 'Draw date', dataIndex: 'drawDate', render: (v: string) => date(v) }];
+              : [{ title: 'Draw date', className: 'nowrap', dataIndex: 'drawDate', render: (v: string) => date(v) }];
   /** The game-wise split of one row (PHP Shop Accounts / Game Report), with the row's own filter. */
   const splitOf = (r: SummaryRow) =>
     view === 'shop'
@@ -1058,8 +1118,8 @@ export function ShopSalesPage() {
               size="middle"
               loading={summary.isFetching}
               dataSource={summary.data?.data.rows ?? []}
-              scroll={{ x: 900 }}
-              pagination={{ pageSize: 50, hideOnSinglePage: true }}
+              scroll={{ x: 'max-content' }}
+              pagination={clientPaging}
               locale={{ emptyText: 'No shop sales in this period' }}
               columns={[...firstColumns, ...figures] as never}
             />
@@ -1070,7 +1130,7 @@ export function ShopSalesPage() {
             size="middle"
             loading={tickets.isFetching}
             dataSource={tickets.data?.data ?? []}
-            scroll={{ x: 1100 }}
+            scroll={{ x: 'max-content' }}
             pagination={paging((tickets.data?.meta?.total as number | undefined) ?? 0)}
             locale={{ emptyText: 'No shop tickets in this period' }}
             columns={[
@@ -1110,7 +1170,7 @@ export function ShopSalesPage() {
                   </Tag>
                 ),
               },
-              { title: 'Sold at', dataIndex: 'soldAt', render: (v: string) => dateTime(v) },
+              { title: 'Sold at', className: 'nowrap', dataIndex: 'soldAt', render: (v: string) => dateTime(v) },
             ]}
           />
         ) : (
@@ -1119,7 +1179,7 @@ export function ShopSalesPage() {
             size="middle"
             loading={bills.isFetching}
             dataSource={bills.data?.data ?? []}
-            scroll={{ x: 900 }}
+            scroll={{ x: 'max-content' }}
             pagination={paging((bills.data?.meta?.total as number | undefined) ?? 0)}
             locale={{ emptyText: 'No bills in this period' }}
             columns={[
@@ -1140,7 +1200,12 @@ export function ShopSalesPage() {
               },
               { title: 'Tickets', dataIndex: 'tickets', align: 'right', render: count },
               { title: 'Total', dataIndex: 'total', align: 'right', render: money },
-              { title: 'Sold at', dataIndex: 'soldAt', render: (v: string | null) => (v ? dateTime(v) : '—') },
+              {
+                title: 'Sold at',
+                className: 'nowrap',
+                dataIndex: 'soldAt',
+                render: (v: string | null) => (v ? dateTime(v) : '—'),
+              },
             ]}
           />
         )}

@@ -71,7 +71,11 @@ export async function ticketReport(game, filter, page) {
             .select(db.raw('MAX(d.game_type) AS game_type'), db.raw('MAX(COALESCE(ps3.type_id, ps4.type_id)) AS tier_id'), db.raw('MAX(COALESCE(t3.type_name, t4.type_name)) AS tier_name'))
             .groupBy('d.game_type', 'd.3d_id', 'd.4d_id');
     }
-    grouped.orderBy('l.id', 'desc').orderBy('d.selected_position').orderBy('d.number');
+    grouped
+        .orderByRaw('MAX(l.draw_date) DESC, MAX(l.draw_time) DESC')
+        .orderBy('l.id', 'desc')
+        .orderBy('d.selected_position')
+        .orderBy('d.number');
     const totals = await totalsOf(game, filter);
     let rows;
     let meta;
@@ -134,7 +138,9 @@ export async function customerTickets(game, filter, page, status) {
     const list = query
         .clone()
         .leftJoin('ticket_category as tc', 'tc.id', 'l.sub_category')
-        .select('d.id', 'd.user_id', 's.user_name', 's.mobileNo', 'l.id as draw_id', 'l.draw_date', 'l.draw_time', 'l.sub_category', 'tc.sub_category as category_name', 'd.selected_position', 'd.number', 'd.game_type', 'd.count', 'd.amount', 'd.winning_amount', 'd.created_at', db.raw(`EXISTS(${declared.toQuery()}) AS declared`))
+        // the customer's agent (owner 2026-12-08: show who each ticket belongs to)
+        .leftJoin('agents as ag', 'ag.id', 's.agent_id')
+        .select('d.id', 'd.user_id', 's.user_name', 's.mobileNo', 'ag.id as agent_id', 'ag.name as agent_name', 'ag.referral_code as agent_code', 'l.id as draw_id', 'l.draw_date', 'l.draw_time', 'l.sub_category', 'tc.sub_category as category_name', 'd.selected_position', 'd.number', 'd.game_type', 'd.count', 'd.amount', 'd.winning_amount', 'd.created_at', db.raw(`EXISTS(${declared.toQuery()}) AS declared`))
         .orderBy('d.id', 'desc');
     if (game === 'digits') {
         list
@@ -156,6 +162,9 @@ export async function customerTickets(game, filter, page, status) {
                 userId: Number(r.user_id),
                 customerName: r.user_name ?? null,
                 customerMobile: r.mobileNo ?? null,
+                agentId: r.agent_id ? Number(r.agent_id) : null,
+                agentName: r.agent_name ?? null,
+                agentCode: r.agent_code ?? null,
                 drawId: Number(r.draw_id),
                 drawDate: time(r.draw_date),
                 drawTime: time(r.draw_time),

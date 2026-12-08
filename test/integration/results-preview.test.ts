@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { db, pingDatabase } from '../../src/db/knex.js';
 import { issueTokens } from '../../src/modules/auth/tokens.service.js';
+import { fixedClock, setClock } from '../../src/common/time.js';
 
 /**
  * Phase A5: payout preview before declaring a result — same plan as a real
@@ -142,5 +143,26 @@ describe.skipIf(!database.ok)('Phase A5: result payout preview', () => {
     expect((await api('/admin/draws/999999999/result/preview?winningNumber=1234')).status).toBe(404);
     const agent = (await issueTokens({ type: 'agent', id: 12, role: 'agent' })).accessToken;
     expect((await api(`/admin/draws/${ids.digit}/result/preview?winningNumber=1123`, agent)).status).toBe(403);
+  });
+
+  it('what if this number wins (owner 2026-12-08): works before the draw time, adds shops and totals, records nothing', async () => {
+    const checksBefore = Number((await db('api_result_checks').count({ n: '*' }).first())?.n ?? 0);
+    setClock(fixedClock(`${DATE} 09:00:00`)); // the digit draw is at 13:05
+    try {
+      const res = await api(`/admin/draws/${ids.digit}/result/preview?winningNumber=1123`);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body.data).toMatchObject({
+        drawFinished: false,
+        winningLines: 1,
+        winningUsers: 1,
+        ticketLines: expect.any(Number),
+        shops: { totalWinnings: expect.any(String), winningLines: 0, largestLine: expect.any(String) },
+        totalPayout: res.body.data.totalWinnings,
+      });
+    } finally {
+      setClock(null);
+    }
+    expect(Number((await db('api_result_checks').count({ n: '*' }).first())?.n ?? 0)).toBe(checksBefore);
+    expect(await db('draw_results').where('game_name', String(ids.digit)).first()).toBeUndefined();
   });
 });

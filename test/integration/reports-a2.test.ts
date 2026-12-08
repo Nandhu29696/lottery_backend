@@ -209,6 +209,54 @@ describe.skipIf(!database.ok)('Phase A2: account reports, agent transactions, au
     ]);
   });
 
+  it('each ticket with who bought it (owner 2026-12-08): the customer and the agent of the customer', async () => {
+    const res = await api(`/admin/reports/digit-ticket-lines?${range}`);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const rows = res.body.data.rows as {
+      userId: number;
+      customerName: string;
+      customerMobile: string;
+      agentId: number | null;
+      agentName: string | null;
+    }[];
+    expect(rows.length).toBeGreaterThan(0);
+    const agent12 = await db('agents').where('id', 12).first();
+    for (const row of rows) {
+      expect(row.customerName).toBeTruthy();
+      expect(row.customerMobile).toBeTruthy();
+      if (row.userId === ids.c) {
+        expect(row.agentId).toBe(agent12 ? 12 : null);
+        expect(row.agentName).toBe(agent12?.name ?? null);
+      } else {
+        expect(row.agentId).toBeNull();
+      }
+    }
+    expect(res.body.data.totals).toEqual({ count: 6, sales: '60.00', winnings: '100.00', balance: '-40.00' });
+    const kubera = await api(`/admin/reports/kubera-ticket-lines?${range}`);
+    expect(kubera.status).toBe(200);
+    expect(kubera.body.data.rows[0]).toMatchObject({ drawId: ids.kuberaDraw, number: '7', count: 4 });
+    expect((await api(`/admin/reports/digit-ticket-lines?${range}`, t.agent)).status).toBe(403);
+  });
+
+  it('all tickets (owner 2026-12-08): customers with their source; shops only for staff who may see shops', async () => {
+    const res = await api(`/admin/reports/digit-all-tickets?${range}&subCategoryId=7&limit=100`);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const customerRows = (res.body.data.rows as { source: string; customerId: number }[]).filter(
+      (r) => r.source === 'customer',
+    );
+    const lines = await api(`/admin/reports/digit-ticket-lines?${range}&subCategoryId=7&limit=100`);
+    expect(customerRows).toHaveLength(lines.body.data.rows.length);
+    expect(res.body.data.parts.shopsIncluded).toBe(true);
+    // a manager may read customer reports but not shops: customers only
+    const manager = await api(`/admin/reports/digit-all-tickets?${range}&subCategoryId=7`, t.manager);
+    expect(manager.status).toBe(200);
+    expect(manager.body.data.parts).toMatchObject({ shops: 0, shopsIncluded: false });
+    expect(manager.body.data.totals).toEqual(lines.body.data.totals);
+    expect((await api(`/admin/reports/kubera-all-tickets?${range}`)).status).toBe(200);
+    expect((await api(`/admin/reports/digit-all-tickets?${range}`, t.agent)).status).toBe(403);
+    expect((await api(`/admin/reports/digit-all-tickets?${range}&page=200&limit=100`)).status).toBe(400);
+  });
+
   it('history per agent: customers without agent (NULL or 0) are one "Admin" row', async () => {
     const res = await api(`/admin/reports/digit-history?${range}`);
     expect(res.body.data.rows).toEqual([

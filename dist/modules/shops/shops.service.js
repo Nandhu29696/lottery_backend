@@ -289,6 +289,42 @@ export async function listShops(filter, offset, limit) {
         .limit(limit);
     return { rows: rows.map((r) => ({ ...r, status: Number(r.status) })), total };
 }
+/**
+ * Deletes a shop that never sold (owner 2026-12-08), e.g. a wrong or test registration.
+ * A shop with any bill, ticket line or earlier sales history is refused: its money
+ * records and reports must stay, so it can only be deactivated. With the shop go its
+ * own settings (bill numbering, agent assignment, shop prices, sign-in sessions, the
+ * approval entry, result-message addresses); messages already sent, support requests
+ * and the audit log are kept as history. The mobile and unique name become free again.
+ */
+export async function deleteShop(actor, id) {
+    return withTransaction(async (trx) => {
+        const shop = await trx('api_shops').where('id', id).forUpdate().first();
+        if (!shop)
+            throw notFound('Shop not found');
+        const counts = await Promise.all(['api_shop_bills', 'api_shop_digit_lines', 'api_shop_kubera_lines', 'api_shop_history_lines'].map(async (table) => Number((await trx(table).where('shop_id', id).count({ n: '*' }).first())?.n ?? 0)));
+        if (counts.some((n) => n > 0)) {
+            throw new AppError(409, 'SHOP_HAS_SALES', 'This shop has sales, so it cannot be deleted; deactivate it instead', {
+                bills: counts[0],
+                digitLines: counts[1],
+                kuberaLines: counts[2],
+                historyLines: counts[3],
+            });
+        }
+        await trx('api_shop_bill_sequences').where('shop_id', id).delete();
+        await trx('api_shop_agent_assignments').where('shop_id', id).delete();
+        await trx('api_shop_price_overrides').where({ scope_type: 'shop', scope_id: id }).delete();
+        await trx('api_refresh_tokens')
+            .where({ subject_type: 'shop', subject_id: String(id) })
+            .delete();
+        await trx('api_account_approvals').where({ subject_type: 'shop', subject_id: id }).delete();
+        await trx('api_notification_recipients').where({ kind: 'shop', ref_id: id }).delete();
+        await trx('api_shops').where('id', id).delete();
+        await auditRepository.record({ ...actorOf(actor), action: 'shop.delete', entityType: 'api_shops', entityId: id, before: shop }, trx);
+        logActivity({ action: 'shop.delete', entity: { type: 'api_shops', id }, details: { mobile: shop.mobile } });
+        return { id, deleted: true };
+    });
+}
 export async function updateShop(actor, id, input) {
     return withTransaction(async (trx) => {
         const before = await trx('api_shops').where('id', id).forUpdate().first();

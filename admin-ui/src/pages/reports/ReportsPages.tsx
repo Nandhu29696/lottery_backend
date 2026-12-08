@@ -20,6 +20,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { can } from '../../auth/identity';
 import { BrandSelect, fromDate, PageHeader } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
+import { clientPaging, useServerPaging } from '../../components/paging';
 import { messageOf } from '../../lib/errors';
 import { count, date, money, time } from '../../lib/format';
 
@@ -217,69 +218,396 @@ interface TicketRow extends Figures {
   tierName?: string | null;
 }
 
+interface CustomerTicket {
+  id: number;
+  customerName: string | null;
+  customerMobile: string | null;
+  agentName: string | null;
+  agentCode: string | null;
+  drawId: number;
+  drawDate: string;
+  drawTime: string;
+  category: string | null;
+  position: string;
+  number: string;
+  gameType: string | null;
+  tierName?: string | null;
+  count: number;
+  amount: string;
+  winnings: string;
+  status: 'won' | 'lost' | 'waiting';
+  boughtAt: string;
+}
+interface ShopTicket {
+  id: number;
+  billNo: string;
+  shopName: string;
+  shopCode: string;
+  shopMobile: string;
+  drawId: number;
+  drawDate: string;
+  drawTime: string;
+  lottery: string | null;
+  gameType: string;
+  position: string;
+  number: string;
+  count: number;
+  amount: string;
+  winnings: string;
+  result: 'won' | 'not_won' | 'waiting';
+  soldAt: string;
+}
+
+interface AllTicket {
+  key: string;
+  source: 'customer' | 'shop';
+  id: number;
+  buyerName: string | null;
+  buyerMobile: string | null;
+  customerId: number | null;
+  shopCode: string | null;
+  billNo: string | null;
+  agentName: string | null;
+  agentCode: string | null;
+  drawId: number;
+  drawDate: string;
+  drawTime: string;
+  lottery: string | null;
+  gameType: string | null;
+  tierName: string | null;
+  position: string;
+  number: string;
+  count: number;
+  amount: string;
+  winnings: string;
+  result: 'won' | 'lost' | 'waiting';
+  boughtAt: string | null;
+}
+interface AllTicketsReport {
+  rows: AllTicket[];
+  totals: Figures;
+  parts: { customers: number; shops: number; shopsIncluded: boolean };
+}
+
+const RESULT_TAG = {
+  won: <Tag color="success">Won</Tag>,
+  lost: <Tag>Not won</Tag>,
+  not_won: <Tag>Not won</Tag>,
+  waiting: <Tag color="processing">Waiting</Tag>,
+};
+
+/**
+ * Owner 2026-12-08: each ticket with who it belongs to, kept compact so the
+ * table fits the screen. The first column says where the ticket came from:
+ * a customer of an agent, a customer with no agent (admin), or a shop.
+ */
+function EachTicketTable({ f, buyer }: { f: Filters; buyer: 'all' | 'customers' | 'shops' }) {
+  const { page, limit, pagination } = useServerPaging();
+  const game = f.game === 'digits' ? 'digit' : 'kubera';
+  const customers = useApi<{ rows: CustomerTicket[]; totals: Figures }>(
+    buyer === 'customers' ? `/admin/reports/${game}-ticket-lines` : null,
+    { ...toQuery(f), page, limit },
+    { placeholderData: (p) => p },
+  );
+  const all = useApi<AllTicketsReport>(
+    buyer === 'all' ? `/admin/reports/${game}-all-tickets` : null,
+    { ...toQuery(f), page, limit },
+    { placeholderData: (p) => p },
+  );
+  const shops = useApi<ShopTicket[]>(
+    buyer === 'shops' ? '/admin/shop-reports/tickets' : null,
+    {
+      from: fromDate(f.range[0]),
+      to: fromDate(f.range[1]),
+      subCategoryId: f.subCategoryId,
+      game: f.game,
+      page,
+      limit,
+    },
+    { placeholderData: (p) => p },
+  );
+
+  const drawCell = (r: { drawDate: string; drawTime: string; drawId: number }, lottery: string | null) => (
+    <Cell
+      top={
+        <>
+          <b>{lottery ?? '—'}</b>
+          <span className="muted">#{r.drawId}</span>
+        </>
+      }
+      bottom={`${date(r.drawDate)} · ${time(r.drawTime)}`}
+    />
+  );
+  const ticketCell = (g: string | null, tier: string | null | undefined, position: string, n: string) => (
+    <Cell
+      top={
+        <span className="nowrap">
+          {g ? <Tag style={{ marginInlineEnd: 6 }}>{g}</Tag> : null}
+          <span className="mono-number">{n}</span>
+        </span>
+      }
+      bottom={[position, tier].filter(Boolean).join(' · ')}
+    />
+  );
+  const amountCell = (r: { count: number; amount: string }) => (
+    <Cell
+      top={<b className="tabular">{money(r.amount)}</b>}
+      bottom={`${count(r.count)} ticket${r.count === 1 ? '' : 's'}`}
+    />
+  );
+  const resultCell = (s: keyof typeof RESULT_TAG, winnings: string) => (
+    <Cell top={RESULT_TAG[s]} bottom={s === 'won' ? <b className="tabular good-text">{money(winnings)}</b> : null} />
+  );
+  const whenCell = (v: string | null) =>
+    v ? <Cell top={date(v.slice(0, 10))} bottom={time(v.slice(11, 19))} /> : <span className="muted">—</span>;
+
+  const throughCell = (agentName: string | null, agentCode: string | null, none: string) =>
+    agentName ? (
+      <Cell
+        top={
+          <>
+            <Tag color="gold">Agent</Tag>
+            <Name text={agentName} />
+          </>
+        }
+        bottom={agentCode ? `Code ${agentCode}` : null}
+      />
+    ) : (
+      <Cell top={<Tag>{none === 'No agent' ? 'Admin' : 'No agent'}</Tag>} bottom={none === 'No agent' ? none : null} />
+    );
+
+  if (buyer === 'all') {
+    const parts = all.data?.data.parts;
+    return (
+      <>
+        {all.error ? <ErrorAlert error={all.error} /> : <Totals totals={all.data?.data.totals} />}
+        {parts ? (
+          <div className="muted" style={{ margin: '-4px 0 10px', fontSize: 13 }}>
+            {count(parts.customers)} customer ticket lines
+            {parts.shopsIncluded
+              ? ` · ${count(parts.shops)} shop ticket lines`
+              : ' · shop tickets are not part of this list (customer filter, or no access to shops)'}
+          </div>
+        ) : null}
+        <Table<AllTicket>
+          size="small"
+          className="compact-table"
+          rowKey="key"
+          loading={all.isFetching}
+          dataSource={all.data?.data.rows ?? []}
+          scroll={{ x: 'max-content' }}
+          locale={{ emptyText: 'No tickets for these filters' }}
+          pagination={pagination(all.data?.meta?.total ?? 0)}
+          columns={[
+            {
+              title: 'Bought by',
+              render: (_, r) => (
+                <Cell
+                  top={
+                    <>
+                      {r.source === 'shop' ? <Tag color="purple">Shop</Tag> : <Tag color="blue">Customer</Tag>}
+                      <Name text={r.buyerName ?? '—'} />
+                    </>
+                  }
+                  bottom={
+                    r.source === 'shop'
+                      ? `${r.shopCode ?? ''} · ${r.buyerMobile ?? ''} · Bill ${r.billNo ?? ''}`
+                      : (r.buyerMobile ?? '')
+                  }
+                />
+              ),
+            },
+            {
+              title: 'Through',
+              render: (_, r) => throughCell(r.agentName, r.agentCode, r.source === 'shop' ? 'shop' : 'No agent'),
+            },
+            { title: 'Draw', render: (_, r) => drawCell(r, r.lottery) },
+            { title: 'Ticket', render: (_, r) => ticketCell(r.gameType, r.tierName, r.position, r.number) },
+            { title: 'Amount', align: 'right', render: (_, r) => amountCell(r) },
+            { title: 'Result', render: (_, r) => resultCell(r.result, r.winnings) },
+            { title: 'Bought', render: (_, r) => whenCell(r.boughtAt) },
+          ]}
+        />
+      </>
+    );
+  }
+
+  if (buyer === 'shops') {
+    return (
+      <>
+        {shops.error ? <ErrorAlert error={shops.error} /> : null}
+        <Table<ShopTicket>
+          size="small"
+          className="compact-table"
+          rowKey="id"
+          loading={shops.isFetching}
+          dataSource={shops.data?.data ?? []}
+          scroll={{ x: 'max-content' }}
+          locale={{ emptyText: 'No shop tickets for these filters' }}
+          pagination={pagination(shops.data?.meta?.total ?? 0)}
+          columns={[
+            {
+              title: 'Bought by',
+              render: (_, r) => (
+                <Cell
+                  top={
+                    <>
+                      <Tag color="purple">Shop</Tag>
+                      <Name text={r.shopName} />
+                    </>
+                  }
+                  bottom={`${r.shopCode} · ${r.shopMobile} · Bill ${r.billNo}`}
+                />
+              ),
+            },
+            { title: 'Draw', render: (_, r) => drawCell(r, r.lottery) },
+            { title: 'Ticket', render: (_, r) => ticketCell(r.gameType, null, r.position, r.number) },
+            { title: 'Amount', align: 'right', render: (_, r) => amountCell(r) },
+            { title: 'Result', render: (_, r) => resultCell(r.result, r.winnings) },
+            { title: 'Sold', render: (_, r) => whenCell(r.soldAt) },
+          ]}
+        />
+      </>
+    );
+  }
+  return (
+    <>
+      {customers.error ? <ErrorAlert error={customers.error} /> : <Totals totals={customers.data?.data.totals} />}
+      <Table<CustomerTicket>
+        size="small"
+        className="compact-table"
+        rowKey="id"
+        loading={customers.isFetching}
+        dataSource={customers.data?.data.rows ?? []}
+        scroll={{ x: 'max-content' }}
+        locale={{ emptyText: 'No customer tickets for these filters' }}
+        pagination={pagination(customers.data?.meta?.total ?? 0)}
+        columns={[
+          {
+            title: 'Bought by',
+            render: (_, r) => (
+              <Cell
+                top={
+                  <>
+                    <Tag color="blue">Customer</Tag>
+                    <Name text={r.customerName ?? '—'} />
+                  </>
+                }
+                bottom={r.customerMobile ?? ''}
+              />
+            ),
+          },
+          { title: 'Through', render: (_, r) => throughCell(r.agentName, r.agentCode, 'No agent') },
+          { title: 'Draw', render: (_, r) => drawCell(r, r.category) },
+          { title: 'Ticket', render: (_, r) => ticketCell(r.gameType, r.tierName, r.position, r.number) },
+          { title: 'Amount', align: 'right', render: (_, r) => amountCell(r) },
+          { title: 'Result', render: (_, r) => resultCell(r.status, r.winnings) },
+          { title: 'Bought', render: (_, r) => whenCell(r.boughtAt) },
+        ]}
+      />
+    </>
+  );
+}
+
+/** Two-line table cell: the main value, and a smaller muted line under it. */
+function Cell({ top, bottom }: { top: ReactNode; bottom?: ReactNode }) {
+  return (
+    <div className="cell2">
+      <div className="cell2-top">{top}</div>
+      {bottom ? <div className="cell2-sub">{bottom}</div> : null}
+    </div>
+  );
+}
+
+/** A name that may be long: cut with … and shown in full on hover. */
+function Name({ text }: { text: string }) {
+  return (
+    <b className="cell-name" title={text}>
+      {text}
+    </b>
+  );
+}
+
 export function TicketsReportPage() {
+  const { identity } = useAuth();
+  const canSeeShops = can(identity, ['shops.view', 'reports.finance']);
+  const [view, setView] = useState<'numbers' | 'all' | 'customers' | 'shops'>('numbers');
   const [f, setF] = useFilters(7);
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(50);
+  const { page, limit, pagination, reset } = useServerPaging();
   const path = `/admin/reports/${f.game === 'digits' ? 'digit' : 'kubera'}-tickets`;
   const report = useApi<{ rows: TicketRow[]; totals: Figures }>(
-    path,
+    view === 'numbers' ? path : null,
     { ...toQuery(f), page, limit },
     { placeholderData: (p) => p },
   );
   const change = (next: Filters) => {
     setF(next);
-    setPage(1);
+    reset();
   };
   return (
     <>
-      <PageHeader description="Tickets sold per draw, position and number (PHP Accounts → Digits / Kubera Tickets)." />
+      <PageHeader description="Tickets sold per draw, position and number (PHP Accounts → Digits / Kubera Tickets). Choose All tickets to see every ticket with where it came from: a customer (and their agent) or a shop (and its agent)." />
       <Card className="panel-card" variant="borderless">
-        <FilterBar value={f} onChange={change} extra={<CsvButton path={path} query={toQuery(f)} name="tickets" />} />
-        {report.error ? <ErrorAlert error={report.error} /> : <Totals totals={report.data?.data.totals} />}
-        <Table<TicketRow>
-          size="middle"
-          rowKey={(r) => `${r.drawId}-${r.position}-${r.number}-${r.gameType ?? ''}-${r.tierName ?? ''}`}
-          loading={report.isFetching}
-          dataSource={report.data?.data.rows ?? []}
-          scroll={{ x: 'max-content' }}
-          locale={{ emptyText: 'No tickets for these filters' }}
-          pagination={{
-            current: page,
-            pageSize: limit,
-            total: report.data?.meta?.total ?? 0,
-            showSizeChanger: true,
-            pageSizeOptions: [20, 50, 100],
-            onChange: (p, l) => {
-              setPage(l !== limit ? 1 : p);
-              setLimit(l);
-            },
-          }}
-          columns={[
-            {
-              title: 'Draw',
-              render: (_, r) => (
-                <span>
-                  {date(r.drawDate)} <b>{time(r.drawTime)}</b> <span className="muted">#{r.drawId}</span>
-                </span>
-              ),
-            },
-            { title: 'Lottery', dataIndex: 'category' },
-            ...(f.game === 'digits'
-              ? [
-                  { title: 'Game', dataIndex: 'gameType', render: (g: string) => <Tag>{g}</Tag> },
-                  {
-                    title: 'Tier',
-                    dataIndex: 'tierName',
-                    render: (t: string | null) => t ?? <span className="muted">—</span>,
-                  },
-                ]
-              : []),
-            { title: 'Position', dataIndex: 'position' },
-            { title: 'Number', dataIndex: 'number', render: (n: string) => <span className="mono-number">{n}</span> },
-            ...figureColumns<TicketRow>(),
+        <FilterBar
+          value={f}
+          onChange={change}
+          extra={view === 'numbers' ? <CsvButton path={path} query={toQuery(f)} name="tickets" /> : undefined}
+        />
+        <Segmented
+          style={{ marginBottom: 12 }}
+          value={view}
+          onChange={(v) => setView(v as typeof view)}
+          options={[
+            { label: 'Per number (totals)', value: 'numbers' },
+            { label: 'All tickets', value: 'all' },
+            { label: 'Each ticket: customers', value: 'customers' },
+            ...(canSeeShops ? [{ label: 'Each ticket: shops', value: 'shops' }] : []),
           ]}
         />
+        {view !== 'numbers' ? (
+          <EachTicketTable key={`${view}-${JSON.stringify(toQuery(f))}`} f={f} buyer={view} />
+        ) : (
+          <>
+            {report.error ? <ErrorAlert error={report.error} /> : <Totals totals={report.data?.data.totals} />}
+            <Table<TicketRow>
+              size="middle"
+              rowKey={(r) => `${r.drawId}-${r.position}-${r.number}-${r.gameType ?? ''}-${r.tierName ?? ''}`}
+              loading={report.isFetching}
+              dataSource={report.data?.data.rows ?? []}
+              scroll={{ x: 'max-content' }}
+              locale={{ emptyText: 'No tickets for these filters' }}
+              pagination={pagination(report.data?.meta?.total ?? 0)}
+              columns={[
+                {
+                  title: 'Draw',
+                  render: (_, r) => (
+                    <span>
+                      {date(r.drawDate)} <b>{time(r.drawTime)}</b> <span className="muted">#{r.drawId}</span>
+                    </span>
+                  ),
+                },
+                { title: 'Lottery', dataIndex: 'category' },
+                ...(f.game === 'digits'
+                  ? [
+                      { title: 'Game', dataIndex: 'gameType', render: (g: string) => <Tag>{g}</Tag> },
+                      {
+                        title: 'Tier',
+                        dataIndex: 'tierName',
+                        render: (t: string | null) => t ?? <span className="muted">—</span>,
+                      },
+                    ]
+                  : []),
+                { title: 'Position', dataIndex: 'position' },
+                {
+                  title: 'Number',
+                  dataIndex: 'number',
+                  render: (n: string) => <span className="mono-number">{n}</span>,
+                },
+                ...figureColumns<TicketRow>(),
+              ]}
+            />
+          </>
+        )}
       </Card>
     </>
   );
@@ -306,7 +634,7 @@ export function HistoryReportPage() {
           rowKey="agentId"
           loading={report.isFetching}
           dataSource={report.data?.data.rows ?? []}
-          pagination={false}
+          pagination={clientPaging}
           locale={{ emptyText: 'No sales for these filters' }}
           columns={[
             {
@@ -413,7 +741,7 @@ function GroupedReport({ kind }: { kind: 'payments' | 'accounts' }) {
           rowKey={(r) => String(r.agentId ?? r.userId)}
           loading={report.isFetching}
           dataSource={report.data?.data.rows ?? []}
-          pagination={{ pageSize: 50, hideOnSinglePage: true }}
+          pagination={clientPaging}
           scroll={{ x: 'max-content' }}
           locale={{ emptyText: 'No sales for these filters' }}
           expandable={
@@ -473,7 +801,7 @@ export function GameWiseReportPage() {
           rowKey={(r) => `${r.subCategoryId}-${r.drawTime}`}
           loading={report.isFetching}
           dataSource={report.data?.data.rows ?? []}
-          pagination={false}
+          pagination={clientPaging}
           locale={{ emptyText: 'No sales for these filters' }}
           expandable={{
             expandedRowRender: (r) => breakdownTable(r as GroupRow),
@@ -481,7 +809,7 @@ export function GameWiseReportPage() {
           }}
           columns={[
             { title: 'Lottery', dataIndex: 'category' },
-            { title: 'Draw', dataIndex: 'drawTime', render: (t: string) => <b>{time(t)}</b> },
+            { title: 'Draw', className: 'nowrap', dataIndex: 'drawTime', render: (t: string) => <b>{time(t)}</b> },
             ...figureColumns<GameWiseRow>(),
           ]}
         />

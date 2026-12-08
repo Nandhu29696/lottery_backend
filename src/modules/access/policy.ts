@@ -175,6 +175,10 @@ export const ADMIN_ROUTE_POLICIES: readonly RoutePolicy[] = [
   // Account reports (PHP "Accounts" menu) and the old commission table — phase A2
   p('GET', '/admin/reports/digit-tickets', ['reports.accounts']),
   p('GET', '/admin/reports/kubera-tickets', ['reports.accounts']),
+  p('GET', '/admin/reports/digit-ticket-lines', ['reports.accounts']),
+  p('GET', '/admin/reports/kubera-ticket-lines', ['reports.accounts']),
+  p('GET', '/admin/reports/digit-all-tickets', ['reports.accounts']),
+  p('GET', '/admin/reports/kubera-all-tickets', ['reports.accounts']),
   p('GET', '/admin/reports/digit-history', ['reports.accounts']),
   p('GET', '/admin/reports/kubera-history', ['reports.accounts']),
   p('GET', '/admin/reports/payments', ['reports.finance']),
@@ -198,6 +202,7 @@ export const ADMIN_ROUTE_POLICIES: readonly RoutePolicy[] = [
   p('POST', '/admin/shops', ['shops.manage']),
   p('PATCH', '/admin/shops/:id', ['shops.manage']),
   p('PATCH', '/admin/shops/:id/agent', ['shops.manage']),
+  p('DELETE', '/admin/shops/:id', ['shops.manage']),
   p('GET', '/admin/shop-price-overrides', ['shops.view', 'shops.manage', 'reports.finance']),
   p('PUT', '/admin/shop-price-overrides', ['shops.manage']),
   p('DELETE', '/admin/shop-price-overrides/:id', ['shops.manage']),

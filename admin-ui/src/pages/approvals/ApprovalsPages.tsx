@@ -27,6 +27,7 @@ import {
   Space,
   Table,
   Tag,
+  Tooltip,
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState, type ReactNode } from 'react';
@@ -39,6 +40,7 @@ import { ErrorAlert } from '../../components/ErrorAlert';
 import { useConfirm } from '../../components/useConfirm';
 import { messageOf } from '../../lib/errors';
 import { count, date, dateTime, money, time } from '../../lib/format';
+import { PAGE_SIZE, clientPaging } from '../../components/paging';
 
 /*
  * APPROVALS_RESULTS_NOTIFICATIONS_PLAN.md: shop approvals (§2), the payback setting
@@ -70,7 +72,7 @@ interface ApprovalRow {
 export function ShopApprovalsPage() {
   const [status, setStatus] = useState<string | undefined>('pending');
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const list = useApi<ApprovalRow[]>(
     '/admin/account-approvals',
     { kind: 'shop', status, page, limit },
@@ -102,7 +104,7 @@ export function ShopApprovalsPage() {
           size="middle"
           loading={list.isFetching}
           dataSource={list.data?.data ?? []}
-          scroll={{ x: 900 }}
+          scroll={{ x: 'max-content' }}
           locale={{ emptyText: status === 'pending' ? 'No shop is waiting for activation' : 'No shops' }}
           pagination={{
             current: page,
@@ -132,7 +134,7 @@ export function ShopApprovalsPage() {
                 </Tag>
               ),
             },
-            { title: 'Registered', dataIndex: 'requestedAt', render: (v: string) => dateTime(v) },
+            { title: 'Registered', className: 'nowrap', dataIndex: 'requestedAt', render: (v: string) => dateTime(v) },
             {
               title: 'Activated by',
               render: (_, r) =>
@@ -152,6 +154,7 @@ export function ShopApprovalsPage() {
             },
             {
               title: '',
+              className: 'nowrap',
               align: 'right' as const,
               render: () => <span className="muted text-xs">Activate on the Shops screen</span>,
             },
@@ -260,7 +263,7 @@ export function KuberaActivityPage() {
   const [side, setSide] = useState<'all' | 'bought' | 'sold'>('all');
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(6, 'day'), dayjs()]);
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const filter = { from: fromDate(range[0]), to: fromDate(range[1]), side };
   const report = useApi<Activity>(
     '/admin/reports/kubera-activity',
@@ -334,7 +337,7 @@ export function KuberaActivityPage() {
           size="middle"
           loading={report.isFetching}
           dataSource={report.data?.data.rows ?? []}
-          scroll={{ x: 900 }}
+          scroll={{ x: 'max-content' }}
           locale={{ emptyText: 'No Kubera tickets in this period' }}
           pagination={{
             current: page,
@@ -376,7 +379,7 @@ export function KuberaActivityPage() {
             { title: 'Count', dataIndex: 'count', align: 'right', render: count },
             { title: 'Amount', dataIndex: 'amount', align: 'right', render: money },
             { title: 'Winnings', dataIndex: 'winnings', align: 'right', render: money },
-            { title: 'At', dataIndex: 'at', render: (v: string) => dateTime(v) },
+            { title: 'At', className: 'nowrap', dataIndex: 'at', render: (v: string) => dateTime(v) },
           ]}
         />
       </Card>
@@ -443,15 +446,12 @@ export function ResultNotificationsPage() {
   const confirm = useConfirm();
   const [status, setStatus] = useState<SendRow['status'] | undefined>();
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const [adding, setAdding] = useState(false);
   const [sending, setSending] = useState(false);
   const info = useApi<NotifyStatus>('/admin/notifications/status');
   const recipients = useApi<Recipient[]>('/admin/notifications/recipients');
-  const sends = useApi<SendRow[]>(
-    '/admin/notifications/sends',
-    { status, page, limit: 20 },
-    { placeholderData: (p) => p },
-  );
+  const sends = useApi<SendRow[]>('/admin/notifications/sends', { status, page, limit }, { placeholderData: (p) => p });
   const groups = useApiMutation((g: Kind[]) => put('/admin/notifications/groups', { groups: g }), {
     refresh: ['/admin/notifications/status'],
     done: 'Saved',
@@ -551,27 +551,30 @@ export function ResultNotificationsPage() {
                     ? [
                         {
                           title: '',
+                          className: 'nowrap',
                           align: 'right' as const,
                           render: (_: unknown, r: Recipient) => (
-                            <Button
-                              size="small"
-                              danger
-                              icon={<DeleteOutlined />}
-                              aria-label="Remove"
-                              onClick={() =>
-                                confirm({
-                                  title: `Remove ${r.address}?`,
-                                  content: 'It no longer receives results.',
-                                  okText: 'Remove',
-                                  danger: true,
-                                  action: () =>
-                                    del(`/admin/notifications/recipients/${r.id}`).then(
-                                      () => void recipients.refetch(),
-                                    ),
-                                  done: 'Removed',
-                                })
-                              }
-                            />
+                            <Tooltip title={'Remove'}>
+                              <Button
+                                size="small"
+                                danger
+                                icon={<DeleteOutlined />}
+                                aria-label="Remove"
+                                onClick={() =>
+                                  confirm({
+                                    title: `Remove ${r.address}?`,
+                                    content: 'It no longer receives results.',
+                                    okText: 'Remove',
+                                    danger: true,
+                                    action: () =>
+                                      del(`/admin/notifications/recipients/${r.id}`).then(
+                                        () => void recipients.refetch(),
+                                      ),
+                                    done: 'Removed',
+                                  })
+                                }
+                              />
+                            </Tooltip>
                           ),
                         },
                       ]
@@ -603,13 +606,17 @@ export function ResultNotificationsPage() {
           size="middle"
           loading={sends.isFetching}
           dataSource={sends.data?.data ?? []}
-          scroll={{ x: 900 }}
+          scroll={{ x: 'max-content' }}
           locale={{ emptyText: 'No messages yet' }}
           pagination={{
             current: page,
-            pageSize: 20,
+            pageSize: limit,
             total: (sends.data?.meta?.total as number | undefined) ?? 0,
-            onChange: (p) => setPage(p),
+            showSizeChanger: true,
+            onChange: (p, s) => {
+              setPage(s !== limit ? 1 : p);
+              setLimit(s);
+            },
           }}
           columns={[
             {
@@ -639,11 +646,12 @@ export function ResultNotificationsPage() {
               ),
             },
             { title: 'Attempts', dataIndex: 'attempts', align: 'right' },
-            { title: 'When', render: (_, r) => dateTime(r.sentAt ?? r.createdAt) },
+            { title: 'When', className: 'nowrap', render: (_, r) => dateTime(r.sentAt ?? r.createdAt) },
             ...(canSend
               ? [
                   {
                     title: '',
+                    className: 'nowrap',
                     align: 'right' as const,
                     render: (_: unknown, r: SendRow) =>
                       r.status === 'failed' || r.status === 'skipped' ? (
@@ -760,10 +768,10 @@ export function CustomerHistory({ id }: { id: number }) {
         size="small"
         loading={history.isLoading}
         dataSource={data?.events ?? []}
-        pagination={{ pageSize: 10, hideOnSinglePage: true }}
+        pagination={clientPaging}
         locale={{ emptyText: 'Nothing in the last 90 days' }}
         columns={[
-          { title: 'When', dataIndex: 'at', render: (v: string) => dateTime(v) },
+          { title: 'When', className: 'nowrap', dataIndex: 'at', render: (v: string) => dateTime(v) },
           {
             title: 'What',
             render: (_, e) => (

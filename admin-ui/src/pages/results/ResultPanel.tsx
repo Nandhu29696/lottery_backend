@@ -105,7 +105,17 @@ export function ResultBalls({ kind, result }: { kind: Kind; result: ResultView['
   );
 }
 
-function NumberEntry({ kind, value, onChange }: { kind: Kind; value: string; onChange: (v: string) => void }) {
+function NumberEntry({
+  kind,
+  value,
+  onChange,
+  label,
+}: {
+  kind: Kind;
+  value: string;
+  onChange: (v: string) => void;
+  label?: string;
+}) {
   return (
     <div>
       {kind === 'kubera' ? (
@@ -121,7 +131,7 @@ function NumberEntry({ kind, value, onChange }: { kind: Kind; value: string; onC
         onChange={onChange}
         formatter={(v) => v.replace(/\D/g, '')}
         size="large"
-        aria-label={kind === 'digits' ? 'Winning number, 4 digits' : 'Winning digits for positions A to J'}
+        aria-label={label ?? (kind === 'digits' ? 'Winning number, 4 digits' : 'Winning digits for positions A to J')}
       />
     </div>
   );
@@ -160,6 +170,91 @@ function PreviewFigures({ preview }: { preview: ResultCheck }) {
         <b>{money(preview.totalPayout)}</b>
       </Descriptions.Item>
     </Descriptions>
+  );
+}
+
+interface WhatIf {
+  ticketLines: number;
+  totalWinnings: string;
+  totalAgentCommission: string;
+  netToCustomers: string;
+  winningLines: number;
+  winningUsers: number;
+  largestWin: string;
+  shops: { totalWinnings: string; winningLines: number; largestLine: string };
+  totalPayout: string;
+}
+
+/**
+ * "What if this number wins" (owner 2026-12-08): the winners and payout of any number,
+ * before the draw too. Read-only; declaring still goes through the check below.
+ */
+function WhatIfCheck({ kind, drawId }: { kind: Kind; drawId: number }) {
+  const [typed, setTyped] = useState('');
+  const [asked, setAsked] = useState<string | null>(null);
+  const query = asked ? (kind === 'digits' ? { winningNumber: asked } : { numbers: asked }) : undefined;
+  const check = useApi<WhatIf>(asked ? `${base(kind, drawId)}/result/preview` : null, query, { retry: false });
+  const w = check.data?.data;
+  return (
+    <div className="what-if" style={{ marginBottom: 20 }}>
+      <div className="subsection-title">What if this number wins</div>
+      <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
+        See how many customers and shops would win and what it would pay, at any time, before the draw too. Nothing is
+        declared or saved.
+      </Typography.Paragraph>
+      <NumberEntry
+        kind={kind}
+        label="Number to check, what if it wins"
+        value={typed}
+        onChange={(v) => {
+          setTyped(v);
+          setAsked(null);
+        }}
+      />
+      <Space style={{ marginTop: 12 }}>
+        <Button
+          icon={<EyeOutlined />}
+          disabled={typed.length !== LENGTH[kind]}
+          loading={check.isFetching}
+          onClick={() => setAsked(typed)}
+        >
+          Check winners
+        </Button>
+        {asked ? (
+          <Button
+            onClick={() => {
+              setTyped('');
+              setAsked(null);
+            }}
+          >
+            Reset
+          </Button>
+        ) : null}
+      </Space>
+      {check.error ? <ErrorAlert error={check.error} /> : null}
+      {w && asked ? (
+        <div style={{ marginTop: 12 }}>
+          <PreviewFigures
+            preview={{
+              checkId: '',
+              validUntil: '',
+              value: asked,
+              ticketLines: w.ticketLines,
+              customers: {
+                totalWinnings: w.totalWinnings,
+                agentCommission: w.totalAgentCommission,
+                netToCustomers: w.netToCustomers,
+                winningLines: w.winningLines,
+                winningCustomers: w.winningUsers,
+                largestWin: w.largestWin,
+              },
+              shops: w.shops,
+              totalPayout: w.totalPayout,
+            }}
+          />
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -431,6 +526,7 @@ export function ResultPanel({ kind, drawId, drawAt }: { kind: Kind; drawId: numb
             description={`Asked ${dateTime(pending.requestedAt)}. It is declared and paid when approved.`}
           />
         ) : null}
+        <WhatIfCheck kind={kind} drawId={drawId} />
         {canDeclare && !pending ? (
           <DeclareForm
             kind={kind}

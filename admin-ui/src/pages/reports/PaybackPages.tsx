@@ -9,6 +9,7 @@ import { count, date, money } from '../../lib/format';
 import { paybackPercent, type PaybackGame, type PaybackStatus } from '../../lib/payback';
 import { PaybackSettingCard } from '../approvals/ApprovalsPages';
 import { STATUS } from '../../theme';
+import { clientPaging } from '../../components/paging';
 
 /*
  * Plan P2 (CUSTOMER_AGENT_SHOP_PLAN.md §5.2): R4 actual payback and profit of
@@ -177,7 +178,7 @@ export function PaybackPage() {
           scroll={{ x: 'max-content' }}
           loading={report.isFetching}
           dataSource={data?.rows ?? []}
-          pagination={{ pageSize: 31, hideOnSinglePage: true }}
+          pagination={clientPaging}
           locale={{ emptyText: 'No draws with a result in these dates' }}
           columns={[
             {
@@ -337,7 +338,7 @@ export function PrizeReviewPage() {
           scroll={{ x: 'max-content' }}
           loading={review.isLoading}
           dataSource={shown}
-          pagination={{ pageSize: 25, hideOnSinglePage: true }}
+          pagination={clientPaging}
           locale={{ emptyText: 'No prize tables in this view' }}
           columns={[
             { title: 'Owner', dataIndex: 'owner' },

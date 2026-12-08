@@ -3,6 +3,7 @@ import { Table, type TableColumnsType } from 'antd';
 import { useState } from 'react';
 import { api, type RequestOptions } from '../api/client';
 import { ErrorAlert } from './ErrorAlert';
+import { PAGE_SIZE, PAGE_SIZE_OPTIONS } from './paging';
 
 /**
  * A table backed by a paginated /api/v1 list (`?page=&limit=`, `meta.total`).
@@ -25,7 +26,7 @@ export function DataTable<T extends object>({
   query,
   columns,
   rowKey,
-  pageSize = 20,
+  pageSize = PAGE_SIZE,
   select,
   emptyText,
 }: DataTableProps<T>) {
@@ -64,7 +65,7 @@ export function DataTable<T extends object>({
         pageSize: limit,
         total: result.data?.meta?.total ?? rows.length,
         showSizeChanger: true,
-        pageSizeOptions: [20, 50, 100],
+        pageSizeOptions: PAGE_SIZE_OPTIONS,
         showTotal: (total) => `${total} rows`,
         onChange: (nextPage, nextLimit) => {
           setPage(nextLimit !== limit ? 1 : nextPage);

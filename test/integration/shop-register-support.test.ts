@@ -164,7 +164,15 @@ describe.skipIf(!database.ok)('shop registration on v1, and support from shops a
       expect.objectContaining({
         id: fromShop.body.data.id,
         customerName: null,
-        sender: { type: 'shop', id: ids.shop, name: 'SR Shop (SRQ)', mobile: MOBILE },
+        sender: {
+          type: 'shop',
+          id: ids.shop,
+          name: 'SR Shop (SRQ)',
+          mobile: MOBILE,
+          code: 'SRQ',
+          region: 'SR Test Region',
+          area: 'SR Area',
+        },
       }),
     );
     expect(shops.body.data.every((r: { sender: { type: string } }) => r.sender.type === 'shop')).toBe(true);
@@ -172,11 +180,20 @@ describe.skipIf(!database.ok)('shop registration on v1, and support from shops a
     expect(agents.body.data).toContainEqual(
       expect.objectContaining({
         id: fromAgent.body.data.id,
-        sender: { type: 'agent', id: ids.agent, name: 'SR Support Agent', mobile: '6300000096' },
+        sender: expect.objectContaining({
+          type: 'agent',
+          id: ids.agent,
+          name: 'SR Support Agent',
+          mobile: '6300000096',
+        }),
       }),
     );
+    expect(agents.body.data.every((r: { sender: object }) => 'code' in r.sender)).toBe(true);
     const customers = await api('get', '/admin/support-requests?sender=customer&limit=20');
     expect(customers.body.data.every((r: { sender: { type: string } }) => r.sender.type === 'customer')).toBe(true);
+    expect(
+      customers.body.data.every((r: { sender: object }) => 'agentName' in r.sender && 'agentCode' in r.sender),
+    ).toBe(true);
 
     // marking read shows up for the sender
     expect(

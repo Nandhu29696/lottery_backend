@@ -124,6 +124,10 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | PUT | `/admin/data-visibility` | any signed-in admin | ✅ | ✅ | ✅ | ✅ | ✅ | 🔒 | — | — |
 | GET | `/admin/reports/digit-tickets` | reports.accounts | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/reports/kubera-tickets` | reports.accounts | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/reports/digit-ticket-lines` | reports.accounts | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/reports/kubera-ticket-lines` | reports.accounts | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/reports/digit-all-tickets` | reports.accounts | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/reports/kubera-all-tickets` | reports.accounts | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/reports/digit-history` | reports.accounts | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/reports/kubera-history` | reports.accounts | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/reports/payments` | reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
@@ -145,6 +149,7 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | POST | `/admin/shops` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | PATCH | `/admin/shops/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | PATCH | `/admin/shops/:id/agent` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| DELETE | `/admin/shops/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/shop-price-overrides` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/shop-price-overrides` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | DELETE | `/admin/shop-price-overrides/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |

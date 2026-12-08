@@ -5,6 +5,7 @@ import { del, patch, post, useApi, useApiMutation } from '../../api/hooks';
 import { BrandSelect, FormModal, PageHeader, useBrands } from '../../components/common';
 import { useConfirm } from '../../components/useConfirm';
 import { dateTime } from '../../lib/format';
+import { clientPaging } from '../../components/paging';
 
 export interface GameType {
   id: number;
@@ -52,7 +53,7 @@ export function GameTypesPage() {
           rowKey="id"
           loading={types.isLoading}
           dataSource={types.data?.data ?? []}
-          pagination={{ pageSize: 20, hideOnSinglePage: true }}
+          pagination={clientPaging}
           columns={[
             { title: 'Name', dataIndex: 'name' },
             {
@@ -62,9 +63,10 @@ export function GameTypesPage() {
               render: (g: string) => <Tag color={g === '4D' ? 'purple' : 'blue'}>{g}</Tag>,
             },
             { title: 'Brand', dataIndex: 'subCategoryId', render: (id: number) => brandName.get(id) ?? `#${id}` },
-            { title: 'Created', dataIndex: 'createdAt', render: dateTime, className: 'muted' },
+            { title: 'Created', dataIndex: 'createdAt', render: dateTime, className: 'muted nowrap' },
             {
               title: '',
+              className: 'nowrap',
               width: 110,
               align: 'right',
               render: (_, row) => (

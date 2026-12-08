@@ -276,7 +276,7 @@ export function ApprovalsPage() {
           query={{ status: status === 'all' ? undefined : status, type }}
           emptyText={status === 'pending' ? 'Nothing is waiting for approval.' : 'No requests here'}
           columns={[
-            { title: 'Asked', dataIndex: 'requestedAt', render: dateTime },
+            { title: 'Asked', className: 'nowrap', dataIndex: 'requestedAt', render: dateTime },
             { title: 'Request', dataIndex: 'type', render: (t: ApprovalType) => <Tag>{TYPE_LABEL[t]}</Tag> },
             { title: 'What', render: (_, a) => <Summary a={a} /> },
             {
@@ -301,6 +301,7 @@ export function ApprovalsPage() {
             },
             {
               title: '',
+              className: 'nowrap',
               align: 'right',
               render: (_, a) =>
                 a.status !== 'pending' ? null : (

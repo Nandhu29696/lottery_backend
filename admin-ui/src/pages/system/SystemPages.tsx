@@ -24,6 +24,7 @@ import {
   Table,
   Tag,
   Typography,
+  Tooltip,
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
@@ -33,6 +34,7 @@ import { FormModal, fromDate, PageHeader } from '../../components/common';
 import { DataTable } from '../../components/DataTable';
 import { useConfirm } from '../../components/useConfirm';
 import { dateTime } from '../../lib/format';
+import { clientPaging } from '../../components/paging';
 
 interface RoleRef {
   id: number;
@@ -132,7 +134,7 @@ export function StaffPage() {
           rowKey={(m) => `${m.type}-${m.id}`}
           loading={staff.isLoading}
           dataSource={staff.data?.data ?? []}
-          pagination={false}
+          pagination={clientPaging}
           columns={[
             {
               title: 'Account',
@@ -179,34 +181,38 @@ export function StaffPage() {
             {
               title: 'Last sign-in',
               dataIndex: 'lastLoginAt',
+              className: 'nowrap',
               render: (v: string | null) => (v ? dateTime(v) : <span className="muted">—</span>),
             },
             {
               title: '',
               align: 'right',
+              className: 'nowrap',
               render: (_, m) => (
-                <Space>
+                <Space wrap={false}>
                   <Button icon={<EditOutlined />} onClick={() => setEditing(m)}>
                     {m.type === 'admin' ? 'Roles' : 'Edit'}
                   </Button>
                   {m.type === 'staff' ? (
-                    <Button
-                      icon={<KeyOutlined />}
-                      aria-label="Reset password"
-                      onClick={() =>
-                        confirm({
-                          title: `Reset the password of ${m.name}?`,
-                          content: 'A new password is generated and shown once; the person is signed out everywhere.',
-                          okText: 'Reset password',
-                          action: async () => {
-                            const r = await reset.mutateAsync(m.id);
-                            showPassword(m.username, (r.data as { generatedPassword?: string }).generatedPassword);
-                            return r;
-                          },
-                          done: 'Password reset',
-                        })
-                      }
-                    />
+                    <Tooltip title={'Reset password'}>
+                      <Button
+                        icon={<KeyOutlined />}
+                        aria-label="Reset password"
+                        onClick={() =>
+                          confirm({
+                            title: `Reset the password of ${m.name}?`,
+                            content: 'A new password is generated and shown once; the person is signed out everywhere.',
+                            okText: 'Reset password',
+                            action: async () => {
+                              const r = await reset.mutateAsync(m.id);
+                              showPassword(m.username, (r.data as { generatedPassword?: string }).generatedPassword);
+                              return r;
+                            },
+                            done: 'Password reset',
+                          })
+                        }
+                      />
+                    </Tooltip>
                   ) : null}
                 </Space>
               ),
@@ -393,23 +399,25 @@ export function RolesPage() {
                   Edit
                 </Button>
                 {!r.system ? (
-                  <Button
-                    size="small"
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    aria-label="Delete role"
-                    onClick={() =>
-                      confirm({
-                        title: `Delete the role “${r.name}”?`,
-                        content: 'Only possible when nobody has it.',
-                        okText: 'Delete',
-                        danger: true,
-                        done: 'Role deleted',
-                        action: () => remove.mutateAsync(r.id),
-                      })
-                    }
-                  />
+                  <Tooltip title={'Delete role'}>
+                    <Button
+                      size="small"
+                      type="text"
+                      danger
+                      icon={<DeleteOutlined />}
+                      aria-label="Delete role"
+                      onClick={() =>
+                        confirm({
+                          title: `Delete the role “${r.name}”?`,
+                          content: 'Only possible when nobody has it.',
+                          okText: 'Delete',
+                          danger: true,
+                          done: 'Role deleted',
+                          action: () => remove.mutateAsync(r.id),
+                        })
+                      }
+                    />
+                  </Tooltip>
                 ) : null}
               </Space>
             }
@@ -565,7 +573,7 @@ export function AuditLogPage() {
           }}
           emptyText="Nothing recorded for these filters"
           columns={[
-            { title: 'When', dataIndex: 'createdAt', render: dateTime },
+            { title: 'When', className: 'nowrap', dataIndex: 'createdAt', render: dateTime },
             { title: 'Who', render: (_, r) => `${r.actor.type}${r.actor.id ? ` #${r.actor.id}` : ''}` },
             {
               title: 'Action',
@@ -669,9 +677,9 @@ export function JobsPage() {
             rowKey="id"
             loading={jobs.isLoading}
             dataSource={data?.runs ?? []}
-            pagination={{ pageSize: 15, hideOnSinglePage: true }}
+            pagination={clientPaging}
             columns={[
-              { title: 'Started', dataIndex: 'startedAt', render: dateTime },
+              { title: 'Started', className: 'nowrap', dataIndex: 'startedAt', render: dateTime },
               { title: 'Job', dataIndex: 'job' },
               {
                 title: 'Status',

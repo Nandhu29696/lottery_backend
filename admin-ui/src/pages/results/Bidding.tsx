@@ -25,6 +25,7 @@ import { useConfirm } from '../../components/useConfirm';
 import { messageOf } from '../../lib/errors';
 import { count, money } from '../../lib/format';
 import type { GameType } from '../games/GameTypesPage';
+import { clientPaging } from '../../components/paging';
 
 // ------------------------------------------------------------------ digits
 
@@ -171,7 +172,7 @@ export function DigitBiddingCard({ drawId, subCategoryId }: { drawId: number; su
         loading={bidding.isLoading}
         rowKey={(l) => `${l.position}-${l.number}-${l.typeId ?? 0}`}
         dataSource={lines}
-        pagination={{ pageSize: 10, hideOnSinglePage: true, size: 'small' }}
+        pagination={{ ...clientPaging, size: 'small' }}
         locale={{ emptyText: onlyExtra ? 'No number is above its hold' : 'No tickets on this draw' }}
         columns={[
           { title: 'Number', dataIndex: 'number', render: (n: string) => <span className="mono-number">{n}</span> },
@@ -455,7 +456,7 @@ export function KuberaBiddingCard({ drawId }: { drawId: number }) {
           size="small"
           rowKey={(l) => `${l.position}${l.number}`}
           dataSource={[...data.lines].sort((a, b) => b.count - a.count)}
-          pagination={{ pageSize: 10, hideOnSinglePage: true, size: 'small' }}
+          pagination={{ ...clientPaging, size: 'small' }}
           columns={[
             { title: 'Position', dataIndex: 'position' },
             { title: 'Number', dataIndex: 'number', render: (n: string) => <span className="mono-number">{n}</span> },

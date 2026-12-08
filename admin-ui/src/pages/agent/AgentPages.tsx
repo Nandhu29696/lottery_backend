@@ -18,6 +18,7 @@ import type { AgentDashboard } from '../dashboard/types';
 import { KuberaPricesPage } from '../games/KuberaPricesPage';
 import { PriceTablesPage } from '../games/PriceTablesPage';
 import { TransactionsPage } from '../money/TransactionsPage';
+import { clientPaging } from '../../components/paging';
 
 /*
  * Phase A8 — the agent panel (PHP Agent controller). Every call goes to /api/v1/agent/…,
@@ -103,6 +104,7 @@ export function MyCustomersPage() {
             },
             {
               title: '',
+              className: 'nowrap',
               align: 'right',
               render: (_, c) => <Button onClick={() => navigate(`/agent/tickets?userId=${c.id}`)}>Tickets</Button>,
             },
@@ -224,7 +226,7 @@ export function MyShopReportPage() {
           size="middle"
           loading={report.isFetching}
           dataSource={report.data?.data.rows ?? []}
-          pagination={{ pageSize: 20, hideOnSinglePage: true }}
+          pagination={clientPaging}
           locale={{ emptyText: 'No shop activity for these dates' }}
           columns={[
             {
@@ -349,11 +351,11 @@ export function MyPayoutsPage() {
           size="middle"
           loading={payouts.isFetching}
           dataSource={list}
-          pagination={{ pageSize: 15, hideOnSinglePage: true }}
+          pagination={clientPaging}
           locale={{ emptyText: 'No payouts in these dates' }}
           footer={list.length > 1 ? () => <span className="muted">{count(list.length)} payouts</span> : undefined}
           columns={[
-            { title: 'Date', render: (_, p) => `${date(p.date)} ${time(p.time)}` },
+            { title: 'Date', className: 'nowrap', render: (_, p) => `${date(p.date)} ${time(p.time)}` },
             {
               title: 'Paid to me',
               dataIndex: 'amount',

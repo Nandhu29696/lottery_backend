@@ -14,6 +14,7 @@ import { deleteShopPriceOverride, listShopPriceOverrides, saveShopPriceOverride 
 import { SUMMARY_GROUPS, shopBills, shopSalesSummary, shopTicketLines } from './shop-reports.service.js';
 import {
   deleteRegionOrArea,
+  deleteShop,
   findArea,
   findRegion,
   listAreas,
@@ -199,6 +200,13 @@ documentRoutes('Shops', [
     body: shopPatch,
   },
   {
+    method: 'delete',
+    path: '/api/v1/admin/shops/{id}',
+    summary:
+      'Delete a shop that never sold (a wrong or test registration); a shop with sales is refused (409 SHOP_HAS_SALES) and can only be deactivated',
+    params: idParam,
+  },
+  {
     method: 'patch',
     path: '/api/v1/admin/shops/{id}/agent',
     summary: 'Assign one shop to an agent, or unassign it',
@@ -301,6 +309,10 @@ shopAdminRouter.patch('/admin/shops/:id', ...adminArea, async (req, res) => {
   const { id } = validate(idParam, req.params);
   const { deviceId, ...rest } = validate(shopPatch, req.body);
   sendOk(res, await updateShop(principalOf(req), id, { ...rest, ...(deviceId ? { resetDevice: deviceId } : {}) }));
+});
+shopAdminRouter.delete('/admin/shops/:id', ...adminArea, async (req, res) => {
+  const { id } = validate(idParam, req.params);
+  sendOk(res, await deleteShop(principalOf(req), id));
 });
 shopAdminRouter.patch('/admin/shops/:id/agent', ...adminArea, async (req, res) => {
   const { id } = validate(idParam, req.params);

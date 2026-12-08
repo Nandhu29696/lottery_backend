@@ -262,13 +262,15 @@ export function AppLayout() {
       <div className="app-main">
         <header className="app-header">
           <div className="flex min-w-0 items-center gap-3">
-            <Button
-              className="lg:hidden!"
-              type="text"
-              icon={<MenuOutlined />}
-              aria-label="Open the menu"
-              onClick={() => setMenuOpen(true)}
-            />
+            <Tooltip title={'Open the menu'}>
+              <Button
+                className="lg:hidden!"
+                type="text"
+                icon={<MenuOutlined />}
+                aria-label="Open the menu"
+                onClick={() => setMenuOpen(true)}
+              />
+            </Tooltip>
             <div className="crumbs" aria-label="You are here">
               {group && !(group.screens.length === 1 && group.screens[0]!.title === group.title) ? (
                 <>

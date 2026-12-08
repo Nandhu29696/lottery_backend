@@ -599,6 +599,33 @@ describe.skipIf(!database.ok)('Phase 9 management API', () => {
     expect((await api('patch', `/admin/payment-accounts/${upi.body.data.id}`).field('dailyLimit', '0')).status).toBe(
       422,
     );
+    // owner 2026-12-08: deposits waiting for approval show on the card; expired ones and decided ones do not
+    const accountOf = async () =>
+      (await api('get', '/admin/payment-accounts')).body.data.find((a: { id: number }) => a.id === upi.body.data.id);
+    expect(await accountOf()).toMatchObject({ pendingCount: 0, pendingAmount: '0.00', acceptedToday: '0.00' });
+    const waiting = [];
+    for (const [amount, status, expires] of [
+      ['150.00', 0, '2999-01-01 00:00:00'],
+      ['250.50', 0, '2999-01-01 00:00:00'],
+      ['900.00', 0, '2000-01-01 00:00:00'], // expired
+      ['700.00', 2, '2999-01-01 00:00:00'], // rejected
+    ] as const) {
+      const [id] = await db('recharge_request').insert({
+        user_id: ids.customer2,
+        name: 'pending card test',
+        amount,
+        account_id: upi.body.data.id,
+        transactionId: `PCT${Date.now()}${waiting.length}`,
+        payment_proof: '',
+        status,
+        is_read: 0,
+      });
+      await db('api_deposit_request_settings').insert({ recharge_request_id: Number(id), expires_at: expires });
+      waiting.push(Number(id));
+    }
+    expect(await accountOf()).toMatchObject({ pendingCount: 2, pendingAmount: '400.50', acceptedToday: '0.00' });
+    await db('api_deposit_request_settings').whereIn('recharge_request_id', waiting).delete();
+    await db('recharge_request').whereIn('id', waiting).delete();
     await db('api_payment_account_settings').where('account_id', upi.body.data.id).delete();
     expect((await api('delete', `/admin/payment-accounts/${upi.body.data.id}`)).status).toBe(200);
   });

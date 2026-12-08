@@ -16,6 +16,7 @@ import {
   Table,
   Tag,
   Typography,
+  Tooltip,
 } from 'antd';
 import { useMemo, useState } from 'react';
 import { del, post, put, useApi, useApiMutation } from '../../api/hooks';
@@ -250,22 +251,24 @@ export function PriceTablesPage({ agent = false }: { agent?: boolean }) {
                     Edit
                   </Button>
                   {agent ? null : (
-                    <Button
-                      danger
-                      type="text"
-                      icon={<DeleteOutlined />}
-                      aria-label="Delete price table"
-                      onClick={() =>
-                        confirm({
-                          title: `Delete the ${t.subCategoryName} price table?`,
-                          content: 'Customers of this owner can no longer buy this lottery until a new table exists.',
-                          okText: 'Delete',
-                          danger: true,
-                          done: 'Price table deleted',
-                          action: () => remove.mutateAsync(t.id),
-                        })
-                      }
-                    />
+                    <Tooltip title={'Delete price table'}>
+                      <Button
+                        danger
+                        type="text"
+                        icon={<DeleteOutlined />}
+                        aria-label="Delete price table"
+                        onClick={() =>
+                          confirm({
+                            title: `Delete the ${t.subCategoryName} price table?`,
+                            content: 'Customers of this owner can no longer buy this lottery until a new table exists.',
+                            okText: 'Delete',
+                            danger: true,
+                            done: 'Price table deleted',
+                            action: () => remove.mutateAsync(t.id),
+                          })
+                        }
+                      />
+                    </Tooltip>
                   )}
                 </Space>
               }
@@ -522,13 +525,15 @@ function PriceTableDrawer(props: {
                       {fixed ? null : (
                         <Col xs={24} md={2}>
                           <Form.Item label=" ">
-                            <Button
-                              type="text"
-                              danger
-                              icon={<MinusCircleOutlined />}
-                              onClick={() => remove(field.name)}
-                              aria-label="Remove tier"
-                            />
+                            <Tooltip title={'Remove tier'}>
+                              <Button
+                                type="text"
+                                danger
+                                icon={<MinusCircleOutlined />}
+                                onClick={() => remove(field.name)}
+                                aria-label="Remove tier"
+                              />
+                            </Tooltip>
                           </Form.Item>
                         </Col>
                       )}
@@ -596,13 +601,15 @@ function PriceTableDrawer(props: {
                       {fixed ? null : (
                         <Col xs={24} md={2}>
                           <Form.Item label=" ">
-                            <Button
-                              type="text"
-                              danger
-                              icon={<MinusCircleOutlined />}
-                              onClick={() => remove(field.name)}
-                              aria-label="Remove tier"
-                            />
+                            <Tooltip title={'Remove tier'}>
+                              <Button
+                                type="text"
+                                danger
+                                icon={<MinusCircleOutlined />}
+                                onClick={() => remove(field.name)}
+                                aria-label="Remove tier"
+                              />
+                            </Tooltip>
                           </Form.Item>
                         </Col>
                       )}

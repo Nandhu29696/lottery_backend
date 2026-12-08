@@ -19,6 +19,7 @@ import {
   Tabs,
   Tag,
   Typography,
+  Tooltip,
 } from 'antd';
 import { useState } from 'react';
 import { api } from '../../api/client';
@@ -32,6 +33,7 @@ import { useConfirm } from '../../components/useConfirm';
 import { count, date, money } from '../../lib/format';
 import type { Customer } from '../customers/CustomersPage';
 import { AmountInput, type PriceTable } from '../games/PriceTablesPage';
+import { clientPaging } from '../../components/paging';
 
 interface Agent {
   id: number;
@@ -357,23 +359,25 @@ export function CommissionsTab({ agent, own = false }: { agent: Pick<Agent, 'id'
                     >
                       Edit
                     </Button>
-                    <Button
-                      size="small"
-                      danger
-                      type="text"
-                      icon={<DeleteOutlined />}
-                      aria-label="Remove rules"
-                      onClick={() =>
-                        confirm({
-                          title: 'Remove these commission rules?',
-                          content: 'The agent earns no digit commission on this lottery from now on.',
-                          okText: 'Remove',
-                          danger: true,
-                          done: 'Rules removed',
-                          action: () => removeDigit.mutateAsync(r.subCategoryId),
-                        })
-                      }
-                    />
+                    <Tooltip title={'Remove rules'}>
+                      <Button
+                        size="small"
+                        danger
+                        type="text"
+                        icon={<DeleteOutlined />}
+                        aria-label="Remove rules"
+                        onClick={() =>
+                          confirm({
+                            title: 'Remove these commission rules?',
+                            content: 'The agent earns no digit commission on this lottery from now on.',
+                            okText: 'Remove',
+                            danger: true,
+                            done: 'Rules removed',
+                            action: () => removeDigit.mutateAsync(r.subCategoryId),
+                          })
+                        }
+                      />
+                    </Tooltip>
                   </Space>
                 ) : null}
               </Space>
@@ -427,33 +431,38 @@ export function CommissionsTab({ agent, own = false }: { agent: Pick<Agent, 'id'
               ? [
                   {
                     title: '',
+                    className: 'nowrap',
                     align: 'right' as const,
                     render: (_: unknown, k: Commissions['kubera'][number]) => (
                       <Space>
-                        <Button
-                          size="small"
-                          type="text"
-                          icon={<EditOutlined />}
-                          aria-label="Edit"
-                          onClick={() => setEditingKubera(k)}
-                        />
-                        <Button
-                          size="small"
-                          type="text"
-                          danger
-                          icon={<DeleteOutlined />}
-                          aria-label="Remove"
-                          onClick={() =>
-                            confirm({
-                              title: 'Remove this Kubera commission?',
-                              content: 'The agent earns no Kubera commission on this lottery from now on.',
-                              okText: 'Remove',
-                              danger: true,
-                              done: 'Rule removed',
-                              action: () => removeKubera.mutateAsync(k.subCategoryId),
-                            })
-                          }
-                        />
+                        <Tooltip title={'Edit'}>
+                          <Button
+                            size="small"
+                            type="text"
+                            icon={<EditOutlined />}
+                            aria-label="Edit"
+                            onClick={() => setEditingKubera(k)}
+                          />
+                        </Tooltip>
+                        <Tooltip title={'Remove'}>
+                          <Button
+                            size="small"
+                            type="text"
+                            danger
+                            icon={<DeleteOutlined />}
+                            aria-label="Remove"
+                            onClick={() =>
+                              confirm({
+                                title: 'Remove this Kubera commission?',
+                                content: 'The agent earns no Kubera commission on this lottery from now on.',
+                                okText: 'Remove',
+                                danger: true,
+                                done: 'Rule removed',
+                                action: () => removeKubera.mutateAsync(k.subCategoryId),
+                              })
+                            }
+                          />
+                        </Tooltip>
                       </Space>
                     ),
                   },
@@ -532,26 +541,28 @@ function AgentDrawer({ agent, onClose }: { agent: Agent | null; onClose: () => v
             <Button icon={<KeyOutlined />} onClick={() => setPassword(true)}>
               New password
             </Button>
-            <Button
-              danger
-              icon={<DeleteOutlined />}
-              aria-label="Delete agent"
-              onClick={() =>
-                confirm({
-                  title: `Delete ${a.name}?`,
-                  content:
-                    'Refused while commission is still owed. The agent’s customers move to “no agent” (admin prices).',
-                  okText: 'Delete',
-                  danger: true,
-                  done: 'Agent deleted',
-                  action: async () => {
-                    const r = await remove.mutateAsync(undefined);
-                    onClose();
-                    return r;
-                  },
-                })
-              }
-            />
+            <Tooltip title={'Delete agent'}>
+              <Button
+                danger
+                icon={<DeleteOutlined />}
+                aria-label="Delete agent"
+                onClick={() =>
+                  confirm({
+                    title: `Delete ${a.name}?`,
+                    content:
+                      'Refused while commission is still owed. The agent’s customers move to “no agent” (admin prices).',
+                    okText: 'Delete',
+                    danger: true,
+                    done: 'Agent deleted',
+                    action: async () => {
+                      const r = await remove.mutateAsync(undefined);
+                      onClose();
+                      return r;
+                    },
+                  })
+                }
+              />
+            </Tooltip>
           </Space>
         ) : null
       }
@@ -705,7 +716,7 @@ export function AgentsPage() {
           rowKey="id"
           loading={agents.isLoading}
           dataSource={rows}
-          pagination={{ pageSize: 20, hideOnSinglePage: true }}
+          pagination={clientPaging}
           onRow={(a) => ({ onClick: () => setOpen(a), style: { cursor: 'pointer' } })}
           columns={[
             {

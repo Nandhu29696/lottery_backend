@@ -207,7 +207,7 @@ export function TrendCard({ trend, measure, title }: { trend: Trend; measure: Tr
           scroll={{ y: 320 }}
           dataSource={[...trend.points].reverse()}
           columns={[
-            { title: 'Draw date', dataIndex: 'date', render: (d: string) => dayMonth(d) },
+            { title: 'Draw date', className: 'nowrap', dataIndex: 'date', render: (d: string) => dayMonth(d) },
             ...(sales
               ? [
                   { title: 'Digit sales', dataIndex: 'digitsSales', align: 'right' as const, render: money },

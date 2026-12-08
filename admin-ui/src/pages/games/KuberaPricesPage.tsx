@@ -147,6 +147,7 @@ export function KuberaPricesPage({ agent = false, embedded = false }: { agent?: 
             },
             {
               title: '',
+              className: 'nowrap',
               width: 110,
               align: 'right',
               render: (_, row) => (

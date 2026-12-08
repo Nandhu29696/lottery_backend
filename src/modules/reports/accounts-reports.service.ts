@@ -125,7 +125,11 @@ export async function ticketReport(game: Game, filter: ReportFilter, page: Pagin
       )
       .groupBy('d.game_type', 'd.3d_id', 'd.4d_id');
   }
-  grouped.orderBy('l.id', 'desc').orderBy('d.selected_position').orderBy('d.number');
+  grouped
+    .orderByRaw('MAX(l.draw_date) DESC, MAX(l.draw_time) DESC')
+    .orderBy('l.id', 'desc')
+    .orderBy('d.selected_position')
+    .orderBy('d.number');
 
   const totals = await totalsOf(game, filter);
   let rows: Record<string, unknown>[];
@@ -201,11 +205,16 @@ export async function customerTickets(
   const list = query
     .clone()
     .leftJoin('ticket_category as tc', 'tc.id', 'l.sub_category')
+    // the customer's agent (owner 2026-12-08: show who each ticket belongs to)
+    .leftJoin('agents as ag', 'ag.id', 's.agent_id')
     .select(
       'd.id',
       'd.user_id',
       's.user_name',
       's.mobileNo',
+      'ag.id as agent_id',
+      'ag.name as agent_name',
+      'ag.referral_code as agent_code',
       'l.id as draw_id',
       'l.draw_date',
       'l.draw_time',
@@ -242,6 +251,9 @@ export async function customerTickets(
         userId: Number(r.user_id),
         customerName: (r.user_name as string | null) ?? null,
         customerMobile: (r.mobileNo as string | null) ?? null,
+        agentId: r.agent_id ? Number(r.agent_id) : null,
+        agentName: (r.agent_name as string | null) ?? null,
+        agentCode: (r.agent_code as string | null) ?? null,
         drawId: Number(r.draw_id),
         drawDate: time(r.draw_date),
         drawTime: time(r.draw_time),

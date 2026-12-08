@@ -5,6 +5,7 @@ import { useApi } from '../../api/hooks';
 import { BrandSelect, fromDate, PageHeader } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { count, money } from '../../lib/format';
+import { clientPaging } from '../../components/paging';
 
 interface Line {
   drawId: number;
@@ -100,7 +101,7 @@ export function CommissionReportPage({ agent = false, embedded = false }: { agen
           rowKey={(l) => `${l.drawId}-${l.position}-${l.gameType}-${l.tier ?? ''}`}
           loading={report.isFetching}
           dataSource={report.data?.data.lines ?? []}
-          pagination={{ pageSize: 50, hideOnSinglePage: true }}
+          pagination={clientPaging}
           locale={{ emptyText: 'No commission in these dates' }}
           columns={[
             { title: 'Draw', dataIndex: 'drawId', render: (id: number) => <span className="muted">#{id}</span> },

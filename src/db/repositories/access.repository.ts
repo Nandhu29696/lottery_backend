@@ -145,7 +145,10 @@ export const staffUsersRepository = {
   },
 
   list(trx?: Executor): Promise<ApiStaffUsersRow[]> {
-    return exec(trx)<ApiStaffUsersRow>('api_staff_users').orderBy('id');
+    return exec(trx)<ApiStaffUsersRow>('api_staff_users').orderBy([
+      { column: 'created_at', order: 'desc' },
+      { column: 'id', order: 'desc' },
+    ]);
   },
 
   async create(row: Omit<ApiStaffUsersRow, 'id' | 'created_at' | 'updated_at' | 'last_login_at'>, trx: Executor) {

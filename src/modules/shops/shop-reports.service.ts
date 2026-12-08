@@ -603,6 +603,8 @@ export async function shopTicketLines(
       'b.bill_no as billNo',
       's.id as shopId',
       's.shop_name as shopName',
+      's.unique_name as shopCode',
+      's.mobile as shopMobile',
       'dr.id as drawId',
       'dr.draw_date as drawDate',
       'dr.draw_time as drawTime',
@@ -664,4 +666,30 @@ export async function shopBills(
     .offset(offset)
     .limit(limit);
   return { total, rows };
+}
+
+/** Totals of shop ticket lines (one game) for the same filters as shopTicketLines. Owner 2026-12-08: All tickets view. */
+export async function shopTicketTotals(f: ShopReportFilter & { game: 'digits' | 'kubera' }) {
+  const row = (await linesOf(f.game, f)
+    .select(
+      db.raw('COALESCE(SUM(l.count), 0) AS count'),
+      db.raw('COALESCE(SUM(l.amount), 0) AS sales'),
+      db.raw('COALESCE(SUM(l.winning_amount), 0) AS winnings'),
+    )
+    .first()) as { count?: number | string; sales?: unknown; winnings?: unknown } | undefined;
+  return { count: num(row?.count), sales: legacyMoney(row?.sales), winnings: legacyMoney(row?.winnings) };
+}
+
+/** The agent each shop is assigned to (shops without one are left out). */
+export async function shopAgents(shopIds: number[]) {
+  if (!shopIds.length) return new Map<number, { name: string; code: string | null }>();
+  const rows = (await db('api_shop_agent_assignments as a')
+    .join('agents as ag', 'ag.id', 'a.agent_id')
+    .whereIn('a.shop_id', shopIds)
+    .select('a.shop_id', 'ag.name', 'ag.referral_code')) as {
+    shop_id: number;
+    name: string;
+    referral_code: string | null;
+  }[];
+  return new Map(rows.map((r) => [Number(r.shop_id), { name: r.name, code: r.referral_code ?? null }]));
 }

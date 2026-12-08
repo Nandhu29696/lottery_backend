@@ -7,6 +7,7 @@ import { can } from '../../auth/identity';
 import { FormModal, PageHeader } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { dateTime } from '../../lib/format';
+import { clientPaging } from '../../components/paging';
 
 /*
  * Plan P3 / R5 (decision D6): where each lottery's result comes from. Official:
@@ -61,7 +62,7 @@ export function ResultSourcesPage() {
           size="middle"
           loading={sources.isLoading}
           dataSource={sources.data?.data ?? []}
-          pagination={false}
+          pagination={clientPaging}
           columns={[
             { title: 'Lottery', dataIndex: 'lottery' },
             { title: 'Game', dataIndex: 'kind', render: (k: string) => (k === 'digits' ? 'Digit games' : 'Kubera') },
@@ -93,11 +94,17 @@ export function ResultSourcesPage() {
                   <span className="muted">—</span>
                 ),
             },
-            { title: 'Changed', dataIndex: 'updatedAt', render: (v: string | null) => (v ? dateTime(v) : '—') },
+            {
+              title: 'Changed',
+              className: 'nowrap',
+              dataIndex: 'updatedAt',
+              render: (v: string | null) => (v ? dateTime(v) : '—'),
+            },
             ...(canEdit
               ? [
                   {
                     title: '',
+                    className: 'nowrap',
                     align: 'right' as const,
                     render: (_: unknown, r: SourceRow) => (
                       <Button icon={<EditOutlined />} onClick={() => setEditing(r)}>

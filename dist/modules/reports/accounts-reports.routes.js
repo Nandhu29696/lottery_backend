@@ -5,7 +5,9 @@ import { paginationQuery } from '../../common/pagination.js';
 import { sendOk } from '../../common/response.js';
 import { validate } from '../../common/validate.js';
 import { adminArea, dateInput, documentRoutes, invalidField, optionalIdQuery } from '../admin/admin-common.js';
-import { accountsReport, agentHistory, gameWiseReport, commissionBalances, paymentsReport, ticketReport, } from './accounts-reports.service.js';
+import { accountsReport, agentHistory, gameWiseReport, commissionBalances, customerTickets, paymentsReport, ticketReport, } from './accounts-reports.service.js';
+import { can } from '../access/access.service.js';
+import { allTickets } from './all-tickets.service.js';
 import { toCsv } from './reports.service.js';
 /**
  * /api/v1/admin/reports — the PHP "Accounts" menu (phase A2). Filters as in PHP:
@@ -25,6 +27,7 @@ const filterShape = {
 const game = z.enum(['digits', 'kubera']);
 const filterQuery = z.object(filterShape);
 const ticketQuery = paginationQuery.extend(filterShape);
+const ticketLineQuery = ticketQuery.extend({ status: z.enum(['won', 'lost', 'waiting']).optional() });
 const groupedQuery = z.object({
     ...filterShape,
     game,
@@ -54,6 +57,30 @@ function sendCsv(res, name, header, rows) {
     res.status(200).type('text/csv; charset=utf-8').attachment(`${name}.csv`).send(toCsv(header, rows));
 }
 documentRoutes('Admin: account reports', [
+    {
+        method: 'get',
+        path: '/api/v1/admin/reports/digit-ticket-lines',
+        summary: 'Every digit ticket bought by customers, newest first, with who bought it: the customer (name, mobile) and the agent of the customer',
+        query: ticketLineQuery,
+    },
+    {
+        method: 'get',
+        path: '/api/v1/admin/reports/kubera-ticket-lines',
+        summary: 'Every Kubera ticket bought by customers, newest first, with who bought it: the customer (name, mobile) and the agent of the customer',
+        query: ticketLineQuery,
+    },
+    {
+        method: 'get',
+        path: '/api/v1/admin/reports/digit-all-tickets',
+        summary: 'Every digit ticket, customers and shops together, newest first; each row says where it came from (customer and their agent, or shop and its agent). Shop rows only for staff who may see shops',
+        query: ticketQuery,
+    },
+    {
+        method: 'get',
+        path: '/api/v1/admin/reports/kubera-all-tickets',
+        summary: 'Every Kubera ticket, customers and shops together, newest first; each row says where it came from. Shop rows only for staff who may see shops',
+        query: ticketQuery,
+    },
     {
         method: 'get',
         path: '/api/v1/admin/reports/digit-tickets',
@@ -139,6 +166,19 @@ for (const kind of ['digits', 'kubera']) {
         }
         const { rows, totals, meta } = await ticketReport(kind, filter, query);
         sendOk(res, { rows, totals }, meta);
+    });
+    // owner 2026-12-08: each ticket with who it belongs to (customer and the customer's agent)
+    accountsReportsRouter.get(`/admin/reports/${name}-ticket-lines`, async (req, res) => {
+        const query = validate(ticketLineQuery, req.query);
+        const { rows, totals, meta } = await customerTickets(kind, checkedFilter(query), query, query.status);
+        sendOk(res, { rows, totals }, meta);
+    });
+    // owner 2026-12-08: customers and shops in one list
+    accountsReportsRouter.get(`/admin/reports/${name}-all-tickets`, async (req, res) => {
+        const query = validate(ticketQuery, req.query);
+        const withShops = can(req.access, 'shops.view') || can(req.access, 'reports.finance');
+        const { rows, totals, parts, meta } = await allTickets(kind, checkedFilter(query), query, withShops);
+        sendOk(res, { rows, totals, parts }, meta);
     });
     accountsReportsRouter.get(`/admin/reports/${name}-history`, async (req, res) => {
         const query = validate(filterQuery, req.query);

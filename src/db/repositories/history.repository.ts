@@ -77,6 +77,7 @@ export const historyRepository = {
       .orderBy([
         { column: 'lg.draw_date', order: 'desc' },
         { column: 'lg.draw_time', order: 'desc' },
+        { column: 'd.ticket_id', order: 'desc' },
       ])
       .offset(offset)
       .limit(limit)

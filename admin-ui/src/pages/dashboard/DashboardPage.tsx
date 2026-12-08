@@ -141,10 +141,15 @@ function DrawQueue({ draws, withMoney, identity }: { draws: TodayDraw[]; withMon
           size="small"
           rowKey={(d) => `${d.kind}-${d.drawId}`}
           dataSource={shown}
-          pagination={shown.length > 8 ? { pageSize: 8, size: 'small' } : false}
+          pagination={shown.length > 10 ? { pageSize: 10, size: 'small' } : false}
           locale={{ emptyText: 'Nothing here right now' }}
           columns={[
-            { title: 'Draw', dataIndex: 'drawTime', render: (t: string) => <span className="tabular">{time(t)}</span> },
+            {
+              title: 'Draw',
+              className: 'nowrap',
+              dataIndex: 'drawTime',
+              render: (t: string) => <span className="tabular">{time(t)}</span>,
+            },
             {
               title: 'Lottery',
               render: (_, d) => (

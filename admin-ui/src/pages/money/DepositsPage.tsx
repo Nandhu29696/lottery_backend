@@ -142,8 +142,8 @@ export function DepositsPage() {
           query={{ status: status === 'all' ? undefined : status }}
           emptyText={status === 'pending' ? 'No deposits are waiting — all caught up.' : 'No deposits here'}
           columns={[
-            { title: 'Requested', dataIndex: 'createdAt', render: dateTime },
-            { title: 'Expires', dataIndex: 'expiresAt', render: dateTime },
+            { title: 'Requested', className: 'nowrap', dataIndex: 'createdAt', render: dateTime },
+            { title: 'Expires', className: 'nowrap', dataIndex: 'expiresAt', render: dateTime },
             {
               title: 'Customer',
               render: (_, d) => (
@@ -194,6 +194,7 @@ export function DepositsPage() {
             },
             {
               title: '',
+              className: 'nowrap',
               align: 'right',
               render: (_, d) => (
                 <Space size={4}>

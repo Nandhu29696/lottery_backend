@@ -206,7 +206,7 @@ export function WithdrawalsPage() {
           query={{ status: status === 'all' ? undefined : status }}
           emptyText={status === 'Pending' ? 'Nothing to pay — all caught up.' : 'No withdrawals here'}
           columns={[
-            { title: 'Requested', dataIndex: 'date', render: dateTime },
+            { title: 'Requested', className: 'nowrap', dataIndex: 'date', render: dateTime },
             {
               title: 'Reference',
               dataIndex: 'reference',
@@ -265,6 +265,7 @@ export function WithdrawalsPage() {
             },
             {
               title: '',
+              className: 'nowrap',
               align: 'right',
               render: (_, w) => (
                 <Button type={w.status === 'Pending' ? 'primary' : 'default'} onClick={() => setOpen(w)}>

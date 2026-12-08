@@ -10,6 +10,7 @@ import { ErrorAlert } from '../../components/ErrorAlert';
 import { messageOf } from '../../lib/errors';
 import { count, date, dateTime, money, time } from '../../lib/format';
 import type { Customer } from '../customers/CustomersPage';
+import { PAGE_SIZE, PAGE_SIZE_OPTIONS, clientPaging } from '../../components/paging';
 
 /*
  * Plan P1 (CUSTOMER_AGENT_SHOP_PLAN.md §2): what my customers bought (Tickets) and
@@ -122,7 +123,7 @@ export function MyTicketsPage() {
   const [subCategoryId, setSub] = useState<number | undefined>();
   const [status, setStatus] = useState<Status | undefined>();
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const customers = useApi<Customer[]>('/agent/users', { limit: 100 }, { staleTime: 60_000 });
 
   const filter = {
@@ -215,7 +216,7 @@ export function MyTicketsPage() {
             pageSize: limit,
             total: report.data?.meta?.total ?? 0,
             showSizeChanger: true,
-            pageSizeOptions: [20, 50, 100],
+            pageSizeOptions: PAGE_SIZE_OPTIONS,
             showTotal: (n) => `${n} tickets`,
             onChange: (p, l) => {
               setPage(l !== limit ? 1 : p);
@@ -223,7 +224,7 @@ export function MyTicketsPage() {
             },
           }}
           columns={[
-            { title: 'Bought', dataIndex: 'boughtAt', render: (v: string | null) => dateTime(v) },
+            { title: 'Bought', className: 'nowrap', dataIndex: 'boughtAt', render: (v: string | null) => dateTime(v) },
             {
               title: 'Customer',
               render: (_, r) => (
@@ -333,7 +334,7 @@ export function MyBuyersPage() {
           scroll={{ x: 'max-content' }}
           loading={report.isFetching}
           dataSource={report.data?.data.rows ?? []}
-          pagination={{ pageSize: 20, hideOnSinglePage: true }}
+          pagination={clientPaging}
           locale={{ emptyText: 'Nobody bought in these dates' }}
           columns={[
             {
@@ -358,9 +359,15 @@ export function MyBuyersPage() {
               align: 'right',
               render: (v: string) => <span className="tabular">{money(v)}</span>,
             },
-            { title: 'Last purchase', dataIndex: 'lastBoughtAt', render: (v: string | null) => dateTime(v) },
+            {
+              title: 'Last purchase',
+              className: 'nowrap',
+              dataIndex: 'lastBoughtAt',
+              render: (v: string | null) => dateTime(v),
+            },
             {
               title: '',
+              className: 'nowrap',
               align: 'right',
               fixed: 'right',
               render: (_, r) => <Button onClick={() => navigate(`/agent/tickets?userId=${r.userId}`)}>Tickets</Button>,

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { del, patch, post, useApiMutation } from '../../api/hooks';
 import { useConfirm } from '../../components/useConfirm';
 import { FormModal, PageHeader, useBrands, type Category } from '../../components/common';
+import { clientPaging } from '../../components/paging';
 
 const KIND_LABEL: Record<Category['kind'], string> = {
   digits: 'Digit games',
@@ -54,13 +55,14 @@ export function BrandsPage() {
           rowKey="id"
           loading={brands.isLoading}
           dataSource={brands.data?.data ?? []}
-          pagination={false}
+          pagination={clientPaging}
           locale={{ emptyText: `No ${KIND_LABEL[kind].toLowerCase()} brands yet` }}
           columns={[
             { title: 'Brand', dataIndex: 'name' },
             { title: 'Id', dataIndex: 'id', width: 90, className: 'muted' },
             {
               title: '',
+              className: 'nowrap',
               width: 110,
               align: 'right',
               render: (_, row) => (

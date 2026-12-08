@@ -118,8 +118,8 @@ export async function listDraws(kind, filter, page) {
             .select('g.*', 'c.sub_category as sub_category_name')
             .orderBy([
             { column: 'g.draw_date', order: 'desc' },
-            { column: 'g.draw_time', order: 'asc' },
-            { column: 'g.id', order: 'asc' },
+            { column: 'g.draw_time', order: 'desc' },
+            { column: 'g.id', order: 'desc' },
         ])
             .offset(offset)
             .limit(limit),

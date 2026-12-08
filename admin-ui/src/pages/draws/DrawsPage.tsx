@@ -123,15 +123,19 @@ export function DrawsPage({ kind }: { kind: Kind }) {
           path={BASE[kind]}
           rowKey="id"
           query={{ from: fromDate(range[0]), to: fromDate(range[1]), subCategoryId: brand || undefined }}
-          pageSize={kind === 'kubera' ? 50 : 20}
           emptyText={
             kind === 'digits'
               ? 'No draws in these dates. Draws are created every day from the draw times — or add one with “New draw”.'
               : 'No Kubera draws in these dates. Use “Create a day’s draws”.'
           }
           columns={[
-            { title: 'Date', dataIndex: 'drawDate', render: date },
-            { title: 'Draw', dataIndex: 'drawTime', render: (t: string) => <b className="tabular">{time(t)}</b> },
+            { title: 'Date', className: 'nowrap', dataIndex: 'drawDate', render: date },
+            {
+              title: 'Draw',
+              className: 'nowrap',
+              dataIndex: 'drawTime',
+              render: (t: string) => <b className="tabular">{time(t)}</b>,
+            },
             { title: 'Lottery', dataIndex: 'subCategoryName' },
             {
               title: 'Sales',
@@ -161,6 +165,7 @@ export function DrawsPage({ kind }: { kind: Kind }) {
             },
             {
               title: '',
+              className: 'nowrap',
               align: 'right',
               render: (_, row) => (
                 <Space size={2}>
@@ -192,23 +197,25 @@ export function DrawsPage({ kind }: { kind: Kind }) {
                             : 'Delete'
                         }
                       >
-                        <Button
-                          type="text"
-                          danger
-                          icon={<DeleteOutlined />}
-                          disabled={row.ticketsSold > 0 || row.resultDeclared}
-                          aria-label="Delete draw"
-                          onClick={() =>
-                            confirm({
-                              title: `Delete the ${time(row.drawTime)} draw of ${date(row.drawDate)}?`,
-                              content: `${row.subCategoryName}. This cannot be undone.`,
-                              okText: 'Delete',
-                              danger: true,
-                              done: 'Draw deleted',
-                              action: () => remove.mutateAsync(row.id),
-                            })
-                          }
-                        />
+                        <Tooltip title={'Delete draw'}>
+                          <Button
+                            type="text"
+                            danger
+                            icon={<DeleteOutlined />}
+                            disabled={row.ticketsSold > 0 || row.resultDeclared}
+                            aria-label="Delete draw"
+                            onClick={() =>
+                              confirm({
+                                title: `Delete the ${time(row.drawTime)} draw of ${date(row.drawDate)}?`,
+                                content: `${row.subCategoryName}. This cannot be undone.`,
+                                okText: 'Delete',
+                                danger: true,
+                                done: 'Draw deleted',
+                                action: () => remove.mutateAsync(row.id),
+                              })
+                            }
+                          />
+                        </Tooltip>
                       </Tooltip>
                     </>
                   ) : null}

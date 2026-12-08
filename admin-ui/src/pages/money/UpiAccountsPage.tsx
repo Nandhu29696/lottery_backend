@@ -16,6 +16,7 @@ import {
   Typography,
   Upload,
   type UploadFile,
+  Tooltip,
 } from 'antd';
 import { useState } from 'react';
 import { api } from '../../api/client';
@@ -24,6 +25,26 @@ import { FormModal, PageHeader } from '../../components/common';
 import { useConfirm } from '../../components/useConfirm';
 import { useAuth } from '../../auth/AuthProvider';
 import { money } from '../../lib/format';
+
+/** Deposits waiting for approval on this account, and whether approving them all would pass the limit. */
+function PendingLine({ a }: { a: UpiAccount }) {
+  if (!a.pendingCount) return <div className="upi-pending muted">No deposits waiting for approval</div>;
+  const over = Number(a.acceptedToday) + Number(a.pendingAmount) > Number(a.dailyLimit);
+  return (
+    <div className="upi-pending">
+      <span className="upi-pending-dot" aria-hidden />
+      Waiting for approval: <b className="tabular">{money(a.pendingAmount)}</b>{' '}
+      <span className="muted">
+        ({a.pendingCount} deposit{a.pendingCount === 1 ? '' : 's'}, not counted yet)
+      </span>
+      {over ? (
+        <Tag color="warning" style={{ marginInlineStart: 6 }}>
+          Would pass the limit
+        </Tag>
+      ) : null}
+    </div>
+  );
+}
 
 interface UpiAccount {
   id: number;
@@ -36,6 +57,9 @@ interface UpiAccount {
   acceptedToday: string;
   remainingToday: string;
   limitReached: boolean;
+  /** deposits waiting for approval (owner 2026-12-08); not counted until approved */
+  pendingCount: number;
+  pendingAmount: string;
 }
 
 /** The time slots of the API (PHP values): a customer is shown the account of the current slot. */
@@ -164,12 +188,20 @@ export function UpiAccountsPage() {
                   )}
                 </div>
                 <Progress
-                  percent={Math.min(100, (Number(a.acceptedToday) / Math.max(1, Number(a.dailyLimit))) * 100)}
+                  percent={Math.min(
+                    100,
+                    ((Number(a.acceptedToday) + Number(a.pendingAmount)) / Math.max(1, Number(a.dailyLimit))) * 100,
+                  )}
+                  success={{
+                    percent: Math.min(100, (Number(a.acceptedToday) / Math.max(1, Number(a.dailyLimit))) * 100),
+                    strokeColor: a.limitReached ? '#dc2626' : '#4f46e5',
+                  }}
+                  strokeColor="#f59e0b"
                   showInfo={false}
                   size="small"
-                  status={a.limitReached ? 'exception' : 'normal'}
-                  aria-label="Share of the daily limit used today"
+                  aria-label="Share of the daily limit used today, and what waiting deposits would add"
                 />
+                <PendingLine a={a} />
               </div>
               <div className="upi-actions">
                 {isSuperAdmin ? (
@@ -187,21 +219,23 @@ export function UpiAccountsPage() {
                   <Button icon={<EditOutlined />} onClick={() => setEditing(a)}>
                     Edit
                   </Button>
-                  <Button
-                    danger
-                    icon={<DeleteOutlined />}
-                    aria-label="Delete UPI account"
-                    onClick={() =>
-                      confirm({
-                        title: `Delete ${a.upiId}?`,
-                        content: `Customers adding money during ${a.timeSlot} see no account until another one is set for this slot.`,
-                        okText: 'Delete',
-                        danger: true,
-                        done: 'UPI account deleted',
-                        action: () => remove.mutateAsync(a.id),
-                      })
-                    }
-                  />
+                  <Tooltip title={'Delete UPI account'}>
+                    <Button
+                      danger
+                      icon={<DeleteOutlined />}
+                      aria-label="Delete UPI account"
+                      onClick={() =>
+                        confirm({
+                          title: `Delete ${a.upiId}?`,
+                          content: `Customers adding money during ${a.timeSlot} see no account until another one is set for this slot.`,
+                          okText: 'Delete',
+                          danger: true,
+                          done: 'UPI account deleted',
+                          action: () => remove.mutateAsync(a.id),
+                        })
+                      }
+                    />
+                  </Tooltip>
                 </Space>
               </div>
             </div>
@@ -246,14 +280,7 @@ export function UpiAccountsPage() {
               extra="Approved deposits this account may take per calendar day. Default ₹1,00,000."
               rules={[{ required: true, message: 'Enter the daily limit' }]}
             >
-              <InputNumber
-                min={1}
-                max={99999999}
-                step={10000}
-                precision={2}
-                prefix="₹"
-                style={{ width: '100%' }}
-              />
+              <InputNumber min={1} max={99999999} step={10000} precision={2} prefix="₹" style={{ width: '100%' }} />
             </Form.Item>
             {editing && editing !== 'new' && editing.qrCodeUrl ? (
               <Form.Item label="Current QR code">

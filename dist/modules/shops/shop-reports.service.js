@@ -425,7 +425,7 @@ export async function shopTicketLines(f, offset, limit) {
     const total = num((await q.clone().count({ n: '*' }).first())?.n);
     const rows = (await q
         .clone()
-        .select('l.id', 'b.bill_no as billNo', 's.id as shopId', 's.shop_name as shopName', 'dr.id as drawId', 'dr.draw_date as drawDate', 'dr.draw_time as drawTime', 'tc.sub_category as lottery', f.game === 'digits' ? 'l.game_type as gameType' : db.raw("'KUBERA' AS gameType"), 'l.position', 'l.number', 'l.count', 'l.unit_price as unitPrice', 'l.amount', 'l.winning_amount as winnings', 'l.created_at as soldAt', db.raw('res.id IS NOT NULL AS declared'))
+        .select('l.id', 'b.bill_no as billNo', 's.id as shopId', 's.shop_name as shopName', 's.unique_name as shopCode', 's.mobile as shopMobile', 'dr.id as drawId', 'dr.draw_date as drawDate', 'dr.draw_time as drawTime', 'tc.sub_category as lottery', f.game === 'digits' ? 'l.game_type as gameType' : db.raw("'KUBERA' AS gameType"), 'l.position', 'l.number', 'l.count', 'l.unit_price as unitPrice', 'l.amount', 'l.winning_amount as winnings', 'l.created_at as soldAt', db.raw('res.id IS NOT NULL AS declared'))
         .orderBy('l.id', 'desc')
         .offset(offset)
         .limit(limit));
@@ -457,5 +457,22 @@ export async function shopBills(f, offset, limit) {
         .offset(offset)
         .limit(limit);
     return { total, rows };
+}
+/** Totals of shop ticket lines (one game) for the same filters as shopTicketLines. Owner 2026-12-08: All tickets view. */
+export async function shopTicketTotals(f) {
+    const row = (await linesOf(f.game, f)
+        .select(db.raw('COALESCE(SUM(l.count), 0) AS count'), db.raw('COALESCE(SUM(l.amount), 0) AS sales'), db.raw('COALESCE(SUM(l.winning_amount), 0) AS winnings'))
+        .first());
+    return { count: num(row?.count), sales: legacyMoney(row?.sales), winnings: legacyMoney(row?.winnings) };
+}
+/** The agent each shop is assigned to (shops without one are left out). */
+export async function shopAgents(shopIds) {
+    if (!shopIds.length)
+        return new Map();
+    const rows = (await db('api_shop_agent_assignments as a')
+        .join('agents as ag', 'ag.id', 'a.agent_id')
+        .whereIn('a.shop_id', shopIds)
+        .select('a.shop_id', 'ag.name', 'ag.referral_code'));
+    return new Map(rows.map((r) => [Number(r.shop_id), { name: r.name, code: r.referral_code ?? null }]));
 }
 //# sourceMappingURL=shop-reports.service.js.map

@@ -10,8 +10,8 @@ import { ErrorResponse, registry } from '../../docs/openapi.js';
 import { principalOf } from '../../middleware/auth.js';
 import { accessOfRequest, adminArea } from '../access/guard.js';
 import { requestResultDeclaration, runsDirectly } from '../access/approvals.service.js';
-import { correctDigitResult, previewResult, correctKuberaResult, declareDigitResult, declareKuberaResult, deleteDigitResult, deleteKuberaResult, listWinners, } from './results.service.js';
-import { checkResult, takeResultCheck } from './result-check.service.js';
+import { correctDigitResult, correctKuberaResult, declareDigitResult, declareKuberaResult, deleteDigitResult, deleteKuberaResult, listWinners, } from './results.service.js';
+import { checkResult, takeResultCheck, whatIfResult } from './result-check.service.js';
 /** /api/v1/admin — result declaration with automatic payout (admin / super_admin). */
 const drawParam = z.object({ drawId: z.coerce.number().int().positive() });
 /** Plan P3 / R5: official-source lotteries record the official draw each result comes from. */
@@ -73,7 +73,7 @@ for (const [path, query, label] of [
         path,
         tags: ['Admin: results'],
         security: [{ bearerAuth: [] }],
-        summary: `What declaring this ${label} result would pay (read-only; nothing is changed)`,
+        summary: `What declaring this ${label} result would pay to customers and shops, at any time, before the draw too (read-only; nothing is changed or recorded)`,
         request: { params: drawParam, query },
         responses: { 200: { description: 'Totals the declaration would pay' }, ...errors },
     });
@@ -225,13 +225,13 @@ async function withCheck(giveBack, work) {
 resultsRouter.get('/admin/draws/:drawId/result/preview', async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
     const { winningNumber } = validate(digitPreviewQuery, req.query);
-    sendOk(res, await previewResult('digits', drawId, winningNumber));
+    sendOk(res, await whatIfResult('digits', drawId, winningNumber));
 });
 resultsRouter.get('/admin/kubera-draws/:drawId/result/preview', async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
     const { numbers } = validate(kuberaPreviewQuery, req.query);
     const map = Object.fromEntries(KUBERA_POSITIONS.map((p, i) => [p, numbers[i]]));
-    sendOk(res, await previewResult('kubera', drawId, map));
+    sendOk(res, await whatIfResult('kubera', drawId, map));
 });
 resultsRouter.get('/admin/kubera-draws/:drawId/result', async (req, res) => {
     const { drawId } = validate(drawParam, req.params);

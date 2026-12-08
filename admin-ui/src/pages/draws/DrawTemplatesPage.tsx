@@ -15,6 +15,7 @@ import {
 } from '../../components/common';
 import { useConfirm } from '../../components/useConfirm';
 import { date, time } from '../../lib/format';
+import { clientPaging } from '../../components/paging';
 
 interface Template {
   id: number;
@@ -73,7 +74,7 @@ export function DrawTemplatesPage() {
           dataSource={[...(templates.data?.data ?? [])].sort(
             (a, b) => b.startDate.localeCompare(a.startDate) || a.drawTime.localeCompare(b.drawTime),
           )}
-          pagination={false}
+          pagination={clientPaging}
           locale={{ emptyText: 'No draw times yet' }}
           columns={[
             {
@@ -81,12 +82,13 @@ export function DrawTemplatesPage() {
               dataIndex: 'subCategoryName',
               render: (n: string | undefined, r) => n ?? `#${r.subCategoryId}`,
             },
-            { title: 'Sales open', dataIndex: 'startTime', render: time },
-            { title: 'Sales close', dataIndex: 'endTime', render: time },
-            { title: 'Draw', dataIndex: 'drawTime', render: (t: string) => <b>{time(t)}</b> },
-            { title: 'From', dataIndex: 'startDate', render: date, className: 'muted' },
+            { title: 'Sales open', className: 'nowrap', dataIndex: 'startTime', render: time },
+            { title: 'Sales close', className: 'nowrap', dataIndex: 'endTime', render: time },
+            { title: 'Draw', className: 'nowrap', dataIndex: 'drawTime', render: (t: string) => <b>{time(t)}</b> },
+            { title: 'From', dataIndex: 'startDate', render: date, className: 'muted nowrap' },
             {
               title: '',
+              className: 'nowrap',
               width: 110,
               align: 'right',
               render: (_, row) => (

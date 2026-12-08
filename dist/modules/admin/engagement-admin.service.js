@@ -8,7 +8,7 @@ import { db } from '../../db/knex.js';
 import { withTransaction } from '../../db/transaction.js';
 import { uploadUrl } from '../content/content.service.js';
 import { audit, invalidField } from './admin-common.js';
-import { listPaymentAccountsWithUsage } from '../wallet/payment-accounts.service.js';
+import { listPaymentAccountsWithUsage, pendingDepositsByAccount } from '../wallet/payment-accounts.service.js';
 /**
  * Banners, UPI payment accounts, notifications and support requests
  * (PHP Banner, Upi, Notification, Support controllers).
@@ -122,13 +122,17 @@ const upiView = (u) => ({
     qrCodeUrl: u.upi_qr_code ? uploadUrl(env.UPLOAD_DIR_QR, u.upi_qr_code) : null,
 });
 export async function listPaymentAccounts() {
-    return (await listPaymentAccountsWithUsage()).map((account) => ({
+    const [accounts, pending] = await Promise.all([listPaymentAccountsWithUsage(), pendingDepositsByAccount()]);
+    return accounts.map((account) => ({
         ...upiView(account),
         enabled: account.enabled === 1,
         dailyLimit: account.dailyLimit,
         acceptedToday: account.acceptedToday,
         remainingToday: account.remainingToday,
         limitReached: account.limitReached,
+        // owner 2026-12-08: deposits waiting for approval (not counted in acceptedToday)
+        pendingCount: pending.get(account.id)?.count ?? 0,
+        pendingAmount: pending.get(account.id)?.amount ?? '0.00',
     }));
 }
 async function storeQr(file) {
@@ -244,7 +248,7 @@ export async function listNotifications(page) {
         .sum({ read: 'read_status' })
         .groupBy('sent_date', 'title', 'message');
     const [rows, total] = await Promise.all([
-        grouped.clone().orderBy('sent_date', 'desc').offset(offset).limit(limit),
+        grouped.clone().orderBy('sent_date', 'desc').orderByRaw('MIN(id) DESC').offset(offset).limit(limit),
         db.from(grouped.clone().as('g')).count({ n: '*' }).first(),
     ]);
     return {
@@ -348,7 +352,11 @@ export async function listSupportRequests(filter, page) {
             .leftJoin('agents as ag', function () {
             this.on('ag.id', '=', 'ss.sender_id').andOnVal('ss.sender_type', '=', 'agent');
         })
-            .select('s.*', 'u.user_name', 'u.mobileNo', 'ss.sender_type', 'ss.sender_id', 'sh.shop_name', 'sh.unique_name', 'sh.mobile as shop_mobile', 'ag.name as agent_name', 'ag.phone as agent_phone')
+            // owner 2026-12-08: show clearly who sent it — the customer's agent, the shop's region and area
+            .leftJoin('agents as ca', 'ca.id', 'u.agent_id')
+            .leftJoin('api_shop_regions as sr', 'sr.id', 'sh.region_id')
+            .leftJoin('api_shop_areas as sa', 'sa.id', 'sh.area_id')
+            .select('s.*', 'u.user_name', 'u.mobileNo', 'ss.sender_type', 'ss.sender_id', 'sh.shop_name', 'sh.unique_name', 'sh.mobile as shop_mobile', 'ag.name as agent_name', 'ag.phone as agent_phone', 'ag.referral_code as agent_code', 'ca.name as customer_agent_name', 'ca.referral_code as customer_agent_code', 'sr.name as shop_region', 'sa.name as shop_area')
             .orderBy('s.id', 'desc')
             .offset(offset)
             .limit(limit),
@@ -366,10 +374,26 @@ export async function listSupportRequests(filter, page) {
                     id: Number(s.sender_id),
                     name: s.shop_name ? `${s.shop_name} (${s.unique_name ?? ''})` : null,
                     mobile: s.shop_mobile,
+                    code: s.unique_name,
+                    region: s.shop_region,
+                    area: s.shop_area,
                 }
                 : s.sender_type === 'agent'
-                    ? { type: 'agent', id: Number(s.sender_id), name: s.agent_name, mobile: s.agent_phone }
-                    : { type: 'customer', id: s.user_id, name: s.user_name, mobile: s.mobileNo },
+                    ? {
+                        type: 'agent',
+                        id: Number(s.sender_id),
+                        name: s.agent_name,
+                        mobile: s.agent_phone,
+                        code: s.agent_code,
+                    }
+                    : {
+                        type: 'customer',
+                        id: s.user_id,
+                        name: s.user_name,
+                        mobile: s.mobileNo,
+                        agentName: s.customer_agent_name,
+                        agentCode: s.customer_agent_code,
+                    },
             message: s.message,
             createdAt: s.created_at,
             read: String(s.is_read) === '1',

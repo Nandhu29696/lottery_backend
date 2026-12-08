@@ -13,6 +13,7 @@ import {
   Skeleton,
   Space,
   Tag,
+  Tooltip,
 } from 'antd';
 import { useState } from 'react';
 import { download } from '../../api/client';
@@ -95,26 +96,28 @@ function CustomerDrawer({ id, onClose }: { id: number | null; onClose: () => voi
               </Button>
             ) : null}
             {can(identity, ['customers.delete']) ? (
-              <Button
-                danger
-                icon={<DeleteOutlined />}
-                aria-label="Delete customer"
-                onClick={() =>
-                  confirm({
-                    title: `Delete ${c.name}?`,
-                    content:
-                      'Refused while the customer has money or open deposit / withdrawal requests. The customer is signed out.',
-                    okText: 'Delete',
-                    danger: true,
-                    done: 'Customer deleted',
-                    action: async () => {
-                      const r = await remove.mutateAsync(undefined);
-                      onClose();
-                      return r;
-                    },
-                  })
-                }
-              />
+              <Tooltip title={'Delete customer'}>
+                <Button
+                  danger
+                  icon={<DeleteOutlined />}
+                  aria-label="Delete customer"
+                  onClick={() =>
+                    confirm({
+                      title: `Delete ${c.name}?`,
+                      content:
+                        'Refused while the customer has money or open deposit / withdrawal requests. The customer is signed out.',
+                      okText: 'Delete',
+                      danger: true,
+                      done: 'Customer deleted',
+                      action: async () => {
+                        const r = await remove.mutateAsync(undefined);
+                        onClose();
+                        return r;
+                      },
+                    })
+                  }
+                />
+              </Tooltip>
             ) : null}
           </Space>
         ) : null

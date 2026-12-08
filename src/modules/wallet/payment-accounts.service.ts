@@ -1,7 +1,7 @@
 import type { Knex } from 'knex';
 import { conflict } from '../../common/errors.js';
 import { legacyMoney } from '../../common/money.js';
-import { today } from '../../common/time.js';
+import { currentDateTime, today } from '../../common/time.js';
 import { db } from '../../db/knex.js';
 
 export interface PaymentAccountUsage {
@@ -91,4 +91,23 @@ export async function assertPaymentAccountCanReceive(
     });
   }
   return day;
+}
+
+/**
+ * Owner 2026-12-08: deposits still waiting for approval, per account (not yet
+ * expired). They do not count toward the daily limit until approved; shown to
+ * staff so they can see what approving them would add.
+ */
+export async function pendingDepositsByAccount(executor: Knex | Knex.Transaction = db) {
+  const rows = (await executor('recharge_request as r')
+    .join('api_deposit_request_settings as e', 'e.recharge_request_id', 'r.id')
+    .where('r.status', 0)
+    .where('e.expires_at', '>', currentDateTime())
+    .groupBy('r.account_id')
+    .select('r.account_id')
+    .count({ n: '*' })
+    .sum({ amount: 'r.amount' })) as { account_id: number; n: number | string; amount: string | null }[];
+  return new Map(
+    rows.map((r) => [Number(r.account_id), { count: Number(r.n), amount: legacyMoney(r.amount ?? 0).toFixed(2) }]),
+  );
 }

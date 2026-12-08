@@ -9,6 +9,7 @@ import { FormModal, PageHeader } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { messageOf } from '../../lib/errors';
 import { count, date, time } from '../../lib/format';
+import { clientPaging } from '../../components/paging';
 
 /**
  * HOLD_PLAN.md: the old shop admin's "Hold Tickets" page. No date to pick — a lottery opens
@@ -238,7 +239,7 @@ function SectionTable({
         loading={loading}
         rowKey="number"
         dataSource={rows}
-        pagination={{ pageSize: 20, hideOnSinglePage: true, size: 'small' }}
+        pagination={{ ...clientPaging, size: 'small' }}
         locale={{ emptyText: view === 'extra' ? 'Nothing is extra' : 'No tickets' }}
         columns={[
           {

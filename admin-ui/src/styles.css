@@ -1310,3 +1310,58 @@ body {
 .ant-empty-description {
   color: var(--ink-3);
 }
+
+/* table cells that must stay on one line (dates, times, mobile numbers, action buttons) */
+.nowrap,
+.ant-table .nowrap {
+  white-space: nowrap;
+}
+
+/* Two-line table cells (owner 2026-12-08: compact tables that fit the screen) */
+.cell2 {
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.cell2-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cell2-top .ant-tag {
+  margin-inline-end: 0;
+}
+.cell2-sub {
+  color: var(--ink-3);
+  font-size: 12px;
+  margin-top: 2px;
+}
+.cell-name {
+  display: inline-block;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+.good-text {
+  color: #15803d;
+}
+.compact-table .ant-table-thead > tr > th {
+  white-space: nowrap;
+}
+
+/* UPI card: deposits waiting for approval (owner 2026-12-08) */
+.upi-pending {
+  margin-top: 6px;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.upi-pending-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f59e0b;
+  display: inline-block;
+}

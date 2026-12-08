@@ -1,11 +1,12 @@
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { Button, Card, Form, Input, InputNumber, Select, Table } from 'antd';
+import { Button, Card, Form, Input, InputNumber, Select, Table, Tooltip } from 'antd';
 import { useState } from 'react';
 import { del, put, useApi, useApiMutation } from '../../api/hooks';
 import { FormModal, PageHeader } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { useConfirm } from '../../components/useConfirm';
 import { money } from '../../lib/format';
+import { clientPaging } from '../../components/paging';
 
 interface Region {
   id: number;
@@ -112,7 +113,7 @@ export function ShopPricingPage() {
           size="middle"
           loading={overrides.isFetching}
           dataSource={overrides.data?.data ?? []}
-          pagination={{ pageSize: 20, hideOnSinglePage: true }}
+          pagination={clientPaging}
           locale={{ emptyText: 'No location-specific prices yet' }}
           columns={[
             { title: 'Location', render: (_, r) => `${r.scopeType}: ${r.scopeName ?? `#${r.scopeId}`}` },
@@ -121,24 +122,27 @@ export function ShopPricingPage() {
             { title: 'Ticket price', dataIndex: 'ticketPrice', align: 'right', render: money },
             {
               title: '',
+              className: 'nowrap',
               align: 'right',
               render: (_, row) => (
-                <Button
-                  danger
-                  size="small"
-                  icon={<DeleteOutlined />}
-                  aria-label="Remove ticket price override"
-                  onClick={() =>
-                    confirm({
-                      title: 'Remove this location price?',
-                      content: 'The shop will use the next matching location price or its default.',
-                      okText: 'Remove',
-                      danger: true,
-                      done: 'Shop price removed',
-                      action: () => remove.mutateAsync(row.id),
-                    })
-                  }
-                />
+                <Tooltip title={'Remove ticket price override'}>
+                  <Button
+                    danger
+                    size="small"
+                    icon={<DeleteOutlined />}
+                    aria-label="Remove ticket price override"
+                    onClick={() =>
+                      confirm({
+                        title: 'Remove this location price?',
+                        content: 'The shop will use the next matching location price or its default.',
+                        okText: 'Remove',
+                        danger: true,
+                        done: 'Shop price removed',
+                        action: () => remove.mutateAsync(row.id),
+                      })
+                    }
+                  />
+                </Tooltip>
               ),
             },
           ]}

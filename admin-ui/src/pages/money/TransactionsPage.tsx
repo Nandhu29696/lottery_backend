@@ -87,7 +87,7 @@ export function TransactionsPage({ agent = false }: { agent?: boolean }) {
           }}
           emptyText="No transactions match these filters. Try a longer period."
           columns={[
-            { title: 'Date', dataIndex: 'date', render: dateTime },
+            { title: 'Date', className: 'nowrap', dataIndex: 'date', render: dateTime },
             {
               title: 'Reference',
               dataIndex: 'transactionId',

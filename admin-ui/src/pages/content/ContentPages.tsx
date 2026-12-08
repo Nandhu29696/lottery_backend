@@ -24,6 +24,7 @@ import {
   Typography,
   Upload,
   type UploadFile,
+  Tooltip,
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
@@ -134,22 +135,24 @@ export function BannersPage() {
                   <Button icon={<EditOutlined />} onClick={() => setEditing(b)}>
                     Edit
                   </Button>
-                  <Button
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    aria-label="Delete banner"
-                    onClick={() =>
-                      confirm({
-                        title: `Delete “${b.title}”?`,
-                        content: 'It disappears from the app at once.',
-                        okText: 'Delete',
-                        danger: true,
-                        done: 'Banner deleted',
-                        action: () => remove.mutateAsync(b.id),
-                      })
-                    }
-                  />
+                  <Tooltip title={'Delete banner'}>
+                    <Button
+                      type="text"
+                      danger
+                      icon={<DeleteOutlined />}
+                      aria-label="Delete banner"
+                      onClick={() =>
+                        confirm({
+                          title: `Delete “${b.title}”?`,
+                          content: 'It disappears from the app at once.',
+                          okText: 'Delete',
+                          danger: true,
+                          done: 'Banner deleted',
+                          action: () => remove.mutateAsync(b.id),
+                        })
+                      }
+                    />
+                  </Tooltip>
                 </Space>
               </div>
             </div>
@@ -267,7 +270,7 @@ export function NotificationsPage() {
           rowKey="id"
           emptyText="No notifications sent yet"
           columns={[
-            { title: 'Sent', dataIndex: 'sentDate', render: dateTime },
+            { title: 'Sent', className: 'nowrap', dataIndex: 'sentDate', render: dateTime },
             { title: 'Title', dataIndex: 'title', render: (t: string) => <b>{t}</b> },
             {
               title: 'Message',
@@ -292,26 +295,31 @@ export function NotificationsPage() {
             },
             {
               title: '',
+              className: 'nowrap',
               align: 'right',
               render: (_, n) => (
                 <Space>
-                  <Button type="text" icon={<EditOutlined />} aria-label="Edit" onClick={() => setEditing(n)} />
-                  <Button
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    aria-label="Delete"
-                    onClick={() =>
-                      confirm({
-                        title: `Delete “${n.title}”?`,
-                        content: `It disappears for all ${count(n.recipients)} recipient(s).`,
-                        okText: 'Delete',
-                        danger: true,
-                        done: 'Notification deleted',
-                        action: () => remove.mutateAsync(n.id),
-                      })
-                    }
-                  />
+                  <Tooltip title={'Edit'}>
+                    <Button type="text" icon={<EditOutlined />} aria-label="Edit" onClick={() => setEditing(n)} />
+                  </Tooltip>
+                  <Tooltip title={'Delete'}>
+                    <Button
+                      type="text"
+                      danger
+                      icon={<DeleteOutlined />}
+                      aria-label="Delete"
+                      onClick={() =>
+                        confirm({
+                          title: `Delete “${n.title}”?`,
+                          content: `It disappears for all ${count(n.recipients)} recipient(s).`,
+                          okText: 'Delete',
+                          danger: true,
+                          done: 'Notification deleted',
+                          action: () => remove.mutateAsync(n.id),
+                        })
+                      }
+                    />
+                  </Tooltip>
                 </Space>
               ),
             },
@@ -385,14 +393,58 @@ interface SupportRequest {
   customerName: string | null;
   customerMobile: string | null;
   /** who sent it: a customer (app), a shop (shop app) or an agent */
-  sender?: { type: 'customer' | 'shop' | 'agent'; id: number; name: string | null; mobile: string | null };
+  sender?: {
+    type: 'customer' | 'shop' | 'agent';
+    id: number;
+    name: string | null;
+    mobile: string | null;
+    /** shop: its unique code; agent: referral code */
+    code?: string | null;
+    /** customer: the customer's agent */
+    agentName?: string | null;
+    agentCode?: string | null;
+    /** shop: where it is */
+    region?: string | null;
+    area?: string | null;
+  };
   message: string;
   createdAt: string;
   read: boolean;
 }
 
 const SENDER_LABEL = { customer: 'Customer', shop: 'Shop', agent: 'Agent' } as const;
-const SENDER_COLOR = { customer: undefined, shop: 'blue', agent: 'purple' } as const;
+const SENDER_COLOR = { customer: 'blue', shop: 'purple', agent: 'gold' } as const;
+
+/** Owner 2026-12-08: who sent a support request, clearly — customer (and their agent), shop or agent. */
+function SentBy({ s }: { s: SupportRequest }) {
+  const from = s.sender ?? {
+    type: 'customer' as const,
+    id: s.userId,
+    name: s.customerName,
+    mobile: s.customerMobile,
+  };
+  const details =
+    from.type === 'customer'
+      ? from.agentName
+        ? `Agent: ${from.agentName}${from.agentCode ? ` (${from.agentCode})` : ''}`
+        : 'No agent (admin customer)'
+      : from.type === 'shop'
+        ? [from.code ? `Code ${from.code}` : null, from.region, from.area].filter(Boolean).join(' · ')
+        : from.code
+          ? `Agent code ${from.code}`
+          : '';
+  return (
+    <div style={{ minWidth: 200 }}>
+      <Tag color={SENDER_COLOR[from.type]}>{SENDER_LABEL[from.type]}</Tag>
+      <b>{(from.type === 'shop' ? from.name?.replace(/ ([^)]*)$/, '') : from.name) ?? '—'}</b>{' '}
+      <span className="muted">#{from.id}</span>
+      <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+        <span className="tabular">{from.mobile ?? 'No mobile'}</span>
+        {details ? <> · {details}</> : null}
+      </div>
+    </div>
+  );
+}
 
 export function SupportPage() {
   const [filter, setFilter] = useState<'unread' | 'all'>('unread');
@@ -438,23 +490,8 @@ export function SupportPage() {
           query={{ unread: filter === 'unread' ? 'true' : undefined, sender: sender === 'all' ? undefined : sender }}
           emptyText={filter === 'unread' ? 'No unread messages.' : 'No messages yet'}
           columns={[
-            { title: 'Received', dataIndex: 'createdAt', render: dateTime },
-            {
-              title: 'From',
-              render: (_, s) => {
-                const from = s.sender ?? { type: 'customer' as const, id: s.userId, name: s.customerName, mobile: null };
-                return (
-                  <span>
-                    <Tag color={SENDER_COLOR[from.type]}>{SENDER_LABEL[from.type]}</Tag>
-                    {from.name ?? '—'} <span className="muted">#{from.id}</span>
-                  </span>
-                );
-              },
-            },
-            {
-              title: 'Mobile',
-              render: (_, s) => s.sender?.mobile ?? s.customerMobile ?? '—',
-            },
+            { title: 'Received', className: 'nowrap', dataIndex: 'createdAt', render: dateTime },
+            { title: 'Sent by', render: (_, s) => <SentBy s={s} /> },
             {
               title: 'Message',
               dataIndex: 'message',
@@ -462,6 +499,7 @@ export function SupportPage() {
             },
             {
               title: '',
+              className: 'nowrap',
               align: 'right',
               render: (_, s) =>
                 s.read ? (

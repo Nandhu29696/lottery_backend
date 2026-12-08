@@ -12,7 +12,7 @@ import { toCsv } from '../reports/reports.service.js';
 import { assignShopToAgent } from './agent-shop.service.js';
 import { deleteShopPriceOverride, listShopPriceOverrides, saveShopPriceOverride } from './shop-pricing.service.js';
 import { SUMMARY_GROUPS, shopBills, shopSalesSummary, shopTicketLines } from './shop-reports.service.js';
-import { deleteRegionOrArea, findArea, findRegion, listAreas, listRegions, listShops, registerShop, saveArea, saveRegion, SHOP_STATUS, updateShop, } from './shops.service.js';
+import { deleteRegionOrArea, deleteShop, findArea, findRegion, listAreas, listRegions, listShops, registerShop, saveArea, saveRegion, SHOP_STATUS, updateShop, } from './shops.service.js';
 /**
  * Plan P4 / S1 + S4: admin screens for shops — regions, areas, shop accounts
  * (activate / deactivate, device reset) and what every shop sold, won and owes.
@@ -180,6 +180,12 @@ documentRoutes('Shops', [
         body: shopPatch,
     },
     {
+        method: 'delete',
+        path: '/api/v1/admin/shops/{id}',
+        summary: 'Delete a shop that never sold (a wrong or test registration); a shop with sales is refused (409 SHOP_HAS_SALES) and can only be deactivated',
+        params: idParam,
+    },
+    {
         method: 'patch',
         path: '/api/v1/admin/shops/{id}/agent',
         summary: 'Assign one shop to an agent, or unassign it',
@@ -269,6 +275,10 @@ shopAdminRouter.patch('/admin/shops/:id', ...adminArea, async (req, res) => {
     const { id } = validate(idParam, req.params);
     const { deviceId, ...rest } = validate(shopPatch, req.body);
     sendOk(res, await updateShop(principalOf(req), id, { ...rest, ...(deviceId ? { resetDevice: deviceId } : {}) }));
+});
+shopAdminRouter.delete('/admin/shops/:id', ...adminArea, async (req, res) => {
+    const { id } = validate(idParam, req.params);
+    sendOk(res, await deleteShop(principalOf(req), id));
 });
 shopAdminRouter.patch('/admin/shops/:id/agent', ...adminArea, async (req, res) => {
     const { id } = validate(idParam, req.params);

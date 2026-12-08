@@ -9,6 +9,7 @@ import { can } from '../../auth/identity';
 import { FormModal, fromDate, PageHeader } from '../../components/common';
 import { count, date, money, time } from '../../lib/format';
 import { AmountInput } from '../games/PriceTablesPage';
+import { clientPaging } from '../../components/paging';
 
 interface Agent {
   id: number;
@@ -70,7 +71,7 @@ export function AgentPayoutsPage() {
             dataSource={[...(agents.data?.data ?? [])].sort(
               (a, b) => Number(b.commissionBalance) - Number(a.commissionBalance),
             )}
-            pagination={{ pageSize: 10, hideOnSinglePage: true }}
+            pagination={clientPaging}
             columns={[
               {
                 title: 'Agent',
@@ -90,6 +91,7 @@ export function AgentPayoutsPage() {
               },
               {
                 title: '',
+                className: 'nowrap',
                 align: 'right',
                 render: (_, a) =>
                   canPay ? (
@@ -134,10 +136,10 @@ export function AgentPayoutsPage() {
             size="middle"
             loading={payouts.isLoading}
             dataSource={payouts.data?.data.payouts ?? []}
-            pagination={{ pageSize: 15, hideOnSinglePage: true }}
+            pagination={clientPaging}
             locale={{ emptyText: 'No payouts in these dates' }}
             columns={[
-              { title: 'Date', render: (_, p) => `${date(p.date)} ${time(p.time)}` },
+              { title: 'Date', className: 'nowrap', render: (_, p) => `${date(p.date)} ${time(p.time)}` },
               { title: 'Agent', dataIndex: 'agentName' },
               {
                 title: 'Paid',

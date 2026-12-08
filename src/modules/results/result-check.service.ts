@@ -44,6 +44,27 @@ async function ticketLines(kind: DrawKind, drawId: number) {
   return Number(customer?.n ?? 0) + Number(shop?.n ?? 0);
 }
 
+/**
+ * "What if this number wins" (owner 2026-12-08): the payout figures of a number at any
+ * time, before the draw too. Read-only: nothing is recorded and no rule of the publish
+ * is run (draw time, result source, official reference), so it can never be used to
+ * declare — declaring still needs the check above.
+ */
+export async function whatIfResult(kind: DrawKind, drawId: number, value: string | KuberaNumbers) {
+  const stored = valueOf(kind, value as string | Record<string, string>);
+  const [payout, shop, lines] = await Promise.all([
+    previewResult(kind, drawId, value),
+    previewShopLines(kind, drawId, kind === 'digits' ? (value as string) : stored, db),
+    ticketLines(kind, drawId),
+  ]);
+  return {
+    ...payout,
+    ticketLines: lines,
+    shops: { totalWinnings: shop.shopWinnings, winningLines: shop.shopWinningLines, largestLine: shop.largestShopLine },
+    totalPayout: legacyMoney(payout.totalWinnings).plus(legacyMoney(shop.shopWinnings)).toFixed(2),
+  };
+}
+
 export async function checkResult(
   kind: DrawKind,
   drawId: number,
