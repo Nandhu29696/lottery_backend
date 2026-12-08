@@ -276,6 +276,10 @@ export async function listShops(filter, offset, limit) {
         base.where('s.area_id', filter.areaId);
     if (filter.status !== undefined)
         base.where('s.status', filter.status);
+    if ((filter.archived ?? 'hide') === 'hide')
+        base.whereNull('s.archived_at');
+    else if (filter.archived === 'only')
+        base.whereNotNull('s.archived_at');
     if (filter.q) {
         const like = `%${filter.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
         base.where((w) => w.where('s.shop_name', 'like', like).orWhere('s.mobile', 'like', like).orWhere('s.unique_name', 'like', like));
@@ -283,7 +287,7 @@ export async function listShops(filter, offset, limit) {
     const total = Number((await base.clone().count({ n: '*' }).first())?.n ?? 0);
     const rows = await base
         .clone()
-        .select('s.id', 's.shop_name as shopName', 's.mobile', 's.unique_name as uniqueName', 's.region_id as regionId', 'r.name as regionName', 's.area_id as areaId', 'a.name as areaName', 'owner.agent_id as agentId', 'agent.name as agentName', 's.status', 's.status_reason as statusReason', 's.created_at as createdAt', 's.last_login_at as lastLoginAt', 's.legacy_id as legacyId')
+        .select('s.id', 's.shop_name as shopName', 's.mobile', 's.unique_name as uniqueName', 's.region_id as regionId', 'r.name as regionName', 's.area_id as areaId', 'a.name as areaName', 'owner.agent_id as agentId', 'agent.name as agentName', 's.status', 's.status_reason as statusReason', 's.created_at as createdAt', 's.last_login_at as lastLoginAt', 's.legacy_id as legacyId', 's.archived_at as archivedAt')
         .orderBy('s.id', 'desc')
         .offset(offset)
         .limit(limit);
@@ -297,6 +301,19 @@ export async function listShops(filter, offset, limit) {
  * approval entry, result-message addresses); messages already sent, support requests
  * and the audit log are kept as history. The mobile and unique name become free again.
  */
+const many = (n, one, more) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : more}`;
+/** owner 2026-12-08 (option A): say what blocks the delete, and what to do instead. */
+function salesBlockMessage(name, [bills = 0, digitLines = 0, kuberaLines = 0, historyLines = 0]) {
+    const parts = [];
+    if (bills > 0)
+        parts.push(many(bills, 'bill', 'bills'));
+    if (digitLines + kuberaLines > 0)
+        parts.push(many(digitLines + kuberaLines, 'ticket', 'tickets'));
+    if (historyLines > 0)
+        parts.push(`${many(historyLines, 'ticket', 'tickets')} from the old shop system`);
+    const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
+    return `${name} cannot be deleted because it has sales: ${list}. These must stay in the reports. Archive the shop to hide it from the lists, or deactivate it to stop sales.`;
+}
 export async function deleteShop(actor, id) {
     return withTransaction(async (trx) => {
         const shop = await trx('api_shops').where('id', id).forUpdate().first();
@@ -304,7 +321,7 @@ export async function deleteShop(actor, id) {
             throw notFound('Shop not found');
         const counts = await Promise.all(['api_shop_bills', 'api_shop_digit_lines', 'api_shop_kubera_lines', 'api_shop_history_lines'].map(async (table) => Number((await trx(table).where('shop_id', id).count({ n: '*' }).first())?.n ?? 0)));
         if (counts.some((n) => n > 0)) {
-            throw new AppError(409, 'SHOP_HAS_SALES', 'This shop has sales, so it cannot be deleted; deactivate it instead', {
+            throw new AppError(409, 'SHOP_HAS_SALES', salesBlockMessage(shop.shop_name, counts), {
                 bills: counts[0],
                 digitLines: counts[1],
                 kuberaLines: counts[2],
@@ -330,6 +347,9 @@ export async function updateShop(actor, id, input) {
         const before = await trx('api_shops').where('id', id).forUpdate().first();
         if (!before)
             throw notFound('Shop not found');
+        if (before.archived_at && input.status === SHOP_STATUS.ACTIVE) {
+            throw new AppError(409, 'SHOP_ARCHIVED', 'This shop is archived. Restore it before activating it.');
+        }
         const regionId = input.regionId ?? before.region_id;
         const areaId = input.areaId ?? before.area_id;
         if (input.regionId !== undefined || input.areaId !== undefined) {
@@ -375,6 +395,58 @@ export async function updateShop(actor, id, input) {
             after: input.resetDevice !== undefined ? { ...input, resetDevice: '(new device id)' } : input,
         }, trx);
         return { id, action };
+    });
+}
+/**
+ * Archive a shop (owner 2026-12-08, option C): it leaves the shop list, the shop
+ * dropdowns and the agent's shop list, and it is deactivated so it cannot sign in or
+ * sell. Its bills, tickets and old-system history stay in every report. Restore
+ * brings it back to the lists as a not-active shop; activating it is a separate step.
+ */
+export async function setShopArchived(actor, id, archive, reason) {
+    return withTransaction(async (trx) => {
+        const before = await trx('api_shops').where('id', id).forUpdate().first();
+        if (!before)
+            throw notFound('Shop not found');
+        const archived = Boolean(before.archived_at);
+        if (archived === archive) {
+            throw new AppError(409, archive ? 'SHOP_ALREADY_ARCHIVED' : 'SHOP_NOT_ARCHIVED', archive ? 'This shop is already archived' : 'This shop is not archived');
+        }
+        const now = currentDateTime();
+        const change = archive
+            ? {
+                archived_at: now,
+                archived_by_type: actor.type,
+                archived_by_id: String(actor.id),
+                status: SHOP_STATUS.INACTIVE,
+                ...(reason !== undefined ? { status_reason: reason } : {}),
+                updated_at: now,
+            }
+            : { archived_at: null, archived_by_type: null, archived_by_id: null, updated_at: now };
+        await trx('api_shops').where('id', id).update(change);
+        if (archive) {
+            await trx('api_refresh_tokens')
+                .where({ subject_type: 'shop', subject_id: String(id) })
+                .delete();
+        }
+        const action = archive ? 'shop.archive' : 'shop.restore';
+        await auditRepository.record({
+            ...actorOf(actor),
+            action,
+            entityType: 'api_shops',
+            entityId: id,
+            before: { status: before.status, statusReason: before.status_reason, archivedAt: before.archived_at ?? null },
+            after: archive
+                ? { status: SHOP_STATUS.INACTIVE, archivedAt: now, reason: reason ?? null }
+                : { archivedAt: null },
+        }, trx);
+        logActivity({ action, entity: { type: 'api_shops', id } });
+        return {
+            id,
+            archived: archive,
+            archivedAt: archive ? now : null,
+            status: archive ? SHOP_STATUS.INACTIVE : before.status,
+        };
     });
 }
 //# sourceMappingURL=shops.service.js.map

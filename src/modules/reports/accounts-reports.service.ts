@@ -51,6 +51,18 @@ interface SumRow {
 
 const money = (value: Money) => value.toFixed(2);
 
+/**
+ * Price of one ticket and the line total. Customer digit lines (1D–4D) keep the
+ * price of one ticket in `amount`; customer Kubera lines and all shop lines keep
+ * the line total. `amount` itself is returned unchanged.
+ */
+export function lineMoney(kind: 'unit' | 'total' | Game, amount: Money, count: number) {
+  const perTicket = kind === 'digits' || kind === 'unit';
+  const total = perTicket ? amount.times(count) : amount;
+  const unit = perTicket || count <= 0 ? amount : amount.div(count);
+  return { unitPrice: money(unit), lineTotal: money(total) };
+}
+
 /** count, sales, winnings and balance (sales − winnings) of a summed row. */
 function figures(row: SumRow | undefined) {
   const sales = legacyMoney(row?.sales);
@@ -265,6 +277,9 @@ export async function customerTickets(
         ...(game === 'digits' ? { tierName: ((r.tier_name as string | null) ?? '').trim() || null } : {}),
         count: Number(r.count),
         amount: money(legacyMoney(r.amount as string | null)),
+        // owner 2026-12-08: digit lines store the price of one ticket, Kubera lines the line total;
+        // both figures are given so every screen can show what the line cost
+        ...lineMoney(game, legacyMoney(r.amount as string | null), Number(r.count)),
         winnings: money(winnings),
         status: (winnings.gt(0) ? 'won' : Number(r.declared) ? 'lost' : 'waiting') as TicketStatus,
         boughtAt: time(r.created_at),

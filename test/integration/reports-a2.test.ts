@@ -235,6 +235,20 @@ describe.skipIf(!database.ok)('Phase A2: account reports, agent transactions, au
     const kubera = await api(`/admin/reports/kubera-ticket-lines?${range}`);
     expect(kubera.status).toBe(200);
     expect(kubera.body.data.rows[0]).toMatchObject({ drawId: ids.kuberaDraw, number: '7', count: 4 });
+    // line total (owner 2026-12-08): digit lines keep the price of one ticket, Kubera lines the total
+    for (const r of rows as unknown as { count: number; amount: string; unitPrice: string; lineTotal: string }[]) {
+      expect(r.unitPrice).toBe(r.amount);
+      expect(r.lineTotal).toBe((Number(r.amount) * r.count).toFixed(2));
+    }
+    for (const r of kubera.body.data.rows as {
+      count: number;
+      amount: string;
+      unitPrice: string;
+      lineTotal: string;
+    }[]) {
+      expect(r.lineTotal).toBe(r.amount);
+      expect(r.unitPrice).toBe((Number(r.amount) / r.count).toFixed(2));
+    }
     expect((await api(`/admin/reports/digit-ticket-lines?${range}`, t.agent)).status).toBe(403);
   });
 
@@ -255,6 +269,34 @@ describe.skipIf(!database.ok)('Phase A2: account reports, agent transactions, au
     expect((await api(`/admin/reports/kubera-all-tickets?${range}`)).status).toBe(200);
     expect((await api(`/admin/reports/digit-all-tickets?${range}`, t.agent)).status).toBe(403);
     expect((await api(`/admin/reports/digit-all-tickets?${range}&page=200&limit=100`)).status).toBe(400);
+  });
+
+  it('ticket result filter and CSV downloads (owner 2026-12-08)', async () => {
+    const won = await api(`/admin/reports/digit-all-tickets?${range}&subCategoryId=7&status=won&limit=100`);
+    expect(won.status).toBe(200);
+    expect(won.body.data.rows.length).toBeGreaterThan(0);
+    for (const r of won.body.data.rows as { result: string; winnings: string }[]) {
+      expect(r.result).toBe('won');
+      expect(Number(r.winnings)).toBeGreaterThan(0);
+    }
+    const waiting = await api(`/admin/reports/digit-all-tickets?${range}&subCategoryId=7&status=waiting&limit=100`);
+    for (const r of waiting.body.data.rows as { result: string }[]) expect(r.result).toBe('waiting');
+    const all = await api(`/admin/reports/digit-all-tickets?${range}&subCategoryId=7&limit=100`);
+    const lost = await api(`/admin/reports/digit-all-tickets?${range}&subCategoryId=7&status=lost&limit=100`);
+    expect(won.body.meta.total + waiting.body.meta.total + lost.body.meta.total).toBe(all.body.meta.total);
+
+    const lines = await api(`/admin/reports/digit-ticket-lines?${range}&subCategoryId=7&format=csv`);
+    expect(lines.status).toBe(200);
+    expect(lines.headers['content-type']).toContain('text/csv');
+    const [header, ...body] = lines.text.trim().split('\r\n');
+    expect(header).toContain('Source');
+    expect(header).toContain('Agent code');
+    expect(header).toContain('Tickets,Price per ticket,Line total,Winnings');
+    expect(body.length).toBe(all.body.data.parts.customers);
+    expect(body[0]).toContain('Customer');
+    const allCsv = await api(`/admin/reports/digit-all-tickets?${range}&subCategoryId=7&format=csv`);
+    expect(allCsv.headers['content-type']).toContain('text/csv');
+    expect(allCsv.text.trim().split('\r\n').length - 1).toBe(all.body.meta.total);
   });
 
   it('history per agent: customers without agent (NULL or 0) are one "Admin" row', async () => {

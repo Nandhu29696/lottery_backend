@@ -2,7 +2,13 @@ import { badRequest } from '../../common/errors.js';
 import { legacyMoney } from '../../common/money.js';
 import { pageMeta, toOffset, type Pagination } from '../../common/pagination.js';
 import { shopAgents, shopTicketLines, shopTicketTotals } from '../shops/shop-reports.service.js';
-import { customerTickets, type Game, type ReportFilter } from './accounts-reports.service.js';
+import {
+  customerTickets,
+  lineMoney,
+  type Game,
+  type ReportFilter,
+  type TicketStatus,
+} from './accounts-reports.service.js';
 
 /**
  * Owner 2026-12-08: one list of every ticket of a game, customers and shops
@@ -39,6 +45,10 @@ export interface AllTicketRow {
   number: string;
   count: number;
   amount: string;
+  /** price of one ticket */
+  unitPrice: string;
+  /** what the line cost: tickets × price */
+  lineTotal: string;
   winnings: string;
   result: 'won' | 'lost' | 'waiting';
   boughtAt: string | null;
@@ -50,10 +60,20 @@ export const ALL_TICKETS_MAX_DEPTH = 10_000;
 const text = (v: unknown) => (v === null || v === undefined ? null : String(v));
 const fixed = (v: unknown) => legacyMoney(v).toFixed(2);
 
-export async function allTickets(game: Game, filter: ReportFilter, page: Pagination, withShops: boolean) {
-  const { offset, limit } = toOffset(page);
+/** CSV downloads read at most this many rows of each part. */
+export const ALL_TICKETS_CSV_ROWS = 50_000;
+
+export async function allTickets(
+  game: Game,
+  filter: ReportFilter,
+  page: Pagination | null,
+  withShops: boolean,
+  status?: TicketStatus,
+) {
+  // page null = every row (CSV), up to ALL_TICKETS_CSV_ROWS of each part
+  const { offset, limit } = page ? toOffset(page) : { offset: 0, limit: ALL_TICKETS_CSV_ROWS };
   const depth = offset + limit;
-  if (depth > ALL_TICKETS_MAX_DEPTH) {
+  if (page && depth > ALL_TICKETS_MAX_DEPTH) {
     throw badRequest(`Only the newest ${ALL_TICKETS_MAX_DEPTH} tickets can be paged here; narrow the dates or filters`);
   }
   const includeShops = withShops && !filter.userId && filter.agentId !== 0;
@@ -64,10 +84,11 @@ export async function allTickets(game: Game, filter: ReportFilter, page: Paginat
     agentId: filter.agentId || undefined,
     subCategoryId: filter.subCategoryId,
     drawId: filter.drawId,
+    status,
   };
 
   const [customers, shops, shopTotals] = await Promise.all([
-    customerTickets(game, filter, { page: 1, limit: depth }),
+    customerTickets(game, filter, page ? { page: 1, limit: depth } : null, status),
     includeShops ? shopTicketLines(shopFilter, 0, depth) : Promise.resolve({ total: 0, rows: [] }),
     includeShops ? shopTicketTotals(shopFilter) : Promise.resolve(null),
   ]);
@@ -95,6 +116,8 @@ export async function allTickets(game: Game, filter: ReportFilter, page: Paginat
       number: r.number,
       count: r.count,
       amount: r.amount,
+      unitPrice: r.unitPrice,
+      lineTotal: r.lineTotal,
       winnings: r.winnings,
       result: r.status,
       boughtAt: r.boughtAt,
@@ -122,6 +145,7 @@ export async function allTickets(game: Game, filter: ReportFilter, page: Paginat
         number: String(r.number),
         count: Number(r.count),
         amount: fixed(r.amount),
+        ...lineMoney('total', legacyMoney(r.amount), Number(r.count)),
         winnings: fixed(r.winnings),
         result: r.result === 'not_won' ? 'lost' : (r.result as 'won' | 'waiting'),
         boughtAt: text(r.soldAt),
@@ -136,7 +160,8 @@ export async function allTickets(game: Game, filter: ReportFilter, page: Paginat
 
   const sales = legacyMoney(customers.totals.sales).plus(shopTotals?.sales ?? 0);
   const winnings = legacyMoney(customers.totals.winnings).plus(shopTotals?.winnings ?? 0);
-  const total = (customers.meta?.total ?? 0) + shops.total;
+  const customerTotal = customers.meta?.total ?? customers.rows.length;
+  const total = customerTotal + shops.total;
   return {
     rows: merged.slice(offset, depth),
     totals: {
@@ -146,10 +171,10 @@ export async function allTickets(game: Game, filter: ReportFilter, page: Paginat
       balance: sales.minus(winnings).toFixed(2),
     },
     parts: {
-      customers: customers.meta?.total ?? 0,
+      customers: customerTotal,
       shops: shops.total,
       shopsIncluded: includeShops,
     },
-    meta: pageMeta(page, total),
+    meta: page ? pageMeta(page, total) : undefined,
   };
 }

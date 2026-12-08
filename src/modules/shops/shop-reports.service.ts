@@ -584,8 +584,22 @@ async function distinctBills(f: ShopReportFilter) {
 }
 
 /** Ticket lines of shops (one game), newest first, with result status. */
+/** Owner 2026-12-08: ticket result filter (won / not won / waiting), as on the customer ticket lists. */
+export type ShopLineStatus = 'won' | 'lost' | 'waiting';
+
+/** Joins the draw result (alias res) and keeps the lines with the asked result. */
+function withResult(q: Knex.QueryBuilder, game: 'digits' | 'kubera', status?: ShopLineStatus) {
+  const results = game === 'digits' ? 'draw_results' : 'kubera_draw_results';
+  q.leftJoin(`${results} as res`, db.raw('res.game_name = CAST(dr.id AS CHAR)'));
+  const notWon = (w: Knex.QueryBuilder) => w.where('l.winning_amount', '<=', 0).orWhereNull('l.winning_amount');
+  if (status === 'won') q.where('l.winning_amount', '>', 0);
+  if (status === 'lost') q.where(notWon).whereNotNull('res.id');
+  if (status === 'waiting') q.where(notWon).whereNull('res.id');
+  return q;
+}
+
 export async function shopTicketLines(
-  f: ShopReportFilter & { game: 'digits' | 'kubera'; billNo?: string; drawId?: number },
+  f: ShopReportFilter & { game: 'digits' | 'kubera'; billNo?: string; drawId?: number; status?: ShopLineStatus },
   offset: number,
   limit: number,
 ) {
@@ -593,8 +607,7 @@ export async function shopTicketLines(
     .join('api_shop_bills as b', 'b.id', 'l.bill_id')
     .leftJoin('ticket_category as tc', db.raw('tc.id = dr.sub_category'));
   if (f.billNo) q.where('b.bill_no', f.billNo);
-  const results = f.game === 'digits' ? 'draw_results' : 'kubera_draw_results';
-  q.leftJoin(`${results} as res`, db.raw('res.game_name = CAST(dr.id AS CHAR)'));
+  withResult(q, f.game, f.status);
   const total = num(((await q.clone().count({ n: '*' }).first()) as { n?: number } | undefined)?.n);
   const rows = (await q
     .clone()
@@ -669,8 +682,8 @@ export async function shopBills(
 }
 
 /** Totals of shop ticket lines (one game) for the same filters as shopTicketLines. Owner 2026-12-08: All tickets view. */
-export async function shopTicketTotals(f: ShopReportFilter & { game: 'digits' | 'kubera' }) {
-  const row = (await linesOf(f.game, f)
+export async function shopTicketTotals(f: ShopReportFilter & { game: 'digits' | 'kubera'; status?: ShopLineStatus }) {
+  const row = (await withResult(linesOf(f.game, f), f.game, f.status)
     .select(
       db.raw('COALESCE(SUM(l.count), 0) AS count'),
       db.raw('COALESCE(SUM(l.amount), 0) AS sales'),

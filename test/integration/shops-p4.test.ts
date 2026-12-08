@@ -493,6 +493,10 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     for (const r of shopRows) {
       expect(r.shopCode).toBeTruthy();
       expect(r.billNo).toBeTruthy();
+      // shop lines keep the line total in amount (owner 2026-12-08: line total shown)
+      const m = r as unknown as { count: number; amount: string; unitPrice: string; lineTotal: string };
+      expect(m.lineTotal).toBe(m.amount);
+      expect(m.unitPrice).toBe((Number(m.amount) / m.count).toFixed(2));
     }
     const times = rows.map((r) => r.boughtAt);
     expect([...times].sort().reverse()).toEqual(times);
@@ -503,6 +507,18 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     );
     expect(oneCustomer.body.data.parts).toMatchObject({ shops: 0, shopsIncluded: false });
     expect(oneCustomer.body.meta.total).toBe(0);
+
+    // result filter on shop lines (owner 2026-12-08): the not-won AB line, and won + lost + waiting = all
+    const shopUrl = `/admin/shop-reports/tickets?from=${DAY}&to=${DAY}&shopId=${ids.shop}&game=digits`;
+    const counts = await Promise.all(
+      ['', '&status=won', '&status=lost', '&status=waiting'].map(
+        async (s) => (await api('get', shopUrl + s)).body.meta.total as number,
+      ),
+    );
+    expect(counts[1] + counts[2] + counts[3]).toBe(counts[0]);
+    const lostLines = (await api('get', `${shopUrl}&status=lost`)).body.data as { position: string; result: string }[];
+    expect(lostLines.map((l) => l.position)).toContain('AB');
+    for (const l of lostLines) expect(l.result).toBe('not_won');
   });
 
   it('reports: totals per area and region, a lottery filter and a game type / tier split (PHP Shop Payments / Accounts)', async () => {
@@ -760,6 +776,9 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     const refused = await api('delete', `/admin/shops/${ids.shop}`);
     expect(refused.status).toBe(409);
     expect(refused.body.error.code).toBe('SHOP_HAS_SALES');
+    // option A: the message names what blocks the delete and what to do instead
+    expect(refused.body.error.message).toMatch(/cannot be deleted because it has sales: .*\d+ (bill|ticket)/);
+    expect(refused.body.error.message).toMatch(/Archive the shop/);
     expect(await db('api_shops').where('id', ids.shop).first()).toBeTruthy();
 
     const mobile = '6300000096';
@@ -797,6 +816,59 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     } finally {
       await db('api_shop_price_overrides').where({ scope_type: 'shop', scope_id: unused }).delete();
       await db('api_shops').where('id', unused).delete();
+    }
+  });
+
+  it('archive (owner 2026-12-08, option C): hidden from lists, signed out and kept in reports; restore brings it back', async () => {
+    const before = await db('api_shops').where('id', ids.shop).first();
+    const listed = async (query: string) =>
+      ((await api('get', `/admin/shops?limit=100&q=ZQ9${query}`)).body.data as { id: number }[]).map((r) => r.id);
+    try {
+      await api('patch', `/admin/shops/${ids.shop}`).send({ status: 1 });
+      const archived = await api('post', `/admin/shops/${ids.shop}/archive`).send({ reason: 'Closed' });
+      expect(archived.status).toBe(200);
+      expect(archived.body.data).toMatchObject({ id: ids.shop, archived: true, status: 0 });
+      expect((await api('post', `/admin/shops/${ids.shop}/archive`).send({})).body.error.code).toBe(
+        'SHOP_ALREADY_ARCHIVED',
+      );
+
+      expect(await listed('')).not.toContain(ids.shop);
+      expect(await listed('&archived=only')).toContain(ids.shop);
+      expect(await listed('&archived=all')).toContain(ids.shop);
+      expect(
+        (await request(app).post('/api/v1/auth/shop/login').send({ mobile: MOBILE, deviceId: DEVICE })).status,
+      ).toBe(403);
+      const activate = await api('patch', `/admin/shops/${ids.shop}`).send({ status: 1 });
+      expect(activate.status).toBe(409);
+      expect(activate.body.error.code).toBe('SHOP_ARCHIVED');
+      // its sales stay in the shop reports
+      const report = await api(
+        'get',
+        `/admin/shop-reports/tickets?from=${DAY}&to=${DAY}&shopId=${ids.shop}&game=digits`,
+      );
+      expect(report.status).toBe(200);
+      expect(report.body.data.length).toBeGreaterThan(0);
+
+      const restored = await api('post', `/admin/shops/${ids.shop}/restore`);
+      expect(restored.status).toBe(200);
+      expect(restored.body.data).toMatchObject({ archived: false, archivedAt: null, status: 0 });
+      expect(await listed('')).toContain(ids.shop);
+      expect((await api('post', `/admin/shops/${ids.shop}/restore`)).body.error.code).toBe('SHOP_NOT_ARCHIVED');
+      expect((await api('patch', `/admin/shops/${ids.shop}`).send({ status: 1 })).status).toBe(200);
+
+      const actions = (await db('api_audit_log')
+        .where({ entity_type: 'api_shops', entity_id: String(ids.shop) })
+        .whereIn('action', ['shop.archive', 'shop.restore'])
+        .pluck('action')) as string[];
+      expect(actions).toEqual(expect.arrayContaining(['shop.archive', 'shop.restore']));
+    } finally {
+      await db('api_shops').where('id', ids.shop).update({
+        archived_at: null,
+        archived_by_type: null,
+        archived_by_id: null,
+        status: before.status,
+        status_reason: before.status_reason,
+      });
     }
   });
 });

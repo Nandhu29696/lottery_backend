@@ -150,6 +150,8 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | PATCH | `/admin/shops/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | PATCH | `/admin/shops/:id/agent` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | DELETE | `/admin/shops/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| POST | `/admin/shops/:id/archive` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| POST | `/admin/shops/:id/restore` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/shop-price-overrides` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/shop-price-overrides` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | DELETE | `/admin/shop-price-overrides/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |

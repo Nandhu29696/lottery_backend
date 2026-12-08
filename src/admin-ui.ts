@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { env } from './config/env.js';
@@ -65,20 +65,40 @@ export function mountAdminUi(app: Express): boolean {
     logger.info({ dir }, 'admin panel not built (npm run build:admin) — / is not served');
     return false;
   }
-  // Settings the page needs, put into a <meta> tag (no inline script under the CSP).
-  const indexHtml = readFileSync(indexFile, 'utf8').replace(
-    '__CHAKRA_IDLE_MINUTES__',
-    String(env.ADMIN_UI_IDLE_MINUTES),
-  );
+  const assetsDir = path.join(dir, 'assets');
+  // The page and the list of compressed files are read again when index.html changes:
+  // a panel rebuild while the server runs gives new file names, and an old page would
+  // ask for files that no longer exist (CSS 404 / wrong MIME type in the browser).
+  // While a rebuild has removed index.html for a moment, the last good copy is kept.
+  let built = { mtime: -1, indexHtml: '', compressed: new Set<string>() };
+  const current = () => {
+    try {
+      const mtime = statSync(indexFile).mtimeMs;
+      if (mtime !== built.mtime) {
+        built = {
+          mtime,
+          // Settings the page needs, put into a <meta> tag (no inline script under the CSP).
+          indexHtml: readFileSync(indexFile, 'utf8').replace(
+            '__CHAKRA_IDLE_MINUTES__',
+            String(env.ADMIN_UI_IDLE_MINUTES),
+          ),
+          // Compressed copies written by the panel build (.br / .gz next to each hashed file).
+          // Only names found here are served this way — never a path from the request.
+          compressed: new Set(existsSync(assetsDir) ? readdirSync(assetsDir) : []),
+        };
+      }
+    } catch (error) {
+      if (built.mtime < 0) throw error;
+    }
+    return built;
+  };
+  current();
   const reserved = reservedPrefixes();
   const isReserved = (p: string) => reserved.some((r) => p === r || p.startsWith(`${r}/`));
 
-  // Compressed copies written by the panel build (.br / .gz next to each hashed file).
-  // Only names found here at start-up are served this way — never a path from the request.
-  const assetsDir = path.join(dir, 'assets');
-  const compressed = new Set(existsSync(assetsDir) ? readdirSync(assetsDir) : []);
   app.get(/^\/assets\/[\w.-]+\.(?:js|css)$/, (req: Request, res: Response, next: NextFunction) => {
     const name = path.basename(req.path);
+    const { compressed } = current();
     const encoding = (['br', 'gzip'] as const).find(
       (e) => compressed.has(`${name}.${e === 'br' ? 'br' : 'gz'}`) && req.acceptsEncodings(e) === e,
     );
@@ -119,7 +139,7 @@ export function mountAdminUi(app: Express): boolean {
     }
     securityHeaders(res);
     res.setHeader('Cache-Control', 'no-cache');
-    res.type('html').send(indexHtml);
+    res.type('html').send(current().indexHtml);
   });
 
   logger.info({ dir }, 'admin panel served at /');

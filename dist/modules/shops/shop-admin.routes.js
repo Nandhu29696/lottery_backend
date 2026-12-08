@@ -12,7 +12,7 @@ import { toCsv } from '../reports/reports.service.js';
 import { assignShopToAgent } from './agent-shop.service.js';
 import { deleteShopPriceOverride, listShopPriceOverrides, saveShopPriceOverride } from './shop-pricing.service.js';
 import { SUMMARY_GROUPS, shopBills, shopSalesSummary, shopTicketLines } from './shop-reports.service.js';
-import { deleteRegionOrArea, deleteShop, findArea, findRegion, listAreas, listRegions, listShops, registerShop, saveArea, saveRegion, SHOP_STATUS, updateShop, } from './shops.service.js';
+import { deleteRegionOrArea, deleteShop, setShopArchived, findArea, findRegion, listAreas, listRegions, listShops, registerShop, saveArea, saveRegion, SHOP_STATUS, updateShop, } from './shops.service.js';
 /**
  * Plan P4 / S1 + S4: admin screens for shops — regions, areas, shop accounts
  * (activate / deactivate, device reset) and what every shop sold, won and owes.
@@ -66,7 +66,12 @@ const listQuery = paginationQuery.extend({
     regionId: z.coerce.number().int().positive().optional(),
     areaId: z.coerce.number().int().positive().optional(),
     status: status.optional(),
+    archived: z
+        .enum(['hide', 'only', 'all'])
+        .default('hide')
+        .openapi({ description: 'Archived shops: hide (default), only, or all' }),
 });
+const archiveBody = z.object({ reason: z.string().trim().max(200).nullable().optional() });
 const areaQuery = z.object({ regionId: z.coerce.number().int().positive().optional() });
 const MAX_RANGE_DAYS = 366;
 const reportBase = z.object({
@@ -101,6 +106,7 @@ const ticketsQuery = reportBase.merge(paginationQuery).extend({
     game: z.enum(['digits', 'kubera']).default('digits'),
     billNo: z.string().trim().max(32).optional(),
     drawId: z.coerce.number().int().positive().optional(),
+    status: z.enum(['won', 'lost', 'waiting']).optional(),
 });
 const billsQuery = reportBase
     .omit({ subCategoryId: true })
@@ -182,7 +188,20 @@ documentRoutes('Shops', [
     {
         method: 'delete',
         path: '/api/v1/admin/shops/{id}',
-        summary: 'Delete a shop that never sold (a wrong or test registration); a shop with sales is refused (409 SHOP_HAS_SALES) and can only be deactivated',
+        summary: 'Delete a shop that never sold (a wrong or test registration); a shop with sales is refused (409 SHOP_HAS_SALES, the message names what blocks it) and can be archived or deactivated instead',
+        params: idParam,
+    },
+    {
+        method: 'post',
+        path: '/api/v1/admin/shops/{id}/archive',
+        summary: 'Archive a shop: hidden from shop lists and dropdowns, deactivated and signed out; its sales stay in the reports',
+        params: idParam,
+        body: archiveBody,
+    },
+    {
+        method: 'post',
+        path: '/api/v1/admin/shops/{id}/restore',
+        summary: 'Restore an archived shop to the lists (it stays not active until activated)',
         params: idParam,
     },
     {
@@ -279,6 +298,15 @@ shopAdminRouter.patch('/admin/shops/:id', ...adminArea, async (req, res) => {
 shopAdminRouter.delete('/admin/shops/:id', ...adminArea, async (req, res) => {
     const { id } = validate(idParam, req.params);
     sendOk(res, await deleteShop(principalOf(req), id));
+});
+shopAdminRouter.post('/admin/shops/:id/archive', ...adminArea, async (req, res) => {
+    const { id } = validate(idParam, req.params);
+    const { reason } = validate(archiveBody, req.body ?? {});
+    sendOk(res, await setShopArchived(principalOf(req), id, true, reason));
+});
+shopAdminRouter.post('/admin/shops/:id/restore', ...adminArea, async (req, res) => {
+    const { id } = validate(idParam, req.params);
+    sendOk(res, await setShopArchived(principalOf(req), id, false));
 });
 shopAdminRouter.patch('/admin/shops/:id/agent', ...adminArea, async (req, res) => {
     const { id } = validate(idParam, req.params);

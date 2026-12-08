@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -38,6 +38,23 @@ describe('Phase A3: web panel at /', () => {
     // deep links work after a browser refresh
     expect((await page('/reports/tickets')).text).toContain('chakra-idle-minutes');
     expect((await page('/money/approvals?status=pending')).status).toBe(200);
+  });
+
+  it('a panel rebuild while the server runs is picked up without a restart (owner 2026-12-08)', async () => {
+    const indexFile = path.resolve(env.ADMIN_UI_DIR, 'index.html');
+    const original = readFileSync(indexFile, 'utf8');
+    try {
+      writeFileSync(indexFile, original.replace('</head>', '<meta name="rebuilt" content="yes"></head>'));
+      const later = new Date(Date.now() + 60_000);
+      utimesSync(indexFile, later, later);
+      const res = await page('/');
+      expect(res.status).toBe(200);
+      expect(res.text).toContain('name="rebuilt"');
+      expect(res.text).toContain('content="25"'); // settings still filled in
+    } finally {
+      writeFileSync(indexFile, original);
+    }
+    expect((await page('/')).text).not.toContain('name="rebuilt"');
   });
 
   it('serves built files with a long cache; never shadows the API, docs or health routes', async () => {

@@ -1,6 +1,7 @@
 import {
   CheckCircleFilled,
   ClockCircleOutlined,
+  InboxOutlined,
   CloseCircleOutlined,
   DeleteOutlined,
   DownloadOutlined,
@@ -77,6 +78,7 @@ interface Shop {
   statusReason: string | null;
   createdAt: string;
   lastLoginAt: string | null;
+  archivedAt?: string | null;
 }
 interface ShopAgent {
   id: number;
@@ -148,13 +150,24 @@ export function ShopsPage() {
   const confirm = useConfirm();
   const [q, setQ] = useState('');
   const [regionId, setRegionId] = useState<number | undefined>();
-  const [status, setStatus] = useState<number | undefined>();
+  // status filter: -1 all, 0 waiting / not active, 1 active, 'archived' archived shops (owner 2026-12-08)
+  const [status, setStatus] = useState<number | 'archived' | undefined>();
+  // owner 2026-12-08 (option A): remembered switch that hides not-active shops
+  const [hideInactive, setHideInactive] = useState(() => localStorage.getItem('shops.hideInactive') === '1');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const regions = useRegions();
+  const archivedView = status === 'archived';
   const shops = useApi<Shop[]>(
     '/admin/shops',
-    { q: q || undefined, regionId, status, page, limit },
+    {
+      q: q || undefined,
+      regionId,
+      status: archivedView ? undefined : hideInactive ? 1 : status,
+      archived: archivedView ? 'only' : undefined,
+      page,
+      limit,
+    },
     { placeholderData: (p) => p },
   );
   const agents = useApi<ShopAgent[]>(canEdit ? '/admin/shop-agents' : null, undefined, { staleTime: 60_000 });
@@ -194,15 +207,36 @@ export function ShopsPage() {
     });
 
   // owner 2026-12-08: only a shop that never sold can be deleted; the server refuses the others
+  // and its message says what blocks the delete
   const remove = (shop: Shop) =>
     confirm({
       title: `Delete ${shop.shopName}?`,
       content:
-        'Only a shop that never sold can be deleted, for example a wrong or test registration. Its account, prices and sign-in are removed and its mobile number and unique name can be registered again. A shop with sales cannot be deleted: deactivate it instead.',
+        'Only a shop that never sold can be deleted, for example a wrong or test registration. Its account, prices and sign-in are removed and its mobile number and unique name can be registered again. A shop with sales cannot be deleted: archive it to hide it from the lists, or deactivate it.',
       okText: 'Delete',
       danger: true,
       action: () => del(`/admin/shops/${shop.id}`).then(() => void shops.refetch()),
       done: 'Shop deleted',
+    });
+
+  // owner 2026-12-08 (option C): archive hides the shop from lists and dropdowns; its sales stay in the reports
+  const archive = (shop: Shop) =>
+    confirm({
+      title: `Archive ${shop.shopName}?`,
+      content:
+        'The shop is deactivated and signed out, and it no longer shows in the shop list, the shop dropdowns or its agent’s shop list. Its bills, tickets and old-system sales stay in every report. You can restore it from the “Archived” filter.',
+      okText: 'Archive',
+      danger: true,
+      action: () => post(`/admin/shops/${shop.id}/archive`, {}).then(() => void shops.refetch()),
+      done: 'Shop archived',
+    });
+  const restore = (shop: Shop) =>
+    confirm({
+      title: `Restore ${shop.shopName}?`,
+      content: 'The shop shows in the lists again as not active. Activate it when it should sell again.',
+      okText: 'Restore',
+      action: () => post(`/admin/shops/${shop.id}/restore`, {}).then(() => void shops.refetch()),
+      done: 'Shop restored',
     });
 
   return (
@@ -239,18 +273,34 @@ export function ShopsPage() {
             }}
             options={(regions.data?.data ?? []).map((r) => ({ value: r.id, label: r.name }))}
           />
-          <Segmented
+          <Segmented<number | string>
             value={status ?? -1}
             onChange={(v) => {
-              setStatus(v === -1 ? undefined : (v as number));
+              setStatus(v === -1 ? undefined : v === 'archived' ? 'archived' : (v as number));
               setPage(1);
             }}
             options={[
               { value: -1, label: 'All' },
-              { value: 0, label: 'Waiting / not active' },
+              { value: 0, label: 'Waiting / not active', disabled: hideInactive },
               { value: 1, label: 'Active' },
+              { value: 'archived', label: 'Archived' },
             ]}
           />
+          <Space size={6}>
+            <Switch
+              size="small"
+              checked={hideInactive}
+              disabled={archivedView}
+              onChange={(on) => {
+                setHideInactive(on);
+                localStorage.setItem('shops.hideInactive', on ? '1' : '0');
+                if (on && status === 0) setStatus(undefined);
+                setPage(1);
+              }}
+              aria-label="Hide inactive shops"
+            />
+            <span className={archivedView ? 'muted' : undefined}>Hide inactive shops</span>
+          </Space>
         </Space>
         {shops.error ? <ErrorAlert error={shops.error} /> : null}
         <Table<Shop>
@@ -269,7 +319,11 @@ export function ShopsPage() {
               setLimit(s);
             },
           }}
-          locale={{ emptyText: 'No shops yet. Shops register from the Sri Chakra app, or with “Register shop”.' }}
+          locale={{
+            emptyText: archivedView
+              ? 'No archived shops.'
+              : 'No shops yet. Shops register from the Sri Chakra app, or with “Register shop”.',
+          }}
           columns={[
             {
               title: 'Shop / mobile',
@@ -319,7 +373,14 @@ export function ShopsPage() {
             {
               title: 'Status',
               className: 'nowrap',
-              render: (_, s) => <StatusTag status={s.status} reason={s.statusReason} />,
+              render: (_, s) =>
+                s.archivedAt ? (
+                  <Tag icon={<InboxOutlined />} title={s.statusReason ?? undefined}>
+                    Archived {date(s.archivedAt)}
+                  </Tag>
+                ) : (
+                  <StatusTag status={s.status} reason={s.statusReason} />
+                ),
             },
             {
               title: 'Registered / last sign-in',
@@ -340,30 +401,48 @@ export function ShopsPage() {
                     align: 'right' as const,
                     fixed: 'right' as const,
                     className: 'nowrap',
-                    render: (_: unknown, s: Shop) => (
-                      <Space size={6} wrap={false}>
-                        <Button size="small" style={{ minWidth: 92 }} onClick={() => toggle(s)} danger={s.status === 1}>
-                          {s.status === 1 ? 'Deactivate' : 'Activate'}
+                    render: (_: unknown, s: Shop) =>
+                      s.archivedAt ? (
+                        <Button size="small" style={{ minWidth: 92 }} onClick={() => restore(s)}>
+                          Restore
                         </Button>
-                        <Tooltip title={`Edit ${s.shopName}`}>
+                      ) : (
+                        <Space size={6} wrap={false}>
                           <Button
                             size="small"
-                            icon={<EditOutlined />}
-                            aria-label={`Edit ${s.shopName}`}
-                            onClick={() => setEditing(s)}
-                          />
-                        </Tooltip>
-                        <Tooltip title={`Delete ${s.shopName}`}>
-                          <Button
-                            size="small"
-                            danger
-                            icon={<DeleteOutlined />}
-                            aria-label={`Delete ${s.shopName}`}
-                            onClick={() => remove(s)}
-                          />
-                        </Tooltip>
-                      </Space>
-                    ),
+                            style={{ minWidth: 92 }}
+                            onClick={() => toggle(s)}
+                            danger={s.status === 1}
+                          >
+                            {s.status === 1 ? 'Deactivate' : 'Activate'}
+                          </Button>
+                          <Tooltip title={`Edit ${s.shopName}`}>
+                            <Button
+                              size="small"
+                              icon={<EditOutlined />}
+                              aria-label={`Edit ${s.shopName}`}
+                              onClick={() => setEditing(s)}
+                            />
+                          </Tooltip>
+                          <Tooltip title={`Archive ${s.shopName}: hide it from lists, keep its sales in reports`}>
+                            <Button
+                              size="small"
+                              icon={<InboxOutlined />}
+                              aria-label={`Archive ${s.shopName}`}
+                              onClick={() => archive(s)}
+                            />
+                          </Tooltip>
+                          <Tooltip title={`Delete ${s.shopName} (only a shop that never sold)`}>
+                            <Button
+                              size="small"
+                              danger
+                              icon={<DeleteOutlined />}
+                              aria-label={`Delete ${s.shopName}`}
+                              onClick={() => remove(s)}
+                            />
+                          </Tooltip>
+                        </Space>
+                      ),
                   },
                 ]
               : []),

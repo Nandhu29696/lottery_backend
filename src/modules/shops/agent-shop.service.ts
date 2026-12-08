@@ -50,6 +50,7 @@ export async function listAssignedShops(agentId: number) {
     .leftJoin('api_shop_regions as r', 'r.id', 's.region_id')
     .leftJoin('api_shop_areas as a', 'a.id', 's.area_id')
     .where('x.agent_id', agentId)
+    .whereNull('s.archived_at') // owner 2026-12-08: archived shops leave the agent's list; reports keep them
     .select(
       's.id',
       's.shop_name as shopName',

@@ -2,15 +2,18 @@ import { badRequest } from '../../common/errors.js';
 import { legacyMoney } from '../../common/money.js';
 import { pageMeta, toOffset } from '../../common/pagination.js';
 import { shopAgents, shopTicketLines, shopTicketTotals } from '../shops/shop-reports.service.js';
-import { customerTickets } from './accounts-reports.service.js';
+import { customerTickets, lineMoney, } from './accounts-reports.service.js';
 /** Deepest row the merged list reads (page × limit); narrower filters are needed beyond it. */
 export const ALL_TICKETS_MAX_DEPTH = 10_000;
 const text = (v) => (v === null || v === undefined ? null : String(v));
 const fixed = (v) => legacyMoney(v).toFixed(2);
-export async function allTickets(game, filter, page, withShops) {
-    const { offset, limit } = toOffset(page);
+/** CSV downloads read at most this many rows of each part. */
+export const ALL_TICKETS_CSV_ROWS = 50_000;
+export async function allTickets(game, filter, page, withShops, status) {
+    // page null = every row (CSV), up to ALL_TICKETS_CSV_ROWS of each part
+    const { offset, limit } = page ? toOffset(page) : { offset: 0, limit: ALL_TICKETS_CSV_ROWS };
     const depth = offset + limit;
-    if (depth > ALL_TICKETS_MAX_DEPTH) {
+    if (page && depth > ALL_TICKETS_MAX_DEPTH) {
         throw badRequest(`Only the newest ${ALL_TICKETS_MAX_DEPTH} tickets can be paged here; narrow the dates or filters`);
     }
     const includeShops = withShops && !filter.userId && filter.agentId !== 0;
@@ -21,9 +24,10 @@ export async function allTickets(game, filter, page, withShops) {
         agentId: filter.agentId || undefined,
         subCategoryId: filter.subCategoryId,
         drawId: filter.drawId,
+        status,
     };
     const [customers, shops, shopTotals] = await Promise.all([
-        customerTickets(game, filter, { page: 1, limit: depth }),
+        customerTickets(game, filter, page ? { page: 1, limit: depth } : null, status),
         includeShops ? shopTicketLines(shopFilter, 0, depth) : Promise.resolve({ total: 0, rows: [] }),
         includeShops ? shopTicketTotals(shopFilter) : Promise.resolve(null),
     ]);
@@ -50,6 +54,8 @@ export async function allTickets(game, filter, page, withShops) {
             number: r.number,
             count: r.count,
             amount: r.amount,
+            unitPrice: r.unitPrice,
+            lineTotal: r.lineTotal,
             winnings: r.winnings,
             result: r.status,
             boughtAt: r.boughtAt,
@@ -77,6 +83,7 @@ export async function allTickets(game, filter, page, withShops) {
                 number: String(r.number),
                 count: Number(r.count),
                 amount: fixed(r.amount),
+                ...lineMoney('total', legacyMoney(r.amount), Number(r.count)),
                 winnings: fixed(r.winnings),
                 result: r.result === 'not_won' ? 'lost' : r.result,
                 boughtAt: text(r.soldAt),
@@ -87,7 +94,8 @@ export async function allTickets(game, filter, page, withShops) {
         (a.source === b.source ? b.id - a.id : a.source === 'shop' ? -1 : 1));
     const sales = legacyMoney(customers.totals.sales).plus(shopTotals?.sales ?? 0);
     const winnings = legacyMoney(customers.totals.winnings).plus(shopTotals?.winnings ?? 0);
-    const total = (customers.meta?.total ?? 0) + shops.total;
+    const customerTotal = customers.meta?.total ?? customers.rows.length;
+    const total = customerTotal + shops.total;
     return {
         rows: merged.slice(offset, depth),
         totals: {
@@ -97,11 +105,11 @@ export async function allTickets(game, filter, page, withShops) {
             balance: sales.minus(winnings).toFixed(2),
         },
         parts: {
-            customers: customers.meta?.total ?? 0,
+            customers: customerTotal,
             shops: shops.total,
             shopsIncluded: includeShops,
         },
-        meta: pageMeta(page, total),
+        meta: page ? pageMeta(page, total) : undefined,
     };
 }
 //# sourceMappingURL=all-tickets.service.js.map

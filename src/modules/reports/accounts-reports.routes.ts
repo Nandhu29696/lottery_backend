@@ -63,6 +63,78 @@ function checkedFilter(query: z.infer<typeof filterQuery>): ReportFilter {
   return { from, to, agentId, subCategoryId, drawId, userId };
 }
 
+/** One ticket line in the ticket CSV files (owner 2026-12-08). */
+const TICKET_CSV_HEADER = [
+  'Source',
+  'Bought by',
+  'Mobile',
+  'Shop code',
+  'Bill',
+  'Agent',
+  'Agent code',
+  'Draw',
+  'Draw date',
+  'Draw time',
+  'Lottery',
+  'Game',
+  'Tier',
+  'Position',
+  'Number',
+  'Tickets',
+  'Price per ticket',
+  'Line total',
+  'Winnings',
+  'Result',
+  'Bought at',
+];
+const RESULT_TEXT = { won: 'Won', lost: 'Not won', waiting: 'Waiting' } as const;
+interface TicketCsvLine {
+  source: string;
+  buyer: string | null;
+  mobile: string | null;
+  code: string | null;
+  bill: string | null;
+  agentName: string | null;
+  agentCode: string | null;
+  drawId: number;
+  drawDate: string | null;
+  drawTime: string | null;
+  lottery: string | null;
+  gameType: string | null;
+  tier: string | null;
+  position: string;
+  number: string;
+  count: number;
+  unitPrice: string;
+  lineTotal: string;
+  winnings: string;
+  result: keyof typeof RESULT_TEXT;
+  at: string | null;
+}
+const ticketCsvRow = (r: TicketCsvLine) => [
+  r.source,
+  r.buyer,
+  r.mobile,
+  r.code,
+  r.bill,
+  r.agentName ?? (r.source === 'Customer' ? 'Admin (no agent)' : null),
+  r.agentCode,
+  r.drawId,
+  r.drawDate,
+  r.drawTime,
+  r.lottery,
+  r.gameType,
+  r.tier,
+  r.position,
+  r.number,
+  r.count,
+  r.unitPrice,
+  r.lineTotal,
+  r.winnings,
+  RESULT_TEXT[r.result],
+  r.at,
+];
+
 const amountColumns = ['count', 'sales', 'winnings', 'balance'] as const;
 const amounts = (r: Record<string, unknown>) => amountColumns.map((c) => r[c] as string | number);
 
@@ -89,15 +161,15 @@ documentRoutes('Admin: account reports', [
     method: 'get',
     path: '/api/v1/admin/reports/digit-all-tickets',
     summary:
-      'Every digit ticket, customers and shops together, newest first; each row says where it came from (customer and their agent, or shop and its agent). Shop rows only for staff who may see shops',
-    query: ticketQuery,
+      'Every digit ticket, customers and shops together, newest first; each row says where it came from (customer and their agent, or shop and its agent). Shop rows only for staff who may see shops. status filters by result; format=csv downloads every row',
+    query: ticketLineQuery,
   },
   {
     method: 'get',
     path: '/api/v1/admin/reports/kubera-all-tickets',
     summary:
-      'Every Kubera ticket, customers and shops together, newest first; each row says where it came from. Shop rows only for staff who may see shops',
-    query: ticketQuery,
+      'Every Kubera ticket, customers and shops together, newest first; each row says where it came from. Shop rows only for staff who may see shops. status filters by result; format=csv downloads every row',
+    query: ticketLineQuery,
   },
   {
     method: 'get',
@@ -200,15 +272,83 @@ for (const kind of ['digits', 'kubera'] as const) {
   // owner 2026-12-08: each ticket with who it belongs to (customer and the customer's agent)
   accountsReportsRouter.get(`/admin/reports/${name}-ticket-lines`, async (req, res) => {
     const query = validate(ticketLineQuery, req.query);
-    const { rows, totals, meta } = await customerTickets(kind, checkedFilter(query), query, query.status);
+    const filter = checkedFilter(query);
+    if (query.format === 'csv') {
+      const { rows } = await customerTickets(kind, filter, null, query.status);
+      return sendCsv(
+        res,
+        `${name}_customer_tickets_${filter.from}_${filter.to}`,
+        TICKET_CSV_HEADER,
+        rows.map((r) =>
+          ticketCsvRow({
+            source: 'Customer',
+            buyer: r.customerName,
+            mobile: r.customerMobile,
+            code: null,
+            bill: null,
+            agentName: r.agentName,
+            agentCode: r.agentCode,
+            drawId: r.drawId,
+            drawDate: r.drawDate,
+            drawTime: r.drawTime,
+            lottery: r.category,
+            gameType: r.gameType,
+            tier: (r as { tierName?: string | null }).tierName ?? null,
+            position: r.position,
+            number: r.number,
+            count: r.count,
+            unitPrice: r.unitPrice,
+            lineTotal: r.lineTotal,
+            winnings: r.winnings,
+            result: r.status,
+            at: r.boughtAt,
+          }),
+        ),
+      );
+    }
+    const { rows, totals, meta } = await customerTickets(kind, filter, query, query.status);
     sendOk(res, { rows, totals }, meta);
   });
 
   // owner 2026-12-08: customers and shops in one list
   accountsReportsRouter.get(`/admin/reports/${name}-all-tickets`, async (req, res) => {
-    const query = validate(ticketQuery, req.query);
+    const query = validate(ticketLineQuery, req.query);
+    const filter = checkedFilter(query);
     const withShops = can(req.access, 'shops.view') || can(req.access, 'reports.finance');
-    const { rows, totals, parts, meta } = await allTickets(kind, checkedFilter(query), query, withShops);
+    if (query.format === 'csv') {
+      const { rows } = await allTickets(kind, filter, null, withShops, query.status);
+      return sendCsv(
+        res,
+        `${name}_all_tickets_${filter.from}_${filter.to}`,
+        TICKET_CSV_HEADER,
+        rows.map((r) =>
+          ticketCsvRow({
+            source: r.source === 'shop' ? 'Shop' : 'Customer',
+            buyer: r.buyerName,
+            mobile: r.buyerMobile,
+            code: r.shopCode,
+            bill: r.billNo,
+            agentName: r.agentName,
+            agentCode: r.agentCode,
+            drawId: r.drawId,
+            drawDate: r.drawDate,
+            drawTime: r.drawTime,
+            lottery: r.lottery,
+            gameType: r.gameType,
+            tier: r.tierName,
+            position: r.position,
+            number: r.number,
+            count: r.count,
+            unitPrice: r.unitPrice,
+            lineTotal: r.lineTotal,
+            winnings: r.winnings,
+            result: r.result,
+            at: r.boughtAt,
+          }),
+        ),
+      );
+    }
+    const { rows, totals, parts, meta } = await allTickets(kind, filter, query, withShops, query.status);
     sendOk(res, { rows, totals, parts }, meta);
   });
 

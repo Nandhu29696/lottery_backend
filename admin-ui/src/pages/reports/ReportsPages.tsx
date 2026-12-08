@@ -234,6 +234,8 @@ interface CustomerTicket {
   tierName?: string | null;
   count: number;
   amount: string;
+  unitPrice?: string;
+  lineTotal?: string;
   winnings: string;
   status: 'won' | 'lost' | 'waiting';
   boughtAt: string;
@@ -279,6 +281,8 @@ interface AllTicket {
   number: string;
   count: number;
   amount: string;
+  unitPrice?: string;
+  lineTotal?: string;
   winnings: string;
   result: 'won' | 'lost' | 'waiting';
   boughtAt: string | null;
@@ -301,29 +305,45 @@ const RESULT_TAG = {
  * table fits the screen. The first column says where the ticket came from:
  * a customer of an agent, a customer with no agent (admin), or a shop.
  */
-function EachTicketTable({ f, buyer }: { f: Filters; buyer: 'all' | 'customers' | 'shops' }) {
+type ResultFilter = 'won' | 'lost' | 'waiting' | undefined;
+type TicketView = 'all' | 'customers' | 'shops';
+const gameName = (f: Filters) => (f.game === 'digits' ? 'digit' : 'kubera');
+/** The list, its filters and its CSV download for one "each ticket" view. */
+function ticketSource(view: TicketView, f: Filters, status: ResultFilter) {
+  if (view === 'shops') {
+    return {
+      path: '/admin/shop-reports/tickets',
+      query: {
+        from: fromDate(f.range[0]),
+        to: fromDate(f.range[1]),
+        subCategoryId: f.subCategoryId,
+        game: f.game,
+        status,
+      },
+    };
+  }
+  return {
+    path: `/admin/reports/${gameName(f)}-${view === 'all' ? 'all-tickets' : 'ticket-lines'}`,
+    query: { ...toQuery(f), status },
+  };
+}
+
+function EachTicketTable({ f, buyer, status }: { f: Filters; buyer: TicketView; status: ResultFilter }) {
   const { page, limit, pagination } = useServerPaging();
-  const game = f.game === 'digits' ? 'digit' : 'kubera';
+  const source = ticketSource(buyer, f, status);
   const customers = useApi<{ rows: CustomerTicket[]; totals: Figures }>(
-    buyer === 'customers' ? `/admin/reports/${game}-ticket-lines` : null,
-    { ...toQuery(f), page, limit },
+    buyer === 'customers' ? source.path : null,
+    { ...source.query, page, limit },
     { placeholderData: (p) => p },
   );
   const all = useApi<AllTicketsReport>(
-    buyer === 'all' ? `/admin/reports/${game}-all-tickets` : null,
-    { ...toQuery(f), page, limit },
+    buyer === 'all' ? source.path : null,
+    { ...source.query, page, limit },
     { placeholderData: (p) => p },
   );
   const shops = useApi<ShopTicket[]>(
-    buyer === 'shops' ? '/admin/shop-reports/tickets' : null,
-    {
-      from: fromDate(f.range[0]),
-      to: fromDate(f.range[1]),
-      subCategoryId: f.subCategoryId,
-      game: f.game,
-      page,
-      limit,
-    },
+    buyer === 'shops' ? source.path : null,
+    { ...source.query, page, limit },
     { placeholderData: (p) => p },
   );
 
@@ -349,12 +369,18 @@ function EachTicketTable({ f, buyer }: { f: Filters; buyer: 'all' | 'customers' 
       bottom={[position, tier].filter(Boolean).join(' · ')}
     />
   );
-  const amountCell = (r: { count: number; amount: string }) => (
-    <Cell
-      top={<b className="tabular">{money(r.amount)}</b>}
-      bottom={`${count(r.count)} ticket${r.count === 1 ? '' : 's'}`}
-    />
-  );
+  // owner 2026-12-08: show what the line cost (tickets × price), with the price of one ticket under it.
+  // Shop ticket rows carry only `amount`, which is already the line total.
+  const amountCell = (r: { count: number; amount: string; lineTotal?: string; unitPrice?: string }) => {
+    const total = r.lineTotal ?? r.amount;
+    const unit = r.unitPrice ?? (r.count > 0 ? (Number(r.amount) / r.count).toFixed(2) : r.amount);
+    return (
+      <Cell
+        top={<b className="tabular">{money(total)}</b>}
+        bottom={`${count(r.count)} ticket${r.count === 1 ? '' : 's'} × ${money(unit)}`}
+      />
+    );
+  };
   const resultCell = (s: keyof typeof RESULT_TAG, winnings: string) => (
     <Cell top={RESULT_TAG[s]} bottom={s === 'won' ? <b className="tabular good-text">{money(winnings)}</b> : null} />
   );
@@ -423,7 +449,7 @@ function EachTicketTable({ f, buyer }: { f: Filters; buyer: 'all' | 'customers' 
             },
             { title: 'Draw', render: (_, r) => drawCell(r, r.lottery) },
             { title: 'Ticket', render: (_, r) => ticketCell(r.gameType, r.tierName, r.position, r.number) },
-            { title: 'Amount', align: 'right', render: (_, r) => amountCell(r) },
+            { title: 'Line total', align: 'right', render: (_, r) => amountCell(r) },
             { title: 'Result', render: (_, r) => resultCell(r.result, r.winnings) },
             { title: 'Bought', render: (_, r) => whenCell(r.boughtAt) },
           ]}
@@ -462,7 +488,7 @@ function EachTicketTable({ f, buyer }: { f: Filters; buyer: 'all' | 'customers' 
             },
             { title: 'Draw', render: (_, r) => drawCell(r, r.lottery) },
             { title: 'Ticket', render: (_, r) => ticketCell(r.gameType, null, r.position, r.number) },
-            { title: 'Amount', align: 'right', render: (_, r) => amountCell(r) },
+            { title: 'Line total', align: 'right', render: (_, r) => amountCell(r) },
             { title: 'Result', render: (_, r) => resultCell(r.result, r.winnings) },
             { title: 'Sold', render: (_, r) => whenCell(r.soldAt) },
           ]}
@@ -500,7 +526,7 @@ function EachTicketTable({ f, buyer }: { f: Filters; buyer: 'all' | 'customers' 
           { title: 'Through', render: (_, r) => throughCell(r.agentName, r.agentCode, 'No agent') },
           { title: 'Draw', render: (_, r) => drawCell(r, r.category) },
           { title: 'Ticket', render: (_, r) => ticketCell(r.gameType, r.tierName, r.position, r.number) },
-          { title: 'Amount', align: 'right', render: (_, r) => amountCell(r) },
+          { title: 'Line total', align: 'right', render: (_, r) => amountCell(r) },
           { title: 'Result', render: (_, r) => resultCell(r.status, r.winnings) },
           { title: 'Bought', render: (_, r) => whenCell(r.boughtAt) },
         ]}
@@ -531,7 +557,9 @@ function Name({ text }: { text: string }) {
 export function TicketsReportPage() {
   const { identity } = useAuth();
   const canSeeShops = can(identity, ['shops.view', 'reports.finance']);
-  const [view, setView] = useState<'numbers' | 'all' | 'customers' | 'shops'>('numbers');
+  const [view, setView] = useState<'numbers' | TicketView>('numbers');
+  // owner 2026-12-08: result chips on the each-ticket views
+  const [status, setStatus] = useState<ResultFilter>();
   const [f, setF] = useFilters(7);
   const { page, limit, pagination, reset } = useServerPaging();
   const path = `/admin/reports/${f.game === 'digits' ? 'digit' : 'kubera'}-tickets`;
@@ -551,7 +579,13 @@ export function TicketsReportPage() {
         <FilterBar
           value={f}
           onChange={change}
-          extra={view === 'numbers' ? <CsvButton path={path} query={toQuery(f)} name="tickets" /> : undefined}
+          extra={
+            view === 'numbers' ? (
+              <CsvButton path={path} query={toQuery(f)} name="tickets" />
+            ) : (
+              <CsvButton {...ticketSource(view, f, status)} name={`${view}-tickets`} />
+            )
+          }
         />
         <Segmented
           style={{ marginBottom: 12 }}
@@ -565,7 +599,27 @@ export function TicketsReportPage() {
           ]}
         />
         {view !== 'numbers' ? (
-          <EachTicketTable key={`${view}-${JSON.stringify(toQuery(f))}`} f={f} buyer={view} />
+          <>
+            <Segmented
+              size="small"
+              style={{ marginBottom: 12, marginInlineStart: 12 }}
+              value={status ?? 'any'}
+              onChange={(v) => setStatus(v === 'any' ? undefined : (v as ResultFilter))}
+              options={[
+                { label: 'All results', value: 'any' },
+                { label: 'Won', value: 'won' },
+                { label: 'Waiting', value: 'waiting' },
+                { label: 'Not won', value: 'lost' },
+              ]}
+              aria-label="Show tickets with this result"
+            />
+            <EachTicketTable
+              key={`${view}-${status ?? ''}-${JSON.stringify(toQuery(f))}`}
+              f={f}
+              buyer={view}
+              status={status}
+            />
+          </>
         ) : (
           <>
             {report.error ? <ErrorAlert error={report.error} /> : <Totals totals={report.data?.data.totals} />}

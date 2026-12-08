@@ -34,6 +34,7 @@ export interface ShopRow {
   created_at: string;
   updated_at: string | null;
   last_login_at: string | null;
+  archived_at?: string | null;
 }
 
 export const SHOP_STATUS = { INACTIVE: 0, ACTIVE: 1 } as const;
@@ -350,6 +351,8 @@ export interface ShopFilter {
   regionId?: number;
   areaId?: number;
   status?: number;
+  /** owner 2026-12-08: archived shops are hidden unless asked for */
+  archived?: 'hide' | 'only' | 'all';
 }
 
 export async function listShops(filter: ShopFilter, offset: number, limit: number) {
@@ -361,6 +364,8 @@ export async function listShops(filter: ShopFilter, offset: number, limit: numbe
   if (filter.regionId !== undefined) base.where('s.region_id', filter.regionId);
   if (filter.areaId !== undefined) base.where('s.area_id', filter.areaId);
   if (filter.status !== undefined) base.where('s.status', filter.status);
+  if ((filter.archived ?? 'hide') === 'hide') base.whereNull('s.archived_at');
+  else if (filter.archived === 'only') base.whereNotNull('s.archived_at');
   if (filter.q) {
     const like = `%${filter.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
     base.where((w) =>
@@ -386,6 +391,7 @@ export async function listShops(filter: ShopFilter, offset: number, limit: numbe
       's.created_at as createdAt',
       's.last_login_at as lastLoginAt',
       's.legacy_id as legacyId',
+      's.archived_at as archivedAt',
     )
     .orderBy('s.id', 'desc')
     .offset(offset)
@@ -401,6 +407,18 @@ export async function listShops(filter: ShopFilter, offset: number, limit: numbe
  * approval entry, result-message addresses); messages already sent, support requests
  * and the audit log are kept as history. The mobile and unique name become free again.
  */
+const many = (n: number, one: string, more: string) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : more}`;
+
+/** owner 2026-12-08 (option A): say what blocks the delete, and what to do instead. */
+function salesBlockMessage(name: string, [bills = 0, digitLines = 0, kuberaLines = 0, historyLines = 0]: number[]) {
+  const parts: string[] = [];
+  if (bills > 0) parts.push(many(bills, 'bill', 'bills'));
+  if (digitLines + kuberaLines > 0) parts.push(many(digitLines + kuberaLines, 'ticket', 'tickets'));
+  if (historyLines > 0) parts.push(`${many(historyLines, 'ticket', 'tickets')} from the old shop system`);
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
+  return `${name} cannot be deleted because it has sales: ${list}. These must stay in the reports. Archive the shop to hide it from the lists, or deactivate it to stop sales.`;
+}
+
 export async function deleteShop(actor: Principal, id: number) {
   return withTransaction(async (trx) => {
     const shop = await trx<ShopRow>('api_shops').where('id', id).forUpdate().first();
@@ -411,7 +429,7 @@ export async function deleteShop(actor: Principal, id: number) {
       ),
     );
     if (counts.some((n) => n > 0)) {
-      throw new AppError(409, 'SHOP_HAS_SALES', 'This shop has sales, so it cannot be deleted; deactivate it instead', {
+      throw new AppError(409, 'SHOP_HAS_SALES', salesBlockMessage(shop.shop_name, counts), {
         bills: counts[0],
         digitLines: counts[1],
         kuberaLines: counts[2],
@@ -451,6 +469,9 @@ export async function updateShop(
   return withTransaction(async (trx) => {
     const before = await trx<ShopRow>('api_shops').where('id', id).forUpdate().first();
     if (!before) throw notFound('Shop not found');
+    if (before.archived_at && input.status === SHOP_STATUS.ACTIVE) {
+      throw new AppError(409, 'SHOP_ARCHIVED', 'This shop is archived. Restore it before activating it.');
+    }
     const regionId = input.regionId ?? before.region_id;
     const areaId = input.areaId ?? before.area_id;
     if (input.regionId !== undefined || input.areaId !== undefined) {
@@ -500,5 +521,64 @@ export async function updateShop(
       trx,
     );
     return { id, action };
+  });
+}
+
+/**
+ * Archive a shop (owner 2026-12-08, option C): it leaves the shop list, the shop
+ * dropdowns and the agent's shop list, and it is deactivated so it cannot sign in or
+ * sell. Its bills, tickets and old-system history stay in every report. Restore
+ * brings it back to the lists as a not-active shop; activating it is a separate step.
+ */
+export async function setShopArchived(actor: Principal, id: number, archive: boolean, reason?: string | null) {
+  return withTransaction(async (trx) => {
+    const before = await trx<ShopRow>('api_shops').where('id', id).forUpdate().first();
+    if (!before) throw notFound('Shop not found');
+    const archived = Boolean(before.archived_at);
+    if (archived === archive) {
+      throw new AppError(
+        409,
+        archive ? 'SHOP_ALREADY_ARCHIVED' : 'SHOP_NOT_ARCHIVED',
+        archive ? 'This shop is already archived' : 'This shop is not archived',
+      );
+    }
+    const now = currentDateTime();
+    const change: Record<string, unknown> = archive
+      ? {
+          archived_at: now,
+          archived_by_type: actor.type,
+          archived_by_id: String(actor.id),
+          status: SHOP_STATUS.INACTIVE,
+          ...(reason !== undefined ? { status_reason: reason } : {}),
+          updated_at: now,
+        }
+      : { archived_at: null, archived_by_type: null, archived_by_id: null, updated_at: now };
+    await trx('api_shops').where('id', id).update(change);
+    if (archive) {
+      await trx('api_refresh_tokens')
+        .where({ subject_type: 'shop', subject_id: String(id) })
+        .delete();
+    }
+    const action = archive ? 'shop.archive' : 'shop.restore';
+    await auditRepository.record(
+      {
+        ...actorOf(actor),
+        action,
+        entityType: 'api_shops',
+        entityId: id,
+        before: { status: before.status, statusReason: before.status_reason, archivedAt: before.archived_at ?? null },
+        after: archive
+          ? { status: SHOP_STATUS.INACTIVE, archivedAt: now, reason: reason ?? null }
+          : { archivedAt: null },
+      },
+      trx,
+    );
+    logActivity({ action, entity: { type: 'api_shops', id } });
+    return {
+      id,
+      archived: archive,
+      archivedAt: archive ? now : null,
+      status: archive ? SHOP_STATUS.INACTIVE : before.status,
+    };
   });
 }
