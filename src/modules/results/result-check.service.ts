@@ -10,6 +10,7 @@ import {
   type KuberaNumbers,
 } from '../../db/repositories/results.repository.js';
 import type { Principal } from '../auth/tokens.service.js';
+import { drawSalesSoFar } from '../exposure/exposure.service.js';
 import { previewShopLines } from '../shops/shop-settlement.js';
 import { drawSource, precheckResultSource, valueOf } from './result-source.service.js';
 import { assertCanDeclare, previewResult, type DrawKind } from './results.service.js';
@@ -52,16 +53,27 @@ async function ticketLines(kind: DrawKind, drawId: number) {
  */
 export async function whatIfResult(kind: DrawKind, drawId: number, value: string | KuberaNumbers) {
   const stored = valueOf(kind, value as string | Record<string, string>);
-  const [payout, shop, lines] = await Promise.all([
+  const [payout, shop, lines, sold] = await Promise.all([
     previewResult(kind, drawId, value),
     previewShopLines(kind, drawId, kind === 'digits' ? (value as string) : stored, db),
     ticketLines(kind, drawId),
+    drawSalesSoFar(kind, drawId),
   ]);
+  const totalPayout = legacyMoney(payout.totalWinnings).plus(legacyMoney(shop.shopWinnings));
   return {
     ...payout,
     ticketLines: lines,
     shops: { totalWinnings: shop.shopWinnings, winningLines: shop.shopWinningLines, largestLine: shop.largestShopLine },
-    totalPayout: legacyMoney(payout.totalWinnings).plus(legacyMoney(shop.shopWinnings)).toFixed(2),
+    totalPayout: totalPayout.toFixed(2),
+    // owner 2026-12-09: the draw's sales so far and what share of them this number would pay
+    sales: {
+      customers: sold.customers.toFixed(2),
+      shops: sold.shops.toFixed(2),
+      total: sold.total.toFixed(2),
+      tickets: sold.tickets,
+    },
+    payoutPercent: sold.total.gt(0) ? Number(totalPayout.div(sold.total).times(100).toFixed(1)) : null,
+    leftAfterPayout: sold.total.minus(totalPayout).toFixed(2),
   };
 }
 

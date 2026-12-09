@@ -11,6 +11,7 @@ import {
   StopOutlined,
 } from '@ant-design/icons';
 import {
+  Alert,
   App,
   Button,
   Card,
@@ -173,6 +174,8 @@ export function ShopsPage() {
     },
     { placeholderData: (p) => p },
   );
+  // owner 2026-12-09: server setting SHOP_DEVICE_CHECK (update = every sign-in saves the phone)
+  const deviceUpdating = shops.data?.meta?.deviceCheck === 'update';
   const agents = useApi<ShopAgent[]>(canEdit ? '/admin/shop-agents' : null, undefined, { staleTime: 60_000 });
   const [editing, setEditing] = useState<Shop | null>(null);
   const [adding, setAdding] = useState(false);
@@ -315,6 +318,15 @@ export function ShopsPage() {
             <span className={archivedView ? 'muted' : undefined}>Hide inactive shops</span>
           </Space>
         </Space>
+        {deviceUpdating ? (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="Device check is off for now: every sign-in of an active shop is accepted and saves the phone it came from."
+            description="This lets shops move from the old app. After 3–4 days, when the shops have signed in, the server setting SHOP_DEVICE_CHECK is set to strict; from then on only the saved phone can sign in."
+          />
+        ) : null}
         {shops.error ? <ErrorAlert error={shops.error} /> : null}
         <Table<Shop>
           rowKey="id"
@@ -404,7 +416,7 @@ export function ShopsPage() {
                   <div className="muted" style={{ fontSize: 12 }}>
                     {s.lastLoginAt ? `Signed in ${dateTime(s.lastLoginAt)}` : 'Never signed in'}
                   </div>
-                  {s.deviceOpen && !s.archivedAt ? (
+                  {s.deviceOpen && !s.archivedAt && !deviceUpdating ? (
                     <Tooltip title="The next sign-in with this shop’s mobile number sets its device (old-app shop not signed in yet, or device reset)">
                       <Tag icon={<MobileOutlined />} color="warning" style={{ marginTop: 4 }}>
                         Next sign-in sets device

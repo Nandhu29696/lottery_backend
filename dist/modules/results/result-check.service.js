@@ -5,6 +5,7 @@ import { currentDateTime, dateTimeIn } from '../../common/time.js';
 import { env } from '../../config/env.js';
 import { db } from '../../db/knex.js';
 import { digitResultsRepository, kuberaResultsRepository, } from '../../db/repositories/results.repository.js';
+import { drawSalesSoFar } from '../exposure/exposure.service.js';
 import { previewShopLines } from '../shops/shop-settlement.js';
 import { drawSource, precheckResultSource, valueOf } from './result-source.service.js';
 import { assertCanDeclare, previewResult } from './results.service.js';
@@ -41,16 +42,27 @@ async function ticketLines(kind, drawId) {
  */
 export async function whatIfResult(kind, drawId, value) {
     const stored = valueOf(kind, value);
-    const [payout, shop, lines] = await Promise.all([
+    const [payout, shop, lines, sold] = await Promise.all([
         previewResult(kind, drawId, value),
         previewShopLines(kind, drawId, kind === 'digits' ? value : stored, db),
         ticketLines(kind, drawId),
+        drawSalesSoFar(kind, drawId),
     ]);
+    const totalPayout = legacyMoney(payout.totalWinnings).plus(legacyMoney(shop.shopWinnings));
     return {
         ...payout,
         ticketLines: lines,
         shops: { totalWinnings: shop.shopWinnings, winningLines: shop.shopWinningLines, largestLine: shop.largestShopLine },
-        totalPayout: legacyMoney(payout.totalWinnings).plus(legacyMoney(shop.shopWinnings)).toFixed(2),
+        totalPayout: totalPayout.toFixed(2),
+        // owner 2026-12-09: the draw's sales so far and what share of them this number would pay
+        sales: {
+            customers: sold.customers.toFixed(2),
+            shops: sold.shops.toFixed(2),
+            total: sold.total.toFixed(2),
+            tickets: sold.tickets,
+        },
+        payoutPercent: sold.total.gt(0) ? Number(totalPayout.div(sold.total).times(100).toFixed(1)) : null,
+        leftAfterPayout: sold.total.minus(totalPayout).toFixed(2),
     };
 }
 export async function checkResult(kind, drawId, value, action, actor, officialReference) {

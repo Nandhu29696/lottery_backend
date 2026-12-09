@@ -147,6 +147,20 @@ function liabilities(lines, prizes) {
     }
     return byKey;
 }
+/**
+ * What a draw has sold so far, customers and shops (owner 2026-12-09, for the what-if
+ * check): customer digit lines are price × tickets, Kubera and shop lines their total.
+ */
+export async function drawSalesSoFar(kind, drawId) {
+    const src = SOURCE[kind];
+    const sold = (await db(`${src.lines} as d`)
+        .where(`d.${src.drawKey}`, kind === 'digits' ? drawId : String(drawId))
+        .select(db.raw(`COALESCE(SUM(${LINE_SALES[kind]}), 0) AS s`), db.raw('COALESCE(SUM(d.count), 0) AS n'))
+        .first());
+    const shop = await shopSales(db, kind, [drawId]);
+    const customers = legacyMoney(sold?.s);
+    return { customers, shops: shop.s, total: customers.plus(shop.s), tickets: Number(sold?.n ?? 0) + shop.n };
+}
 /** The exposure report of one draw: cap, sales so far and the numbers that cost most. */
 export async function drawExposure(kind, drawId, limit = 50) {
     const src = SOURCE[kind];

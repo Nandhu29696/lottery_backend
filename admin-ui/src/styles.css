@@ -1047,6 +1047,23 @@ body {
   font-size: 11px;
   font-weight: 600;
   color: var(--ink-3);
+  white-space: nowrap;
+}
+
+/* owner 2026-12-09: winning number of each digit game under the result balls */
+.result-games {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: -6px 0 16px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.result-games b {
+  color: var(--ink-3);
+  font-weight: 600;
+  margin-right: 2px;
 }
 
 .result-stats {
@@ -1344,6 +1361,9 @@ body {
 }
 .good-text {
   color: #15803d;
+}
+.bad-text {
+  color: #b91c1c;
 }
 .compact-table .ant-table-thead > tr > th {
   white-space: nowrap;

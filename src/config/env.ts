@@ -131,6 +131,14 @@ const schema = z.object({
    * over its cap is refused; off = not computed.
    */
   EXPOSURE_LIMIT_MODE: z.enum(['off', 'report', 'enforce']).default('report'),
+  /**
+   * Shop sign-in device check (owner 2026-12-08/09). update = for the first days after the
+   * release, every sign-in of an active shop is accepted and the phone's device id is saved,
+   * so shops moving from the old app get going; strict = the device id must match (the first
+   * sign-in of an old-app shop and an admin Reset device still set it). Switch to strict
+   * once the shops have signed in (owner: 3-4 days after the release) and restart.
+   */
+  SHOP_DEVICE_CHECK: z.enum(['update', 'strict']).default('update'),
   /** cap per number = this percent of the draw's expected sales (average of the lottery's recent draws) */
   EXPOSURE_CAP_PERCENT: z.coerce.number().min(1).max(1000).default(70),
   /** cap per number never below this many rupees (small or new lotteries) */

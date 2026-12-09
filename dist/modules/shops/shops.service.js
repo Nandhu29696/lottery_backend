@@ -1,4 +1,5 @@
 import { AppError, notFound } from '../../common/errors.js';
+import { env } from '../../config/env.js';
 import { currentDateTime } from '../../common/time.js';
 import { db } from '../../db/knex.js';
 import { auditRepository } from '../../db/repositories/system.repository.js';
@@ -269,8 +270,15 @@ export async function shopLogin(mobile, deviceId) {
     if (!shop)
         throw new AppError(401, 'SHOP_NOT_FOUND', 'User does not exist');
     if (shop.device_id !== deviceId) {
-        const bound = deviceIsOpen(shop) && shop.status === SHOP_STATUS.ACTIVE && !shop.archived_at && usableDeviceId(deviceId)
-            ? await bindDevice(shop.id, deviceId)
+        // owner 2026-12-09: while SHOP_DEVICE_CHECK is "update", any phone of an active shop is accepted and saved
+        const updating = env.SHOP_DEVICE_CHECK === 'update';
+        if (updating && shop.status !== SHOP_STATUS.ACTIVE)
+            throw notActive();
+        const bound = (updating || deviceIsOpen(shop)) &&
+            shop.status === SHOP_STATUS.ACTIVE &&
+            !shop.archived_at &&
+            usableDeviceId(deviceId)
+            ? await bindDevice(shop.id, deviceId, updating)
             : false;
         if (!bound) {
             logActivity({ action: 'auth.login.shop', status: 'failure', details: { shopId: shop.id, reason: 'device' } });
@@ -284,11 +292,12 @@ export async function shopLogin(mobile, deviceId) {
     return (await shopProfile(shop.id));
 }
 /** Saves the device of the first sign-in, if the device is still open (checked again under a lock). */
-async function bindDevice(id, deviceId) {
+async function bindDevice(id, deviceId, anyDevice = false) {
     return withTransaction(async (trx) => {
         const shop = await trx('api_shops').where('id', id).forUpdate().first();
-        if (!shop || !deviceIsOpen(shop) || shop.status !== SHOP_STATUS.ACTIVE || shop.archived_at)
+        if (!shop || (!anyDevice && !deviceIsOpen(shop)) || shop.status !== SHOP_STATUS.ACTIVE || shop.archived_at) {
             return false;
+        }
         await trx('api_shops').where('id', id).update({ device_id: deviceId, updated_at: currentDateTime() });
         await auditRepository.record({
             actorType: 'shop',
@@ -296,8 +305,10 @@ async function bindDevice(id, deviceId) {
             action: 'shop.device.bind',
             entityType: 'api_shops',
             entityId: id,
-            before: { device: shop.device_id === DEVICE_OPEN ? 'reset by admin' : 'old app device' },
-            after: { device: 'set by first sign-in' },
+            before: {
+                device: shop.device_id === DEVICE_OPEN ? 'reset by admin' : deviceIsOpen(shop) ? 'old app device' : 'another phone',
+            },
+            after: { device: anyDevice ? 'set by sign-in (device check: update)' : 'set by first sign-in' },
         }, trx);
         logActivity({ action: 'shop.device.bind', actor: { type: 'shop', id } });
         return true;

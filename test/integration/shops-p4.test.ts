@@ -9,8 +9,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
  * frozen clock, so nothing appears in the live catalogue; all rows are removed afterwards.
  */
 process.env.SHOP_LEGACY_ROUTES_ENABLED = 'true';
+// the exact device check; the "update" mode (owner 2026-12-09) is switched on in its own test
+process.env.SHOP_DEVICE_CHECK = 'strict';
 
 const { createApp } = await import('../../src/app.js');
+const { env } = await import('../../src/config/env.js');
 const { db, pingDatabase } = await import('../../src/db/knex.js');
 const { issueTokens } = await import('../../src/modules/auth/tokens.service.js');
 const { fixedClock, setClock } = await import('../../src/common/time.js');
@@ -932,6 +935,57 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
         .where({ subject_type: 'shop', subject_id: String(oldShop) })
         .delete();
       await db('api_shops').where('id', oldShop).delete();
+    }
+  });
+
+  it('device check "update" (owner 2026-12-09): every sign-in of an active shop saves the phone; inactive shops are refused', async () => {
+    const mobile = '6300000098';
+    const login = (deviceId: string) => request(app).post('/api/v1/auth/shop/login').send({ mobile, deviceId });
+    await db('api_shops').where('mobile', mobile).delete();
+    const [shop] = await db('api_shops').insert({
+      shop_name: 'P4 Update Device Shop',
+      mobile,
+      unique_name: 'Z7Q',
+      device_id: 'phone-a',
+      region_id: ids.region,
+      area_id: ids.area,
+      status: 0,
+      last_login_at: '2026-12-01 10:00:00',
+    });
+    const device = async () => (await db('api_shops').where('id', shop).first()).device_id as string;
+    env.SHOP_DEVICE_CHECK = 'update';
+    try {
+      expect((await api('get', '/admin/shops?q=Z7Q')).body.meta.deviceCheck).toBe('update');
+      const inactive = await login('phone-b');
+      expect(inactive.status).toBe(403);
+      expect(inactive.body.error.code).toBe('SHOP_INACTIVE');
+      expect(await device()).toBe('phone-a');
+
+      await db('api_shops').where('id', shop).update({ status: 1 });
+      expect((await login('phone-b')).status).toBe(200);
+      expect(await device()).toBe('phone-b');
+      expect((await login('phone-c')).status).toBe(200);
+      expect(await device()).toBe('phone-c');
+      expect((await shopApi('shop_login', { mobile, unique_id: 'phone-d' })).body.status).toBe('1');
+      expect(await device()).toBe('phone-d');
+      expect((await login('xy')).status).toBe(422); // too short to be a device id
+      const saved = await db('api_audit_log')
+        .where({ action: 'shop.device.bind', entity_id: String(shop) })
+        .count({ n: '*' })
+        .first();
+      expect(Number(saved?.n)).toBe(3);
+
+      // back to strict (the hot fix): only the saved phone
+      env.SHOP_DEVICE_CHECK = 'strict';
+      expect((await api('get', '/admin/shops?q=Z7Q')).body.meta.deviceCheck).toBe('strict');
+      expect((await login('phone-e')).status).toBe(401);
+      expect((await login('phone-d')).status).toBe(200);
+    } finally {
+      env.SHOP_DEVICE_CHECK = 'strict';
+      await db('api_refresh_tokens')
+        .where({ subject_type: 'shop', subject_id: String(shop) })
+        .delete();
+      await db('api_shops').where('id', shop).delete();
     }
   });
 });

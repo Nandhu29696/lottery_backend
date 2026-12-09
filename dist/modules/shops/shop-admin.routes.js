@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { env } from '../../config/env.js';
 import { DateTime } from 'luxon';
 import { z } from 'zod';
 import { pageMeta, paginationQuery, toOffset } from '../../common/pagination.js';
@@ -283,7 +284,8 @@ shopAdminRouter.get('/admin/shops', ...adminArea, async (req, res) => {
     const q = validate(listQuery, req.query);
     const { offset, limit } = toOffset(q);
     const { rows, total } = await listShops(q, offset, limit);
-    sendOk(res, rows, pageMeta(q, total));
+    // owner 2026-12-09: the panel says whether every sign-in currently saves the phone
+    sendOk(res, rows, { ...pageMeta(q, total), deviceCheck: env.SHOP_DEVICE_CHECK });
 });
 shopAdminRouter.get('/admin/shop-agents', ...adminArea, async (_req, res) => {
     sendOk(res, await listAgents());

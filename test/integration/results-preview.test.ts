@@ -122,8 +122,15 @@ describe.skipIf(!database.ok)('Phase A5: result payout preview', () => {
       totalWinnings: expect.any(String),
       netToCustomers: expect.any(String),
     });
+    // owner 2026-12-09: the draw's sales (2 tickets × Rs 20 = Rs 40, not the stored Rs 20) and the payout share
+    const d = res.body.data;
+    expect(d.sales).toEqual({ customers: '40.00', shops: '0.00', total: '40.00', tickets: 2 });
+    expect(d.payoutPercent).toBe(Number(((Number(d.totalPayout) / 40) * 100).toFixed(1)));
+    expect(d.leftAfterPayout).toBe((40 - Number(d.totalPayout)).toFixed(2));
+    expect(Number(d.totalPayout)).toBeGreaterThan(0);
     const miss = await api(`/admin/draws/${ids.digit}/result/preview?winningNumber=1124`);
     expect(miss.body.data.winningLines).toBe(0);
+    expect(miss.body.data).toMatchObject({ payoutPercent: 0, leftAfterPayout: '40.00' });
     expect(await db('draw_results').where('game_name', String(ids.digit)).first()).toBeUndefined();
     const line = await db('digits_prizeselection').where('ticket_id', ids.digit).first();
     expect(Number(line.winning_amount)).toBe(0);
@@ -133,6 +140,7 @@ describe.skipIf(!database.ok)('Phase A5: result payout preview', () => {
     const res = await api(`/admin/kubera-draws/${ids.kubera}/result/preview?numbers=1000000000`);
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.data).toMatchObject({ drawId: ids.kubera, winningLines: 1 });
+    expect(res.body.data.sales).toEqual({ customers: '13.00', shops: '0.00', total: '13.00', tickets: 1 });
     expect(await db('kubera_draw_results').where('game_name', String(ids.kubera)).first()).toBeUndefined();
   });
 

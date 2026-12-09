@@ -89,10 +89,8 @@ const entryOf = (value: string) =>
 
 /** The drawn numbers as lottery balls. */
 export function ResultBalls({ kind, result }: { kind: Kind; result: ResultView['result'] }) {
-  const balls =
-    kind === 'digits'
-      ? (result.winningNumber ?? '').split('').map((n, i) => ({ label: 'ABCD'[i]!, n }))
-      : KUBERA_POSITIONS.map((p) => ({ label: p, n: result.numbers?.[p] ?? '?' }));
+  if (kind === 'digits') return <DigitBalls value={result.winningNumber ?? ''} />;
+  const balls = KUBERA_POSITIONS.map((p) => ({ label: p, n: result.numbers?.[p] ?? '?' }));
   return (
     <div className="result-balls" aria-label={`Result ${balls.map((b) => `${b.label} ${b.n}`).join(', ')}`}>
       {balls.map((b, i) => (
@@ -101,6 +99,46 @@ export function ResultBalls({ kind, result }: { kind: Kind; result: ResultView['
           <span className="result-ball-label">{b.label}</span>
         </span>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Owner 2026-12-09: digit result with the positions the games use. As in settlement,
+ * 1D / 2D positions A, B, C and 3D are the last three digits; the first digit counts
+ * only for 4D. Below the balls, the winning number of each game.
+ */
+function DigitBalls({ value }: { value: string }) {
+  const digits = value.split('');
+  const offset = Math.max(digits.length - 3, 0);
+  const last3 = value.slice(-3);
+  const [a = '', b = '', c = ''] = last3.split('');
+  const label = (i: number) => (i < offset ? '4D only' : `1D ${'ABC'[i - offset]}`);
+  const games: [string, string][] = [
+    ['1D', `A ${a} · B ${b} · C ${c}`],
+    ['2D', `AB ${a}${b} · BC ${b}${c} · AC ${a}${c}`],
+    ['3D', last3],
+    ...(digits.length >= 4 ? ([['4D', value]] as [string, string][]) : []),
+  ];
+  return (
+    <div>
+      <div className="result-balls" aria-label={`Result ${value}`}>
+        {digits.map((n, i) => (
+          <span key={i} className="result-ball-wrap">
+            <span className={`lottery-ball lottery-ball-${i % 5} result-ball`}>{n}</span>
+            <span className={`result-ball-label${i < offset ? ' muted' : ''}`}>{label(i)}</span>
+          </span>
+        ))}
+      </div>
+      {value ? (
+        <div className="result-games" aria-label="Winning number of each game">
+          {games.map(([game, text]) => (
+            <span key={game}>
+              <b>{game}</b> <span className="mono-number">{text}</span>
+            </span>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -155,7 +193,14 @@ interface ResultCheck {
   totalPayout: string;
 }
 
-function PreviewFigures({ preview }: { preview: ResultCheck }) {
+/** owner 2026-12-09: the draw's sales so far and the share this number would pay (what-if check) */
+interface SalesShare {
+  sales: { customers: string; shops: string; total: string; tickets: number };
+  payoutPercent: number | null;
+  leftAfterPayout: string;
+}
+
+function PreviewFigures({ preview, share }: { preview: ResultCheck; share?: SalesShare }) {
   return (
     <Descriptions size="small" column={{ xs: 1, sm: 2 }} bordered className="preview-figures">
       <Descriptions.Item label="Tickets in the draw">{count(preview.ticketLines)}</Descriptions.Item>
@@ -169,6 +214,28 @@ function PreviewFigures({ preview }: { preview: ResultCheck }) {
       <Descriptions.Item label="Total payout" span={2}>
         <b>{money(preview.totalPayout)}</b>
       </Descriptions.Item>
+      {share ? (
+        <>
+          <Descriptions.Item label="Sales so far">
+            <b>{money(share.sales.total)}</b>
+            <div className="muted" style={{ fontSize: 12 }}>
+              Customers {money(share.sales.customers)} · shops {money(share.sales.shops)} · {count(share.sales.tickets)}{' '}
+              tickets
+            </div>
+          </Descriptions.Item>
+          <Descriptions.Item label="Payout % of sales">
+            {share.payoutPercent === null ? (
+              <span className="muted">No sales yet</span>
+            ) : (
+              <b className={share.payoutPercent > 100 ? 'bad-text' : 'good-text'}>{share.payoutPercent}%</b>
+            )}
+          </Descriptions.Item>
+          <Descriptions.Item label="Left after payout" span={2}>
+            <b className={Number(share.leftAfterPayout) < 0 ? 'bad-text' : undefined}>{money(share.leftAfterPayout)}</b>
+            {Number(share.leftAfterPayout) < 0 ? <span className="muted"> (pays out more than it sold)</span> : null}
+          </Descriptions.Item>
+        </>
+      ) : null}
     </Descriptions>
   );
 }
@@ -183,6 +250,9 @@ interface WhatIf {
   largestWin: string;
   shops: { totalWinnings: string; winningLines: number; largestLine: string };
   totalPayout: string;
+  sales?: SalesShare['sales'];
+  payoutPercent?: number | null;
+  leftAfterPayout?: string;
 }
 
 /**
@@ -251,6 +321,11 @@ function WhatIfCheck({ kind, drawId }: { kind: Kind; drawId: number }) {
               shops: w.shops,
               totalPayout: w.totalPayout,
             }}
+            share={
+              w.sales
+                ? { sales: w.sales, payoutPercent: w.payoutPercent ?? null, leftAfterPayout: w.leftAfterPayout ?? '0' }
+                : undefined
+            }
           />
         </div>
       ) : null}
