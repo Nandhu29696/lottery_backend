@@ -1385,3 +1385,239 @@ body {
   background: #f59e0b;
   display: inline-block;
 }
+
+/* Hold tickets (owner 2026-12-09): 1D, 2D and 3D / 4D on one screen. The board fills the
+   screen height and the grids stretch with it, so bigger screens get bigger numbers. */
+.hold-toolbar {
+  margin-bottom: 10px !important;
+}
+.hold-toolbar .ant-card-body {
+  padding: 10px 16px;
+}
+.hold-summary {
+  flex: none;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.hold-card {
+  /* height is set by the page so the card reaches the bottom of the screen */
+  display: flex;
+  flex-direction: column;
+}
+.hold-card .ant-card-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 14px 12px;
+}
+.hold-legend {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 12px;
+  margin: 0 0 8px;
+  white-space: nowrap;
+}
+.hold-legend > .muted {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hold-key {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+}
+.hold-board {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 34fr) minmax(0, 66fr);
+  gap: 12px;
+}
+.hold-board-top {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+  gap: 12px;
+  min-height: 0;
+}
+.hold-panel {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #fff;
+}
+.hold-panel-title {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 14px;
+}
+.hold-grid {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-height: 0;
+  font-variant-numeric: tabular-nums;
+}
+.hold-grid-1d {
+  grid-template-columns: max-content repeat(10, minmax(34px, 1fr));
+  grid-template-rows: auto repeat(3, minmax(26px, 1fr));
+}
+.hold-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+}
+.hold-pos {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-start;
+  padding-right: 10px;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.hold-pos .ant-btn {
+  margin-left: auto;
+}
+.hold-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  border-radius: 5px;
+  border: 1px solid #e2e8f0;
+  background: #f1f5f9;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: default;
+}
+.hold-grid-1d .hold-cell {
+  font-size: clamp(14px, 1.9vh, 19px);
+}
+.hold-cell.hold-nil {
+  background: #fff;
+  border-color: #eef2f7;
+  color: #cbd5e1;
+  font-weight: 400;
+}
+.hold-full {
+  background: #fef3c7;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+.hold-extra {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+  font-weight: 700;
+}
+.hold-2d {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+.hold-2d-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.hold-2d-title {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 14px;
+}
+.hold-grid-2d {
+  grid-template-columns: 20px repeat(10, minmax(0, 1fr));
+  grid-template-rows: auto repeat(10, minmax(17px, 1fr));
+  gap: 2px;
+}
+.hold-grid-2d .hold-cell {
+  font-size: clamp(12px, 1.55vh, 16px);
+}
+.hold-grid-2d .hold-head {
+  font-size: clamp(12px, 1.4vh, 14px);
+}
+.hold-panel-34 .hold-34-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.hold-34-group + .hold-34-group {
+  margin-top: 10px;
+}
+.hold-34-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.hold-34-head > span:first-child {
+  flex: 1;
+}
+.hold-34-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 4px;
+}
+.hold-tile {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 6px;
+}
+.hold-tile-number {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+.hold-tile .hold-cell {
+  height: 28px;
+}
+.hold-34-none {
+  font-size: 12px;
+}
+/* narrow screens: normal page height, boxes stacked, nothing squeezed */
+@media (max-width: 1100px) {
+  .hold-board {
+    grid-template-rows: auto auto;
+  }
+  .hold-board-top,
+  .hold-2d {
+    grid-template-columns: 1fr;
+  }
+  .hold-grid-1d {
+    grid-template-rows: auto repeat(3, 32px);
+  }
+  .hold-grid-2d {
+    grid-template-rows: auto repeat(10, 24px);
+  }
+  .hold-panel-34 .hold-34-body {
+    max-height: 220px;
+  }
+}

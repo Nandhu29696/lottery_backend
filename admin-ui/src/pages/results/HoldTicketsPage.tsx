@@ -1,15 +1,14 @@
-import { DownloadOutlined, LockOutlined } from '@ant-design/icons';
-import { App, Button, Card, Empty, Form, InputNumber, Segmented, Select, Space, Table, Tag } from 'antd';
-import { useState } from 'react';
+import { DownloadOutlined } from '@ant-design/icons';
+import { App, Button, Card, Empty, Form, Input, InputNumber, Segmented, Select, Space, Tooltip } from 'antd';
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { download } from '../../api/client';
 import { put, useApi, useApiMutation } from '../../api/hooks';
 import { useAuth } from '../../auth/AuthProvider';
 import { can } from '../../auth/identity';
-import { FormModal, PageHeader } from '../../components/common';
+import { FormModal } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { messageOf } from '../../lib/errors';
 import { count, date, time } from '../../lib/format';
-import { clientPaging } from '../../components/paging';
 
 /**
  * HOLD_PLAN.md: the old shop admin's "Hold Tickets" page. No date to pick — a lottery opens
@@ -17,6 +16,8 @@ import { clientPaging } from '../../components/paging';
  * Each column has the hold entered by the admin ("Hold - N") and a Hold button; there is no
  * default hold. Cells show the tickets kept per number (or the extra / sold), "Nil" when the
  * number was not played on that position.
+ * Owner 2026-12-09: 1D, 2D and 3D / 4D on one screen without scrolling the page: 1D and 2D
+ * as number grids, 3D / 4D as tiles of the numbers played (only that box scrolls when full).
  */
 
 interface HoldSection {
@@ -44,6 +45,27 @@ interface HoldTickets {
 
 type View = 'held' | 'extra' | 'sold';
 
+/**
+ * Height for the board card so it reaches the bottom of the screen (the grids stretch to fill
+ * it). Narrow screens (1100 px or less) keep the normal page height and stack the boxes.
+ */
+function useFillHeight() {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [height, setHeight] = useState<number>();
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = ref.current;
+      if (!el || window.innerWidth <= 1100) return setHeight(undefined);
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      setHeight(Math.max(440, Math.floor(window.innerHeight - top - 48)));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  });
+  return [ref, height] as const;
+}
+
 export function HoldTicketsPage() {
   const { identity } = useAuth();
   const { message } = App.useApp();
@@ -68,25 +90,22 @@ export function HoldTicketsPage() {
       message.error(messageOf(e)),
     );
   const sections = result?.sections ?? [];
-  const withTickets = sections.filter((s) => s.rows.length);
-  const empty = sections.filter((s) => !s.rows.length);
+  const [boardRef, boardHeight] = useFillHeight();
 
   return (
     <>
-      <PageHeader description="Tickets kept per number on Kerala and Dear draws. Enter a hold on a column with its Hold button: of each number, the first tickets sold up to the hold are kept, the rest is extra. A column without a hold has no extra." />
-      <Card className="panel-card" variant="borderless" style={{ marginBottom: 16 }}>
+      <Card className="panel-card hold-toolbar" variant="borderless" style={{ marginBottom: 12 }}>
         <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
-          <div>
-            <div style={{ fontSize: 18, fontWeight: 600 }}>
-              Hold Tickets{draw ? ` – ${draw.lottery} – ${date(draw.drawDate)} ${time(draw.drawTime)}` : ''}
-            </div>
-            {draw ? (
-              <div className="muted" style={{ fontSize: 13 }}>
-                {count(result?.totalTickets ?? 0)} tickets sold · {count(result?.totalExtra ?? 0)} extra
-              </div>
-            ) : null}
-          </div>
           <Space wrap>
+            <Segmented
+              value={view}
+              onChange={(v) => setView(v as View)}
+              options={[
+                { value: 'held', label: 'Held' },
+                { value: 'extra', label: 'Extra' },
+                { value: 'sold', label: 'Sold' },
+              ]}
+            />
             <Select
               style={{ width: 170 }}
               aria-label="Lottery"
@@ -126,17 +145,6 @@ export function HoldTicketsPage() {
             </Button>
           </Space>
         </Space>
-        <div style={{ marginTop: 12 }}>
-          <Segmented
-            value={view}
-            onChange={(v) => setView(v as View)}
-            options={[
-              { value: 'held', label: 'Held' },
-              { value: 'extra', label: 'Extra' },
-              { value: 'sold', label: 'Sold' },
-            ]}
-          />
-        </div>
       </Card>
 
       {data.error ? <ErrorAlert error={data.error} /> : null}
@@ -146,38 +154,30 @@ export function HoldTicketsPage() {
         </Card>
       ) : null}
 
-      {withTickets.map((s) => (
-        <SectionTable
-          key={`${s.game}-${s.typeId ?? 0}`}
-          section={s}
-          view={view}
-          canHold={canHold && Boolean(draw)}
-          loading={data.isFetching}
-          onHold={(position) => setEditing({ position, section: s })}
-        />
-      ))}
-
-      {draw && empty.length ? (
-        <Card className="panel-card" variant="borderless" title="No tickets yet" style={{ marginBottom: 16 }}>
-          <Space direction="vertical" style={{ width: '100%' }}>
-            {empty.map((s) => (
-              <Space key={`${s.game}-${s.typeId ?? 0}`} wrap>
-                <b style={{ minWidth: 160, display: 'inline-block' }}>{sectionTitle(s)}</b>
-                {s.positions.map((p) => (
-                  <Space key={p} size={4}>
-                    <Tag>
-                      {p} · Hold – {s.holds[p] ?? 0}
-                    </Tag>
-                    {canHold ? (
-                      <Button size="small" onClick={() => setEditing({ position: p, section: s })}>
-                        Hold
-                      </Button>
-                    ) : null}
-                  </Space>
-                ))}
-              </Space>
-            ))}
-          </Space>
+      {draw && sections.length ? (
+        <Card
+          ref={boardRef}
+          className="panel-card hold-card"
+          variant="borderless"
+          style={{ opacity: data.isFetching ? 0.6 : 1, height: boardHeight }}
+        >
+          <div className="hold-legend">
+            <span className="muted">
+              <b>{view === 'held' ? 'Tickets kept' : view === 'extra' ? 'Extra tickets' : 'Tickets sold'}</b> per number
+              (the first tickets up to the hold are kept) · – not played ·{' '}
+              <span className="hold-key hold-full">at the hold</span>{' '}
+              <span className="hold-key hold-extra">has extra</span> · hover for details
+            </span>
+            <span className="hold-summary">
+              <b>{count(result?.totalTickets ?? 0)}</b> tickets sold · <b>{count(result?.totalExtra ?? 0)}</b> extra
+            </span>
+          </div>
+          <HoldBoard
+            sections={sections}
+            view={view}
+            canHold={canHold && Boolean(draw)}
+            onHold={(position, section) => setEditing({ position, section })}
+          />
         </Card>
       ) : null}
 
@@ -207,69 +207,244 @@ export function HoldTicketsPage() {
 }
 
 const sectionTitle = (s: HoldSection) => `${s.game} - Hold Numbers${s.typeName ? ` - ${s.typeName}` : ''}`;
+const sectionKey = (s: HoldSection) => `${s.game}-${s.typeId ?? 0}`;
+type Row = HoldSection['rows'][number];
 
-function SectionTable({
-  section,
-  view,
+/** Totals of one game / tier. */
+function sectionTotals(s: HoldSection) {
+  let sold = 0;
+  let extra = 0;
+  for (const r of s.rows)
+    for (const p of s.positions) {
+      sold += r.sold[p] ?? 0;
+      extra += r.extra[p] ?? 0;
+    }
+  return { sold, extra };
+}
+
+/** The number in one cell: blank when not played ("Nil"), red when it has extra, amber at the hold. */
+function HoldCell({ section, row, position, view }: { section: HoldSection; row?: Row; position: string; view: View }) {
+  const value = row ? row[view][position] : null;
+  const sold = row?.sold[position] ?? null;
+  const extra = row?.extra[position] ?? 0;
+  const hold = section.holds[position] ?? 0;
+  const atHold = hold > 0 && (row?.held[position] ?? 0) >= hold;
+  const cls = `hold-cell${value === null || value === undefined ? ' hold-nil' : ''}${extra > 0 ? ' hold-extra' : atHold ? ' hold-full' : ''}`;
+  const text = value === null || value === undefined ? '–' : count(value);
+  return sold === null ? (
+    <div className={cls}>{text}</div>
+  ) : (
+    <Tooltip
+      title={`${position} ${row!.number} · sold ${count(sold)} · held ${count(row!.held[position] ?? 0)} · extra ${count(extra)}`}
+    >
+      <div className={cls}>{text}</div>
+    </Tooltip>
+  );
+}
+
+function HoldButton({
   canHold,
-  loading,
   onHold,
+  position,
 }: {
-  section: HoldSection;
+  canHold: boolean;
+  onHold: (p: string) => void;
+  position: string;
+}) {
+  return canHold ? (
+    <Button size="small" onClick={() => onHold(position)}>
+      Hold
+    </Button>
+  ) : null;
+}
+
+/** 1D: one line per position (A, B, C) across the numbers 0–9. */
+function OneDigitGrid(props: { section: HoldSection; view: View; canHold: boolean; onHold: (p: string) => void }) {
+  const { section, view } = props;
+  const byNumber = new Map(section.rows.map((r) => [r.number, r]));
+  const digits = [...'0123456789'];
+  return (
+    <div className="hold-grid hold-grid-1d" role="table" aria-label="1D hold numbers">
+      <div className="hold-head hold-pos">Position</div>
+      {digits.map((d) => (
+        <div key={d} className="hold-head">
+          {d}
+        </div>
+      ))}
+      {section.positions.map((p) => (
+        <Fragment key={p}>
+          <div className="hold-pos">
+            <b>{p}</b>
+            <span className="muted"> · Hold {section.holds[p] ?? 0}</span>
+            <HoldButton canHold={props.canHold} onHold={props.onHold} position={p} />
+          </div>
+          {digits.map((d) => (
+            <HoldCell key={d} section={section} row={byNumber.get(d)} position={p} view={view} />
+          ))}
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
+/** 2D: a 10 × 10 grid per position (row = first digit, column = second digit), side by side. */
+function TwoDigitGrids(props: { section: HoldSection; view: View; canHold: boolean; onHold: (p: string) => void }) {
+  const { section, view } = props;
+  const byNumber = new Map(section.rows.map((r) => [r.number, r]));
+  const digits = [...'0123456789'];
+  return (
+    <div className="hold-2d">
+      {section.positions.map((p) => (
+        <div key={p} className="hold-2d-panel">
+          <div className="hold-2d-title">
+            <span>
+              <b>2D {p}</b> <span className="muted">· Hold {section.holds[p] ?? 0}</span>
+            </span>
+            <HoldButton canHold={props.canHold} onHold={props.onHold} position={p} />
+          </div>
+          <div className="hold-grid hold-grid-2d" role="table" aria-label={`2D ${p} hold numbers`}>
+            <div className="hold-head" />
+            {digits.map((d) => (
+              <div key={d} className="hold-head">
+                {d}
+              </div>
+            ))}
+            {digits.map((first) => (
+              <Fragment key={first}>
+                <div className="hold-head">{first}</div>
+                {digits.map((second) => (
+                  <HoldCell
+                    key={second}
+                    section={section}
+                    row={byNumber.get(first + second)}
+                    position={p}
+                    view={view}
+                  />
+                ))}
+              </Fragment>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 3D / 4D: every number played, as small tiles grouped by game and tier, numbers with
+ * extra first, then most tickets. Only this box scrolls, and only when it is full.
+ */
+function ThreeFourPanel(props: {
+  sections: HoldSection[];
   view: View;
   canHold: boolean;
-  loading: boolean;
-  onHold: (position: string) => void;
+  onHold: (p: string, s: HoldSection) => void;
 }) {
-  const rows = view === 'extra' ? section.rows.filter((r) => section.positions.some((p) => r.extra[p])) : section.rows;
+  const { sections, view } = props;
+  const [find, setFind] = useState('');
+  const total = (s: HoldSection, r: Row, k: View) => s.positions.reduce((n, p) => n + (r[k][p] ?? 0), 0);
   return (
-    <Card
-      className="panel-card"
-      variant="borderless"
-      title={
-        <span>
-          <LockOutlined /> {sectionTitle(section)}
-        </span>
-      }
-      style={{ marginBottom: 16 }}
-    >
-      <Table
-        size="small"
-        bordered
-        loading={loading}
-        rowKey="number"
-        dataSource={rows}
-        pagination={{ ...clientPaging, size: 'small' }}
-        locale={{ emptyText: view === 'extra' ? 'Nothing is extra' : 'No tickets' }}
-        columns={[
-          {
-            title: 'Bidding Number',
-            dataIndex: 'number',
-            render: (n: string) => <span className="mono-number">{n}</span>,
-          },
-          ...section.positions.map((p) => ({
-            key: p,
-            title: (
-              <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+    <div className="hold-panel hold-panel-34">
+      <div className="hold-panel-title">
+        <b>3D / 4D</b>
+        <Input
+          size="small"
+          allowClear
+          placeholder="Find number"
+          style={{ width: 140 }}
+          value={find}
+          onChange={(e) => setFind(e.target.value.replace(/\D/g, ''))}
+          aria-label="Find a 3D or 4D number"
+        />
+      </div>
+      <div className="hold-34-body">
+        {sections.map((s) => {
+          const p = s.positions[0]!;
+          const rows = s.rows
+            .filter((r) => !find || r.number.includes(find))
+            .filter((r) => view !== 'extra' || total(s, r, 'extra') > 0)
+            .sort(
+              (a, b) =>
+                total(s, b, 'extra') - total(s, a, 'extra') ||
+                total(s, b, 'sold') - total(s, a, 'sold') ||
+                a.number.localeCompare(b.number),
+            );
+          return (
+            <div key={sectionKey(s)} className="hold-34-group">
+              <div className="hold-34-head">
                 <span>
-                  {p}-Count (Hold - {section.holds[p] ?? 0})
+                  <b>{s.game}</b>
+                  {s.typeName ? ` · ${s.typeName}` : ''} <span className="muted">· Hold {s.holds[p] ?? 0}</span>
                 </span>
-                {canHold ? (
-                  <Button size="small" onClick={() => onHold(p)}>
+                <span className="muted" style={{ fontSize: 11 }}>
+                  {s.rows.length ? `${count(s.rows.length)} played` : 'no tickets'}
+                </span>
+                {props.canHold ? (
+                  <Button size="small" onClick={() => props.onHold(p, s)}>
                     Hold
                   </Button>
                 ) : null}
-              </Space>
-            ),
-            align: 'right' as const,
-            render: (_: unknown, r: HoldSection['rows'][number]) => {
-              const value = r[view][p];
-              if (value === null || value === undefined) return <span className="muted">Nil</span>;
-              return view === 'extra' && value > 0 ? <b className="tabular">{count(value)}</b> : count(value);
-            },
-          })),
-        ]}
-      />
-    </Card>
+              </div>
+              {rows.length ? (
+                <div className="hold-34-tiles">
+                  {rows.map((r) => (
+                    <div key={r.number} className="hold-tile">
+                      <span className="mono-number hold-tile-number">{r.number}</span>
+                      <HoldCell section={s} row={r} position={p} view={view} />
+                    </div>
+                  ))}
+                </div>
+              ) : s.rows.length ? (
+                <div className="muted hold-34-none">{find ? 'Not played' : 'Nothing is extra'}</div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Owner 2026-12-09: 1D, 2D and 3D / 4D on one screen, without scrolling the page. */
+function HoldBoard(props: {
+  sections: HoldSection[];
+  view: View;
+  canHold: boolean;
+  onHold: (p: string, s: HoldSection) => void;
+}) {
+  const one = props.sections.find((s) => s.game === '1D');
+  const two = props.sections.find((s) => s.game === '2D');
+  const rest = props.sections.filter((s) => s.game === '3D' || s.game === '4D');
+  const panel = (s: HoldSection | undefined, title: string, body: (s: HoldSection) => ReactNode) =>
+    s ? (
+      <div className="hold-panel">
+        <div className="hold-panel-title">
+          <b>{title}</b>
+          <span className="muted" style={{ fontSize: 12 }}>
+            {(() => {
+              const t = sectionTotals(s);
+              return `${count(t.sold)} sold${t.extra ? ` · ${count(t.extra)} extra` : ''}`;
+            })()}
+          </span>
+        </div>
+        {body(s)}
+      </div>
+    ) : null;
+  return (
+    <div className="hold-board">
+      <div className="hold-board-top">
+        {panel(one, '1D', (s) => (
+          <OneDigitGrid section={s} view={props.view} canHold={props.canHold} onHold={(p) => props.onHold(p, s)} />
+        ))}
+        {rest.length ? (
+          <ThreeFourPanel sections={rest} view={props.view} canHold={props.canHold} onHold={props.onHold} />
+        ) : null}
+      </div>
+      {two ? (
+        <div className="hold-panel">
+          <TwoDigitGrids section={two} view={props.view} canHold={props.canHold} onHold={(p) => props.onHold(p, two)} />
+        </div>
+      ) : null}
+    </div>
   );
 }
