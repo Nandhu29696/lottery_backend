@@ -561,9 +561,8 @@ function RecordedSource({ kind, drawId }: { kind: Kind; drawId: number }) {
 export function ResultPanel({ kind, drawId, drawAt }: { kind: Kind; drawId: number; drawAt: string }) {
   const { modal } = App.useApp();
   const { identity } = useAuth();
-  const [page, setPage] = useState(1);
   const [correcting, setCorrecting] = useState(false);
-  const result = useApi<ResultView>(`${base(kind, drawId)}/result`, { page, limit: 10 }, { retry: false });
+  const result = useApi<ResultView>(`${base(kind, drawId)}/result`, { limit: 1 }, { retry: false });
   const approvals = useApi<Approval[]>('/admin/approvals', {
     status: 'pending',
     type: kind === 'digits' ? 'result.declare.digits' : 'result.declare.kubera',
@@ -700,29 +699,132 @@ export function ResultPanel({ kind, drawId, drawAt }: { kind: Kind; drawId: numb
         <div className="subsection-title">
           Winners {s ? <span className="muted">· paid {dateTime(s.settledAt)}</span> : null}
         </div>
-        <Table
-          size="small"
-          rowKey="id"
-          dataSource={view.winners}
-          locale={{ emptyText: 'No winning tickets' }}
-          pagination={{
-            current: page,
-            pageSize: 10,
-            total: result.data?.meta?.total ?? view.winners.length,
-            onChange: setPage,
-            size: 'small',
-            hideOnSinglePage: true,
-          }}
-          columns={[
-            { title: 'Customer', dataIndex: 'user_name', render: (n: string, r) => n || `#${r.user_id}` },
-            { title: 'Game', dataIndex: 'game_type', render: (g: string) => <Tag>{g}</Tag> },
-            { title: 'Position', dataIndex: 'selected_position' },
-            { title: 'Number', dataIndex: 'number', render: (n: string) => <span className="mono-number">{n}</span> },
-            { title: 'Tickets', dataIndex: 'count', align: 'right' },
-            { title: 'Won', dataIndex: 'winning_amount', align: 'right', render: (v: string) => <b>{money(v)}</b> },
-          ]}
-        />
+        <DrawWinners kind={kind} drawId={drawId} />
       </div>
     </Card>
+  );
+}
+
+/** One winning ticket line: a customer's (with the agent) or a shop's (code, bill, agent). */
+interface WinningTicket {
+  key: string;
+  source: 'customer' | 'shop';
+  buyerName: string | null;
+  buyerMobile: string | null;
+  customerId: number | null;
+  shopCode: string | null;
+  billNo: string | null;
+  agentName: string | null;
+  agentCode: string | null;
+  gameType: string | null;
+  tierName: string | null;
+  position: string;
+  number: string;
+  count: number;
+  lineTotal?: string;
+  winnings: string;
+}
+interface WinnersList {
+  rows: WinningTicket[];
+  parts: { customers: number; shops: number; shopsIncluded: boolean };
+}
+
+/**
+ * Owner 2026-12-09: who won, clearly: each winning ticket says whether it is a customer's
+ * (and through which agent) or a shop's (shop code, bill and the shop's agent).
+ */
+function DrawWinners({ kind, drawId }: { kind: Kind; drawId: number }) {
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const list = useApi<WinnersList>(`${base(kind, drawId)}/winners`, { page, limit }, { placeholderData: (p) => p });
+  const data = list.data?.data;
+  const total = (list.data?.meta?.total as number | undefined) ?? data?.rows.length ?? 0;
+  return (
+    <>
+      {data ? (
+        <div className="muted" style={{ marginBottom: 8 }}>
+          {count(total)} winning ticket line{total === 1 ? '' : 's'}
+          {data.parts.shopsIncluded
+            ? ` · ${count(data.parts.customers)} customer · ${count(data.parts.shops)} shop`
+            : ' · customers only (shop tickets need the shops permission)'}
+        </div>
+      ) : null}
+      {list.error ? <ErrorAlert error={list.error} /> : null}
+      <Table<WinningTicket>
+        size="small"
+        rowKey="key"
+        loading={list.isFetching}
+        dataSource={data?.rows ?? []}
+        scroll={{ x: 'max-content' }}
+        locale={{ emptyText: 'No winning tickets' }}
+        pagination={{
+          current: page,
+          pageSize: limit,
+          total,
+          showSizeChanger: true,
+          pageSizeOptions: [10, 20, 50, 100],
+          hideOnSinglePage: total <= 10,
+          size: 'small',
+          onChange: (p, l) => {
+            setPage(p);
+            setLimit(l);
+          },
+        }}
+        columns={[
+          {
+            title: 'Won by',
+            render: (_, r) => (
+              <div style={{ minWidth: 150 }}>
+                <Tag color={r.source === 'shop' ? 'purple' : 'blue'}>{r.source === 'shop' ? 'Shop' : 'Customer'}</Tag>
+                <b>{r.buyerName ?? (r.customerId ? `#${r.customerId}` : '—')}</b>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  {r.source === 'shop'
+                    ? [r.shopCode, r.billNo ? `bill ${r.billNo}` : null].filter(Boolean).join(' · ')
+                    : [r.buyerMobile, r.customerId ? `#${r.customerId}` : null].filter(Boolean).join(' · ')}
+                </div>
+              </div>
+            ),
+          },
+          {
+            title: 'Agent',
+            render: (_, r) =>
+              r.agentName ? (
+                <div>
+                  {r.agentName}
+                  {r.agentCode ? (
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      {r.agentCode}
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <span className="muted">{r.source === 'shop' ? 'No agent' : 'Admin (no agent)'}</span>
+              ),
+          },
+          {
+            title: 'Ticket',
+            render: (_, r) => (
+              <div className="nowrap">
+                {r.gameType ? <Tag>{r.gameType}</Tag> : null}
+                {r.position ? <span className="muted">{r.position} </span> : null}
+                <span className="mono-number">{r.number}</span>
+                {r.tierName ? (
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {r.tierName}
+                  </div>
+                ) : null}
+              </div>
+            ),
+          },
+          { title: 'Tickets', dataIndex: 'count', align: 'right', render: (n: number) => count(n) },
+          {
+            title: 'Won',
+            dataIndex: 'winnings',
+            align: 'right',
+            render: (v: string) => <b className="good-text">{money(v)}</b>,
+          },
+        ]}
+      />
+    </>
   );
 }

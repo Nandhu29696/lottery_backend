@@ -22,10 +22,12 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | GET | `/admin/hold-tickets` | reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/draws/:drawId/hold-tickets.csv` | reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/draws/:drawId/result` | results.view | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| GET | `/admin/draws/:drawId/winners` | results.view | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | POST | `/admin/draws/:drawId/result` | results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/draws/:drawId/result` | results.correct | ✅ | — | — | — | — | 🔒 | — | — |
 | DELETE | `/admin/draws/:drawId/result` | results.correct | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/kubera-draws/:drawId/result` | results.view | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| GET | `/admin/kubera-draws/:drawId/winners` | results.view | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | GET | `/admin/draws/:drawId/result/preview` | results.view, results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | GET | `/admin/kubera-draws/:drawId/result/preview` | results.view, results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | POST | `/admin/draws/:drawId/result/check` | results.declare, results.correct | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |

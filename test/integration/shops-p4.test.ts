@@ -522,6 +522,26 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     const lostLines = (await api('get', `${shopUrl}&status=lost`)).body.data as { position: string; result: string }[];
     expect(lostLines.map((l) => l.position)).toContain('AB');
     for (const l of lostLines) expect(l.result).toBe('not_won');
+
+    // owner 2026-12-09: the result screen's winners say whose each winning ticket is
+    const winners = await api('get', `/admin/draws/${ids.digits}/winners?limit=100`);
+    expect(winners.status, JSON.stringify(winners.body)).toBe(200);
+    const wonAll = await api(
+      'get',
+      `/admin/reports/digit-all-tickets?from=${DAY}&to=${DAY}&drawId=${ids.digits}&status=won&limit=100`,
+    );
+    expect(winners.body.meta.total).toBe(wonAll.body.meta.total);
+    const winRows = winners.body.data.rows as { source: string; winnings: string; shopCode: string | null }[];
+    expect(winRows.length).toBeGreaterThan(0);
+    for (const r of winRows) {
+      expect(Number(r.winnings)).toBeGreaterThan(0);
+      if (r.source === 'shop') expect(r.shopCode).toBeTruthy();
+    }
+    const shopWins = (await api('get', `${shopUrl}&status=won`)).body.data as { drawId: number }[];
+    expect(winRows.filter((r) => r.source === 'shop').length).toBe(
+      shopWins.filter((l) => l.drawId === ids.digits).length,
+    );
+    expect((await api('get', '/admin/draws/999999999/winners')).status).toBe(404);
   });
 
   it('reports: totals per area and region, a lottery filter and a game type / tier split (PHP Shop Payments / Accounts)', async () => {

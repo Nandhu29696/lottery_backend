@@ -26,10 +26,12 @@ export const ADMIN_ROUTE_POLICIES = [
     p('GET', '/admin/draws/:drawId/hold-tickets.csv', ['reports.bidding', 'holds.manage']),
     // Results (declaring needs approval unless the caller can approve — see results.routes)
     p('GET', '/admin/draws/:drawId/result', ['results.view']),
+    p('GET', '/admin/draws/:drawId/winners', ['results.view']),
     p('POST', '/admin/draws/:drawId/result', ['results.declare']),
     p('PUT', '/admin/draws/:drawId/result', ['results.correct']),
     p('DELETE', '/admin/draws/:drawId/result', ['results.correct']),
     p('GET', '/admin/kubera-draws/:drawId/result', ['results.view']),
+    p('GET', '/admin/kubera-draws/:drawId/winners', ['results.view']),
     p('GET', '/admin/draws/:drawId/result/preview', ['results.view', 'results.declare']),
     p('GET', '/admin/kubera-draws/:drawId/result/preview', ['results.view', 'results.declare']),
     // Approvals plan §4: pre-check before publishing (declare or correct)

@@ -12,6 +12,8 @@ import { accessOfRequest, adminArea } from '../access/guard.js';
 import { requestResultDeclaration, runsDirectly } from '../access/approvals.service.js';
 import { correctDigitResult, correctKuberaResult, declareDigitResult, declareKuberaResult, deleteDigitResult, deleteKuberaResult, listWinners, } from './results.service.js';
 import { checkResult, takeResultCheck, whatIfResult } from './result-check.service.js';
+import { can } from '../access/access.service.js';
+import { allTickets } from '../reports/all-tickets.service.js';
 /** /api/v1/admin — result declaration with automatic payout (admin / super_admin). */
 const drawParam = z.object({ drawId: z.coerce.number().int().positive() });
 /** Plan P3 / R5: official-source lotteries record the official draw each result comes from. */
@@ -92,6 +94,14 @@ for (const [base, body, label] of [
         responses: { 200: { description: 'Result and winners' }, ...errors },
     });
     registry.registerPath({
+        method: 'get',
+        path: base.replace('/result', '/winners'),
+        ...common,
+        summary: `Winning tickets of a ${label} draw: customers (with their agent) and shops (with code, bill and agent)`,
+        request: { params: drawParam, query: paginationQuery },
+        responses: { 200: { description: 'Winning tickets' }, ...errors },
+    });
+    registry.registerPath({
         method: 'post',
         path: base,
         ...common,
@@ -166,6 +176,35 @@ async function resultView(kind, drawId, query) {
 }
 export const resultsRouter = Router();
 resultsRouter.use('/admin', ...adminArea);
+/**
+ * Owner 2026-12-09: every winning ticket of a draw with whose it is: a customer (and the
+ * customer's agent) or a shop (code, bill and the shop's agent). Shop tickets are listed
+ * for staff who may see shops, as in Reports → Tickets → All tickets.
+ */
+const drawDay = (v) => {
+    if (v instanceof Date) {
+        const p = (n) => String(n).padStart(2, '0');
+        return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`;
+    }
+    return String(v).slice(0, 10);
+};
+for (const [kind, path, draws] of [
+    ['digits', '/admin/draws', 'lotterygames'],
+    ['kubera', '/admin/kubera-draws', 'kubera_lotterygames'],
+]) {
+    resultsRouter.get(`${path}/:drawId/winners`, async (req, res) => {
+        const { drawId } = validate(drawParam, req.params);
+        const page = validate(paginationQuery, req.query);
+        const draw = (await db(draws).where('id', drawId).first('draw_date'));
+        if (!draw)
+            throw notFound('Draw not found');
+        const day = drawDay(draw.draw_date);
+        const access = accessOfRequest(req);
+        const withShops = can(access, 'shops.view') || can(access, 'reports.finance');
+        const { rows, totals, parts, meta } = await allTickets(kind, { from: day, to: day, drawId }, page, withShops, 'won');
+        sendOk(res, { rows, totals, parts }, meta);
+    });
+}
 resultsRouter.get('/admin/draws/:drawId/result', async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
     const view = await resultView('digits', drawId, req.query);

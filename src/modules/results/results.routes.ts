@@ -26,6 +26,8 @@ import {
   type DrawKind,
 } from './results.service.js';
 import { checkResult, takeResultCheck, whatIfResult } from './result-check.service.js';
+import { can } from '../access/access.service.js';
+import { allTickets } from '../reports/all-tickets.service.js';
 
 /** /api/v1/admin — result declaration with automatic payout (admin / super_admin). */
 
@@ -119,6 +121,14 @@ for (const [base, body, label] of [
     responses: { 200: { description: 'Result and winners' }, ...errors },
   });
   registry.registerPath({
+    method: 'get',
+    path: base.replace('/result', '/winners'),
+    ...common,
+    summary: `Winning tickets of a ${label} draw: customers (with their agent) and shops (with code, bill and agent)`,
+    request: { params: drawParam, query: paginationQuery },
+    responses: { 200: { description: 'Winning tickets' }, ...errors },
+  });
+  registry.registerPath({
     method: 'post',
     path: base,
     ...common,
@@ -198,6 +208,41 @@ async function resultView(kind: DrawKind, drawId: number, query: unknown) {
 
 export const resultsRouter = Router();
 resultsRouter.use('/admin', ...adminArea);
+
+/**
+ * Owner 2026-12-09: every winning ticket of a draw with whose it is: a customer (and the
+ * customer's agent) or a shop (code, bill and the shop's agent). Shop tickets are listed
+ * for staff who may see shops, as in Reports → Tickets → All tickets.
+ */
+const drawDay = (v: unknown) => {
+  if (v instanceof Date) {
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`;
+  }
+  return String(v).slice(0, 10);
+};
+for (const [kind, path, draws] of [
+  ['digits', '/admin/draws', 'lotterygames'],
+  ['kubera', '/admin/kubera-draws', 'kubera_lotterygames'],
+] as const) {
+  resultsRouter.get(`${path}/:drawId/winners`, async (req, res) => {
+    const { drawId } = validate(drawParam, req.params);
+    const page = validate(paginationQuery, req.query);
+    const draw = (await db(draws).where('id', drawId).first('draw_date')) as { draw_date: unknown } | undefined;
+    if (!draw) throw notFound('Draw not found');
+    const day = drawDay(draw.draw_date);
+    const access = accessOfRequest(req);
+    const withShops = can(access, 'shops.view') || can(access, 'reports.finance');
+    const { rows, totals, parts, meta } = await allTickets(
+      kind,
+      { from: day, to: day, drawId },
+      page,
+      withShops,
+      'won',
+    );
+    sendOk(res, { rows, totals, parts }, meta);
+  });
+}
 
 resultsRouter.get('/admin/draws/:drawId/result', async (req, res) => {
   const { drawId } = validate(drawParam, req.params);
