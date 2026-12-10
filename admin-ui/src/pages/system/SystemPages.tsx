@@ -21,11 +21,11 @@ import {
   Select,
   Space,
   Switch,
-  Table,
   Tag,
   Typography,
   Tooltip,
 } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { del, patch, post, put, useApi, useApiMutation } from '../../api/hooks';

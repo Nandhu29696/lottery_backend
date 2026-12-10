@@ -1,17 +1,6 @@
 import { DownloadOutlined } from '@ant-design/icons';
-import {
-  App,
-  Button,
-  Card,
-  DatePicker,
-  InputNumber,
-  Segmented,
-  Select,
-  Space,
-  Table,
-  Tag,
-  type TableColumnsType,
-} from 'antd';
+import { App, Button, Card, DatePicker, InputNumber, Segmented, Select, Space, Tag, type TableColumnsType } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState, type ReactNode } from 'react';
 import { download } from '../../api/client';
@@ -420,6 +409,7 @@ function EachTicketTable({ f, buyer, status }: { f: Filters; buyer: TicketView; 
           className="compact-table"
           rowKey="key"
           loading={all.isFetching}
+          excel={{ source: { path: source.path, query: source.query, select: 'rows' } }}
           dataSource={all.data?.data.rows ?? []}
           scroll={{ x: 'max-content' }}
           locale={{ emptyText: 'No tickets for these filters' }}
@@ -467,6 +457,7 @@ function EachTicketTable({ f, buyer, status }: { f: Filters; buyer: TicketView; 
           className="compact-table"
           rowKey="id"
           loading={shops.isFetching}
+          excel={{ source: { path: source.path, query: source.query } }}
           dataSource={shops.data?.data ?? []}
           scroll={{ x: 'max-content' }}
           locale={{ emptyText: 'No shop tickets for these filters' }}
@@ -504,6 +495,7 @@ function EachTicketTable({ f, buyer, status }: { f: Filters; buyer: TicketView; 
         className="compact-table"
         rowKey="id"
         loading={customers.isFetching}
+        excel={{ source: { path: source.path, query: source.query, select: 'rows' } }}
         dataSource={customers.data?.data.rows ?? []}
         scroll={{ x: 'max-content' }}
         locale={{ emptyText: 'No customer tickets for these filters' }}
@@ -627,6 +619,7 @@ export function TicketsReportPage() {
               size="middle"
               rowKey={(r) => `${r.drawId}-${r.position}-${r.number}-${r.gameType ?? ''}-${r.tierName ?? ''}`}
               loading={report.isFetching}
+              excel={{ source: { path, query: toQuery(f), select: 'rows' } }}
               dataSource={report.data?.data.rows ?? []}
               scroll={{ x: 'max-content' }}
               locale={{ emptyText: 'No tickets for these filters' }}

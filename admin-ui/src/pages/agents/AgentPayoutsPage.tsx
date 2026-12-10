@@ -1,5 +1,6 @@
 import { SendOutlined } from '@ant-design/icons';
-import { Button, Card, DatePicker, Form, Select, Space, Table, Typography } from 'antd';
+import { Button, Card, DatePicker, Form, Select, Space, Typography } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useMemo, useState } from 'react';
 import { api, newIdempotencyKey } from '../../api/client';

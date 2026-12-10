@@ -11,10 +11,10 @@ import {
   Select,
   Space,
   Statistic,
-  Table,
   Tag,
   Tooltip,
 } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import { useMemo, useState } from 'react';
 import { download } from '../../api/client';
 import { put, useApi, useApiMutation } from '../../api/hooks';

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Knex } from 'knex';
 import { conflict, notFound } from '../../common/errors.js';
-import { legacyMoney, money, sum } from '../../common/money.js';
+import { legacyMoney, money, sum, type Money } from '../../common/money.js';
 import { currentDateTime, currentTime, today } from '../../common/time.js';
 import { env } from '../../config/env.js';
 import { db } from '../../db/knex.js';
@@ -16,6 +16,8 @@ import type {
 } from '../../db/schema.generated.js';
 import { withTransaction } from '../../db/transaction.js';
 import { hashBcrypt } from '../auth/passwords.js';
+import { digitPriceMargin, digitPricePair, loadDigitPricing, type DigitPricing } from '../orders/digit-pricing.js';
+import { loadKuberaPricing } from '../orders/kubera-pricing.js';
 import type { Principal } from '../auth/tokens.service.js';
 import { audit, duplicate, inUse, invalidField } from './admin-common.js';
 import { copyAdminPriceTables, requireCategory } from './catalogue-admin.service.js';
@@ -662,6 +664,7 @@ export async function commissionReport(filter: CommissionReportFilter) {
   const digits = filter.kind === 'digits';
   const query = db('agent_commission_earned as ace')
     .leftJoin(`${digits ? 'lotterygames' : 'kubera_lotterygames'} as dg`, 'dg.id', 'ace.ticket_id')
+    .leftJoin('agents as ag', 'ag.id', 'ace.agent_id')
     .where('ace.category', digits ? 1 : 3)
     .where('ace.date', '>=', filter.from)
     .where('ace.date', '<=', filter.to);
@@ -673,6 +676,7 @@ export async function commissionReport(filter: CommissionReportFilter) {
     'SUM(ace.count) AS total_sales, SUM(ace.ticket_commission) AS ticket_commission, SUM(ace.count * ace.win_commission) AS win_commission',
   );
   let rows: Record<string, string | number | null>[];
+  // Grouped per agent (owner 2026-12-10: one line per agent, with our price and the agent's price).
   if (digits) {
     const typeName = "CASE WHEN ace.`3d_id` > 0 THEN t3.type_name WHEN ace.`4d_id` > 0 THEN t4.type_name ELSE '' END";
     rows = await query
@@ -685,6 +689,10 @@ export async function commissionReport(filter: CommissionReportFilter) {
         'tc.sub_category as sub_category_name',
         'ace.ticket_id',
         'ace.selected_position',
+        'ace.agent_id',
+        'ag.name as agent_name',
+        'ace.3d_id as price_3d_id',
+        'ace.4d_id as price_4d_id',
         db.raw(`${typeName} AS type_name`),
         totals,
       )
@@ -694,27 +702,130 @@ export async function commissionReport(filter: CommissionReportFilter) {
         'tc.sub_category',
         'ace.ticket_id',
         'ace.selected_position',
+        'ace.agent_id',
+        'ag.name',
+        'ace.3d_id',
+        'ace.4d_id',
         db.raw(typeName),
       )
       .orderByRaw(NEWEST_DRAW_FIRST)
       .orderBy([{ column: 'ace.game_type' }, { column: 'ace.selected_position' }]);
   } else {
     rows = await query
-      .select('ace.sub_category', 'ace.ticket_id', 'ace.selected_position', totals)
-      .groupBy('ace.sub_category', 'ace.ticket_id', 'ace.selected_position')
+      .select(
+        'ace.sub_category',
+        'ace.ticket_id',
+        'ace.selected_position',
+        'ace.agent_id',
+        'ag.name as agent_name',
+        totals,
+      )
+      .groupBy('ace.sub_category', 'ace.ticket_id', 'ace.selected_position', 'ace.agent_id', 'ag.name')
       .orderByRaw(NEWEST_DRAW_FIRST)
       .orderBy('ace.selected_position');
   }
-  const lines = rows.map((r) => ({
-    drawId: Number(r.ticket_id),
-    subCategoryId: Number(r.sub_category),
-    subCategoryName: (r.sub_category_name as string | undefined) ?? null,
-    gameType: (r.game_type as string | undefined) ?? 'Kubera',
-    tier: digits ? (r.type_name as string) || 'Normal' : null,
-    position: r.selected_position as string,
-    tickets: Number(r.total_sales ?? 0),
-    ticketCommission: legacyMoney(r.ticket_commission).toFixed(2),
-    winCommission: legacyMoney(r.win_commission).toFixed(2),
+
+  // Price margin per ticket from today's price tables (owner 2026-12-10: split using current
+  // prices; a price changed after the sale makes the split approximate, the total stays exact).
+  // ours = our (admin) price, agent = the agent's price; margin per ticket = agent − ours, the same
+  // rule as the ticket commission at sale time. ours is null when we have no matching price row.
+  type Prices = { ours: Money | null; agent: Money | null; margin: Money };
+  const digitPricings = new Map<string, Promise<DigitPricing>>();
+  const kuberaPrices = new Map<string, Promise<Prices>>();
+  const pricesPerTicket = (r: Record<string, string | number | null>): Promise<Prices> => {
+    const key = `${r.sub_category}:${r.agent_id}`;
+    if (!digits) {
+      if (!kuberaPrices.has(key))
+        kuberaPrices.set(
+          key,
+          loadKuberaPricing(String(r.sub_category), Number(r.agent_id)).then((p) => ({
+            ours: p.unitPrice ? p.unitPrice.minus(p.extra) : null,
+            agent: p.unitPrice,
+            margin: p.extra,
+          })),
+        );
+      return kuberaPrices.get(key)!;
+    }
+    if (!digitPricings.has(key)) digitPricings.set(key, loadDigitPricing(String(r.sub_category), Number(r.agent_id)));
+    const type = String(r.game_type);
+    const priceId =
+      type === '3D' ? Number(r.price_3d_id) || null : type === '4D' ? Number(r.price_4d_id) || null : null;
+    return digitPricings
+      .get(key)!
+      .then((p) => ({ ...digitPricePair(p, type, priceId), margin: digitPriceMargin(p, type, priceId) }));
+  };
+
+  const merged = new Map<
+    string,
+    {
+      drawId: number;
+      subCategoryId: number;
+      subCategoryName: string | null;
+      agentId: number;
+      agentName: string | null;
+      ourPrice: Money | null;
+      agentPrice: Money | null;
+      gameType: string;
+      tier: string | null;
+      position: string;
+      tickets: number;
+      ticketCommission: Money;
+      priceMargin: Money;
+      winCommission: Money;
+    }
+  >();
+  for (const r of rows) {
+    const tier = digits ? (r.type_name as string) || 'Normal' : null;
+    const gameType = (r.game_type as string | undefined) ?? 'Kubera';
+    const key = [r.ticket_id, r.sub_category, r.agent_id, gameType, tier, r.selected_position].join('|');
+    const tickets = Number(r.total_sales ?? 0);
+    const prices = await pricesPerTicket(r);
+    const margin = money(tickets).times(prices.margin);
+    const line = merged.get(key);
+    if (line) {
+      line.tickets += tickets;
+      line.ticketCommission = line.ticketCommission.plus(legacyMoney(r.ticket_commission));
+      line.priceMargin = line.priceMargin.plus(margin);
+      line.winCommission = line.winCommission.plus(legacyMoney(r.win_commission));
+    } else {
+      merged.set(key, {
+        drawId: Number(r.ticket_id),
+        subCategoryId: Number(r.sub_category),
+        subCategoryName: (r.sub_category_name as string | undefined) ?? null,
+        agentId: Number(r.agent_id),
+        agentName: (r.agent_name as string | null) ?? null,
+        ourPrice: prices.ours,
+        agentPrice: prices.agent,
+        gameType,
+        tier,
+        position: r.selected_position as string,
+        tickets,
+        ticketCommission: legacyMoney(r.ticket_commission),
+        priceMargin: margin,
+        winCommission: legacyMoney(r.win_commission),
+      });
+    }
+  }
+  const lines = [...merged.values()].map((l) => ({
+    drawId: l.drawId,
+    subCategoryId: l.subCategoryId,
+    subCategoryName: l.subCategoryName,
+    agentId: l.agentId,
+    agentName: l.agentName,
+    gameType: l.gameType,
+    tier: l.tier,
+    position: l.position,
+    tickets: l.tickets,
+    /** Owner 2026-12-10: price per ticket — ours and the agent's (null = no matching price row). */
+    ourPrice: l.ourPrice?.toFixed(2) ?? null,
+    agentPrice: l.agentPrice?.toFixed(2) ?? null,
+    ticketCommission: l.ticketCommission.toFixed(2),
+    /** Owner 2026-12-10: ticket commission = rate commission + price margin. */
+    rateCommission: l.ticketCommission.minus(l.priceMargin).toFixed(2),
+    /** Owner 2026-12-10: commission rate per ticket, so a line reads tickets × (rate + agent price − our price). */
+    ratePerTicket: l.tickets ? l.ticketCommission.minus(l.priceMargin).dividedBy(l.tickets).toFixed(2) : '0.00',
+    priceMargin: l.priceMargin.toFixed(2),
+    winCommission: l.winCommission.toFixed(2),
   }));
   return {
     filter,
@@ -722,6 +833,8 @@ export async function commissionReport(filter: CommissionReportFilter) {
     totals: {
       tickets: lines.reduce((n, l) => n + l.tickets, 0),
       ticketCommission: sum(lines.map((l) => l.ticketCommission)).toFixed(2),
+      rateCommission: sum(lines.map((l) => l.rateCommission)).toFixed(2),
+      priceMargin: sum(lines.map((l) => l.priceMargin)).toFixed(2),
       winCommission: sum(lines.map((l) => l.winCommission)).toFixed(2),
     },
   };

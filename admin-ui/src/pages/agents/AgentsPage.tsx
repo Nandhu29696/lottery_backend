@@ -15,12 +15,12 @@ import {
   Skeleton,
   Space,
   Switch,
-  Table,
   Tabs,
   Tag,
   Typography,
   Tooltip,
 } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import { useState } from 'react';
 import { api } from '../../api/client';
 import { del, patch, post, useApi, useApiMutation } from '../../api/hooks';

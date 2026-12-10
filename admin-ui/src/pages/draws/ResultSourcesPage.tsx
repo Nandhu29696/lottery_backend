@@ -1,5 +1,6 @@
 import { EditOutlined, GlobalOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Form, Input, Segmented, Table, Tag } from 'antd';
+import { Alert, Button, Card, Form, Input, Segmented, Tag } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import { useState } from 'react';
 import { put, useApi, useApiMutation } from '../../api/hooks';
 import { useAuth } from '../../auth/AuthProvider';

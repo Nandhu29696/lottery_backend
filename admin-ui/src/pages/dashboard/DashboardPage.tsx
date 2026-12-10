@@ -11,7 +11,8 @@ import {
   WalletOutlined,
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Card, Empty, List, Segmented, Skeleton, Table, Tag, Tooltip } from 'antd';
+import { Button, Card, Empty, List, Segmented, Skeleton, Tag, Tooltip } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import { useState } from 'react';
 import { api } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';

@@ -3,6 +3,7 @@ import { Table, type TableColumnsType } from 'antd';
 import { useState } from 'react';
 import { api, type RequestOptions } from '../api/client';
 import { ErrorAlert } from './ErrorAlert';
+import { ExcelButton } from './ExcelTable';
 import { PAGE_SIZE, PAGE_SIZE_OPTIONS } from './paging';
 
 /**
@@ -19,6 +20,8 @@ export interface DataTableProps<T> {
   select?: (data: unknown) => T[];
   /** shown when the list is empty */
   emptyText?: string;
+  /** Excel file name (default: the page title); owner 2026-12-10: every list can be downloaded */
+  exportName?: string;
 }
 
 export function DataTable<T extends object>({
@@ -29,6 +32,7 @@ export function DataTable<T extends object>({
   pageSize = PAGE_SIZE,
   select,
   emptyText,
+  exportName,
 }: DataTableProps<T>) {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(pageSize);
@@ -52,26 +56,35 @@ export function DataTable<T extends object>({
   const shown =
     last && !last.title && !last.fixed ? [...columns.slice(0, -1), { ...last, fixed: 'right' as const }] : columns;
   return (
-    <Table<T>
-      rowKey={rowKey}
-      columns={shown}
-      dataSource={rows}
-      loading={result.isFetching}
-      size="middle"
-      scroll={{ x: 'max-content' }}
-      locale={emptyText ? { emptyText } : undefined}
-      pagination={{
-        current: page,
-        pageSize: limit,
-        total: result.data?.meta?.total ?? rows.length,
-        showSizeChanger: true,
-        pageSizeOptions: PAGE_SIZE_OPTIONS,
-        showTotal: (total) => `${total} rows`,
-        onChange: (nextPage, nextLimit) => {
-          setPage(nextLimit !== limit ? 1 : nextPage);
-          setLimit(nextLimit);
-        },
-      }}
-    />
+    <>
+      <div className="table-export-bar">
+        <ExcelButton<T>
+          columns={columns}
+          source={{ path, query, select: select as ((data: unknown) => unknown[]) | undefined }}
+          name={exportName}
+        />
+      </div>
+      <Table<T>
+        rowKey={rowKey}
+        columns={shown}
+        dataSource={rows}
+        loading={result.isFetching}
+        size="middle"
+        scroll={{ x: 'max-content' }}
+        locale={emptyText ? { emptyText } : undefined}
+        pagination={{
+          current: page,
+          pageSize: limit,
+          total: result.data?.meta?.total ?? rows.length,
+          showSizeChanger: true,
+          pageSizeOptions: PAGE_SIZE_OPTIONS,
+          showTotal: (total) => `${total} rows`,
+          onChange: (nextPage, nextLimit) => {
+            setPage(nextLimit !== limit ? 1 : nextPage);
+            setLimit(nextLimit);
+          },
+        }}
+      />
+    </>
   );
 }

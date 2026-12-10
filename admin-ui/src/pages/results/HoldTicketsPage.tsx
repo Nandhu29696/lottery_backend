@@ -1,5 +1,5 @@
 import { DownloadOutlined } from '@ant-design/icons';
-import { App, Button, Card, Empty, Form, Input, InputNumber, Segmented, Select, Space, Tooltip } from 'antd';
+import { App, Button, Card, Empty, Form, Input, InputNumber, Modal, Segmented, Select, Space, Tooltip } from 'antd';
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { download } from '../../api/client';
 import { put, useApi, useApiMutation } from '../../api/hooks';
@@ -17,7 +17,7 @@ import { count, date, time } from '../../lib/format';
  * default hold. Cells show the tickets kept per number (or the extra / sold), "Nil" when the
  * number was not played on that position.
  * Owner 2026-12-09: 1D, 2D and 3D / 4D on one screen without scrolling the page: 1D and 2D
- * as number grids, 3D / 4D as tiles of the numbers played (only that box scrolls when full).
+ * as number grids, 3D / 4D as one line per game and tier (owner 2026-12-10); its numbers open in a dialog.
  */
 
 interface HoldSection {
@@ -57,7 +57,7 @@ function useFillHeight() {
       const el = ref.current;
       if (!el || window.innerWidth <= 1100) return setHeight(undefined);
       const top = el.getBoundingClientRect().top + window.scrollY;
-      setHeight(Math.max(440, Math.floor(window.innerHeight - top - 48)));
+      setHeight(Math.max(495, Math.floor(window.innerHeight - top - 48)));
     };
     fit();
     window.addEventListener('resize', fit);
@@ -229,8 +229,9 @@ function HoldCell({ section, row, position, view }: { section: HoldSection; row?
   const extra = row?.extra[position] ?? 0;
   const hold = section.holds[position] ?? 0;
   const atHold = hold > 0 && (row?.held[position] ?? 0) >= hold;
-  const cls = `hold-cell${value === null || value === undefined ? ' hold-nil' : ''}${extra > 0 ? ' hold-extra' : atHold ? ' hold-full' : ''}`;
   const text = value === null || value === undefined ? '–' : count(value);
+  // owner 2026-12-10: long numbers (1,018) a size smaller so they stay inside the cell
+  const cls = `hold-cell${value === null || value === undefined ? ' hold-nil' : ''}${extra > 0 ? ' hold-extra' : atHold ? ' hold-full' : ''}${text.length > 3 ? ' hold-long' : ''}`;
   return sold === null ? (
     <div className={cls}>{text}</div>
   ) : (
@@ -330,9 +331,19 @@ function TwoDigitGrids(props: { section: HoldSection; view: View; canHold: boole
   );
 }
 
+/** "3D Diamond" rather than "3D · 3D Diamond" when the type name already says the game. */
+function typeLabel(s: HoldSection) {
+  if (!s.typeName) return s.game;
+  return s.typeName.toLowerCase().startsWith(s.game.toLowerCase()) ? s.typeName : `${s.game} · ${s.typeName}`;
+}
+
+const rowTotal = (s: HoldSection, r: Row, k: View) => s.positions.reduce((n, p) => n + (r[k][p] ?? 0), 0);
+const sectionTotal = (s: HoldSection, k: View) => s.rows.reduce((n, r) => n + rowTotal(s, r, k), 0);
+
 /**
- * 3D / 4D: every number played, as small tiles grouped by game and tier, numbers with
- * extra first, then most tickets. Only this box scrolls, and only when it is full.
+ * 3D / 4D (owner 2026-12-10: no scrolling in the board): one line per game and tier — its
+ * hold, how many numbers were played, tickets sold and extra. The numbers themselves open in
+ * a dialog (click the count, or Find number).
  */
 function ThreeFourPanel(props: {
   sections: HoldSection[];
@@ -342,48 +353,120 @@ function ThreeFourPanel(props: {
 }) {
   const { sections, view } = props;
   const [find, setFind] = useState('');
-  const total = (s: HoldSection, r: Row, k: View) => s.positions.reduce((n, p) => n + (r[k][p] ?? 0), 0);
+  const [open, setOpen] = useState<{ key?: string; find: string } | null>(null);
   return (
     <div className="hold-panel hold-panel-34">
       <div className="hold-panel-title">
         <b>3D / 4D</b>
-        <Input
+        <Input.Search
           size="small"
           allowClear
           placeholder="Find number"
-          style={{ width: 140 }}
+          style={{ width: 150 }}
           value={find}
           onChange={(e) => setFind(e.target.value.replace(/\D/g, ''))}
+          onSearch={(v) => v && setOpen({ find: v.replace(/\D/g, '') })}
           aria-label="Find a 3D or 4D number"
         />
       </div>
-      <div className="hold-34-body">
+      <div className="hold-34-table">
+        <div className="hold-34-row hold-34-header muted">
+          <span>Game</span>
+          <span>Hold</span>
+          <span>Numbers</span>
+          <span>Sold</span>
+          <span>Extra</span>
+          <span />
+        </div>
         {sections.map((s) => {
+          const p = s.positions[0]!;
+          const extra = sectionTotal(s, 'extra');
+          return (
+            <div key={sectionKey(s)} className={`hold-34-row${extra > 0 ? ' hold-34-has-extra' : ''}`}>
+              <b className="hold-34-name" title={typeLabel(s)}>
+                {typeLabel(s)}
+              </b>
+              <span>{s.holds[p] ?? 0}</span>
+              <span>
+                {s.rows.length ? (
+                  <Button
+                    type="link"
+                    size="small"
+                    className="hold-34-count"
+                    onClick={() => setOpen({ key: sectionKey(s), find: '' })}
+                  >
+                    {count(s.rows.length)}
+                  </Button>
+                ) : (
+                  <span className="muted">–</span>
+                )}
+              </span>
+              <span>{s.rows.length ? count(sectionTotal(s, 'sold')) : <span className="muted">–</span>}</span>
+              <span className={extra > 0 ? 'bad-text' : 'muted'}>{extra > 0 ? count(extra) : '–'}</span>
+              <span>
+                {props.canHold ? (
+                  <Button size="small" onClick={() => props.onHold(p, s)}>
+                    Hold
+                  </Button>
+                ) : null}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <ThreeFourNumbers sections={sections} view={view} open={open} onClose={() => setOpen(null)} />
+    </div>
+  );
+}
+
+/** The 3D / 4D numbers played, as tiles per game and tier (extra first, then most tickets). */
+function ThreeFourNumbers(props: {
+  sections: HoldSection[];
+  view: View;
+  open: { key?: string; find: string } | null;
+  onClose: () => void;
+}) {
+  const { view, open } = props;
+  const [find, setFind] = useState('');
+  const [lastOpen, setLastOpen] = useState(open);
+  if (open !== lastOpen) {
+    setLastOpen(open);
+    if (open) setFind(open.find);
+  }
+  const shown = props.sections.filter((s) => s.rows.length && (!open?.key || sectionKey(s) === open.key));
+  const title = open?.key && shown[0] ? `${typeLabel(shown[0])} numbers` : '3D / 4D numbers';
+  return (
+    <Modal open={Boolean(open)} title={title} onCancel={props.onClose} footer={null} width={960} destroyOnHidden>
+      <Input
+        allowClear
+        autoFocus
+        placeholder="Find number"
+        style={{ width: 200, marginBottom: 12 }}
+        value={find}
+        onChange={(e) => setFind(e.target.value.replace(/\D/g, ''))}
+        aria-label="Find a 3D or 4D number"
+      />
+      <div className="hold-34-dialog">
+        {shown.map((s) => {
           const p = s.positions[0]!;
           const rows = s.rows
             .filter((r) => !find || r.number.includes(find))
-            .filter((r) => view !== 'extra' || total(s, r, 'extra') > 0)
+            .filter((r) => view !== 'extra' || rowTotal(s, r, 'extra') > 0)
             .sort(
               (a, b) =>
-                total(s, b, 'extra') - total(s, a, 'extra') ||
-                total(s, b, 'sold') - total(s, a, 'sold') ||
+                rowTotal(s, b, 'extra') - rowTotal(s, a, 'extra') ||
+                rowTotal(s, b, 'sold') - rowTotal(s, a, 'sold') ||
                 a.number.localeCompare(b.number),
             );
           return (
             <div key={sectionKey(s)} className="hold-34-group">
               <div className="hold-34-head">
                 <span>
-                  <b>{s.game}</b>
-                  {s.typeName ? ` · ${s.typeName}` : ''} <span className="muted">· Hold {s.holds[p] ?? 0}</span>
+                  <b>{typeLabel(s)}</b> <span className="muted">· Hold {s.holds[p] ?? 0}</span>
                 </span>
                 <span className="muted" style={{ fontSize: 11 }}>
-                  {s.rows.length ? `${count(s.rows.length)} played` : 'no tickets'}
+                  {count(s.rows.length)} played
                 </span>
-                {props.canHold ? (
-                  <Button size="small" onClick={() => props.onHold(p, s)}>
-                    Hold
-                  </Button>
-                ) : null}
               </div>
               {rows.length ? (
                 <div className="hold-34-tiles">
@@ -394,14 +477,15 @@ function ThreeFourPanel(props: {
                     </div>
                   ))}
                 </div>
-              ) : s.rows.length ? (
+              ) : (
                 <div className="muted hold-34-none">{find ? 'Not played' : 'Nothing is extra'}</div>
-              ) : null}
+              )}
             </div>
           );
         })}
+        {shown.length ? null : <div className="muted">No 3D / 4D tickets on this draw</div>}
       </div>
-    </div>
+    </Modal>
   );
 }
 

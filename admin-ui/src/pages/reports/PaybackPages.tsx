@@ -1,5 +1,6 @@
 import { CheckCircleFilled, ExclamationCircleFilled, InfoCircleFilled } from '@ant-design/icons';
-import { Alert, Card, DatePicker, Segmented, Select, Space, Table, Tooltip } from 'antd';
+import { Alert, Card, DatePicker, Segmented, Select, Space, Tooltip } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/hooks';

@@ -87,6 +87,56 @@ export function digitTicketCommission(pricing, type, count, priceId) {
     }
     return money(count).times(rate.plus(extra));
 }
+/**
+ * Owner 2026-12-10 (commission report): the price-margin part of the ticket commission for one
+ * ticket — agent price − admin price, worked out exactly as in digitTicketCommission above.
+ * Read only; the purchase path keeps using digitTicketCommission.
+ */
+export function digitPriceMargin(pricing, type, priceId) {
+    if (type === '1D' || type === '2D') {
+        const column = type === '1D' ? '1D_price' : '2D_price';
+        const adminPrice = legacyMoney(pricing.adminTable?.[column]);
+        const agentPrice = pricing.agentTable ? legacyMoney(pricing.agentTable[column]) : adminPrice;
+        return agentPrice.minus(adminPrice);
+    }
+    if ((type === '3D' || type === '4D') && priceId !== null) {
+        const agentRow = type === '3D' ? pricing.agent3dById.get(priceId) : pricing.agent4dById.get(priceId);
+        if (!agentRow)
+            return money(0);
+        const adminRow = (type === '3D' ? pricing.admin3dByName : pricing.admin4dByName).get(typeKey(agentRow.type_name));
+        return legacyMoney(agentRow.ticket_price).minus(legacyMoney(adminRow?.ticket_price));
+    }
+    return money(0);
+}
+/**
+ * Owner 2026-12-10 (commission report): our price and the agent's price for one ticket, as used
+ * by digitPriceMargin (agent − ours = the margin). `ours` is null when our price list has no
+ * matching row (PHP then counts the whole agent price as margin). Read only.
+ */
+export function digitPricePair(pricing, type, priceId) {
+    if (type === '1D' || type === '2D') {
+        const column = type === '1D' ? '1D_price' : '2D_price';
+        if (!pricing.adminTable)
+            return { ours: null, agent: pricing.agentTable ? legacyMoney(pricing.agentTable[column]) : null };
+        const ours = legacyMoney(pricing.adminTable[column]);
+        return { ours, agent: pricing.agentTable ? legacyMoney(pricing.agentTable[column]) : ours };
+    }
+    if ((type === '3D' || type === '4D') && priceId !== null) {
+        const agentRow = type === '3D' ? pricing.agent3dById.get(priceId) : pricing.agent4dById.get(priceId);
+        if (agentRow) {
+            const adminRow = (type === '3D' ? pricing.admin3dByName : pricing.admin4dByName).get(typeKey(agentRow.type_name));
+            return {
+                ours: adminRow ? legacyMoney(adminRow.ticket_price) : null,
+                agent: legacyMoney(agentRow.ticket_price),
+            };
+        }
+        // sold from our own price list (the agent has no own row): same price, no margin
+        const own = [...(type === '3D' ? pricing.admin3dByName : pricing.admin4dByName).values()].find((r) => r.id === priceId);
+        const price = own ? legacyMoney(own.ticket_price) : null;
+        return { ours: price, agent: price };
+    }
+    return { ours: null, agent: null };
+}
 /** Unit price the server charges (v1): customer table for 1D/2D, the sellable tier row for 3D/4D. */
 export function digitUnitPrice(pricing, type, priceId) {
     if (type === '1D' || type === '2D') {

@@ -13,11 +13,11 @@ import {
   Select,
   Skeleton,
   Space,
-  Table,
   Tag,
   Typography,
   Tooltip,
 } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import { useMemo, useState } from 'react';
 import { del, post, put, useApi, useApiMutation } from '../../api/hooks';
 import { useAuth } from '../../auth/AuthProvider';

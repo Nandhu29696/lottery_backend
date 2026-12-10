@@ -667,6 +667,44 @@ describe.skipIf(!database.ok)('Phase 9 management API', () => {
       .first()) as { tc: string; n: string };
     expect(report.body.data.totals.ticketCommission).toBe(Number(raw.tc).toFixed(2));
     expect(report.body.data.totals.tickets).toBe(Number(raw.n));
+    // owner 2026-12-10: ticket commission = commission rate + price margin, per line and in total
+    const cents = (v: string) => Math.round(Number(v) * 100);
+    for (const l of report.body.data.lines as {
+      ticketCommission: string;
+      rateCommission: string;
+      priceMargin: string;
+    }[])
+      expect(cents(l.rateCommission) + cents(l.priceMargin)).toBe(cents(l.ticketCommission));
+    const t = report.body.data.totals;
+    expect(cents(t.rateCommission) + cents(t.priceMargin)).toBe(cents(t.ticketCommission));
+    const kubera = await api('get', '/admin/agent-commission-report?kind=kubera&from=2000-01-01&to=2099-12-31');
+    expect(kubera.status).toBe(200);
+    const k = kubera.body.data.totals;
+    expect(cents(k.rateCommission) + cents(k.priceMargin)).toBe(cents(k.ticketCommission));
+    // owner 2026-12-10: one line per agent, with our price and the agent's price;
+    // margin = tickets × (agent price − our price) whenever both prices are known
+    type PricedLine = {
+      agentId: number;
+      agentName: string | null;
+      tickets: number;
+      ourPrice: string | null;
+      agentPrice: string | null;
+      priceMargin: string;
+      rateCommission: string;
+      ratePerTicket: string;
+    };
+    const allLines = [...(report.body.data.lines as PricedLine[]), ...(kubera.body.data.lines as PricedLine[])];
+    for (const l of report.body.data.lines as PricedLine[]) expect(l.agentId).toBe(12);
+    for (const l of allLines) {
+      expect(l).toHaveProperty('agentName');
+      if (l.ourPrice !== null && l.agentPrice !== null)
+        expect(cents(l.priceMargin)).toBe(l.tickets * (cents(l.agentPrice) - cents(l.ourPrice)));
+      // owner 2026-12-10: rate per ticket × tickets = the commission part (to the cent, rounded)
+      if (l.tickets > 0)
+        expect(Math.abs(cents(l.ratePerTicket) * l.tickets - cents(l.rateCommission))).toBeLessThanOrEqual(
+          l.tickets / 2,
+        );
+    }
     expect(
       (await api('get', '/agent/commission-report?from=2000-01-01', tokens.otherAgent)).body.data.filter.agentId,
     ).toBe(12);

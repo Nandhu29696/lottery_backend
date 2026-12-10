@@ -5,7 +5,8 @@ import {
   PauseCircleFilled,
   PlayCircleFilled,
 } from '@ant-design/icons';
-import { Button, Card, Segmented, Table } from 'antd';
+import { Button, Card, Segmented } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { ColumnTrendChart } from '../../components/charts/ColumnTrendChart';

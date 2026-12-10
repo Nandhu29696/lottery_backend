@@ -24,10 +24,10 @@ import {
   Select,
   Space,
   Switch,
-  Table,
   Tag,
   Tooltip,
 } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState, type ReactNode } from 'react';
 import { download } from '../../api/client';
@@ -332,6 +332,17 @@ export function ShopsPage() {
           rowKey="id"
           size="middle"
           loading={shops.isFetching}
+          excel={{
+            source: {
+              path: '/admin/shops',
+              query: {
+                q: q || undefined,
+                regionId,
+                status: archivedView ? undefined : hideInactive ? 1 : status,
+                archived: archivedView ? 'only' : undefined,
+              },
+            },
+          }}
           dataSource={shops.data?.data ?? []}
           scroll={{ x: 'max-content' }}
           pagination={{
@@ -1248,6 +1259,7 @@ export function ShopSalesPage() {
             rowKey="id"
             size="middle"
             loading={tickets.isFetching}
+            excel={{ source: { path: '/admin/shop-reports/tickets', query: { ...filter, game: lineGame } } }}
             dataSource={tickets.data?.data ?? []}
             scroll={{ x: 'max-content' }}
             pagination={paging((tickets.data?.meta?.total as number | undefined) ?? 0)}
@@ -1297,6 +1309,12 @@ export function ShopSalesPage() {
             rowKey="id"
             size="middle"
             loading={bills.isFetching}
+            excel={{
+              source: {
+                path: '/admin/shop-reports/bills',
+                query: { ...filter, game: game === 'all' ? undefined : game },
+              },
+            }}
             dataSource={bills.data?.data ?? []}
             scroll={{ x: 'max-content' }}
             pagination={paging((bills.data?.meta?.total as number | undefined) ?? 0)}

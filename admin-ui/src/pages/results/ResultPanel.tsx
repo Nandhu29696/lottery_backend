@@ -6,7 +6,8 @@ import {
   EyeOutlined,
   SafetyCertificateOutlined,
 } from '@ant-design/icons';
-import { Alert, App, Button, Card, Descriptions, Empty, Input, Skeleton, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Descriptions, Empty, Input, Skeleton, Space, Tag, Typography } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import { useState } from 'react';
 import { ApiError } from '../../api/client';
 import { del, post, put, useApi, useApiMutation } from '../../api/hooks';
@@ -754,6 +755,7 @@ function DrawWinners({ kind, drawId }: { kind: Kind; drawId: number }) {
         size="small"
         rowKey="key"
         loading={list.isFetching}
+        excel={{ source: { path: `${base(kind, drawId)}/winners`, select: 'rows' } }}
         dataSource={data?.rows ?? []}
         scroll={{ x: 'max-content' }}
         locale={{ emptyText: 'No winning tickets' }}

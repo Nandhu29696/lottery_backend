@@ -1,5 +1,6 @@
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { Button, Card, Form, Input, InputNumber, Select, Table, Tooltip } from 'antd';
+import { Button, Card, Form, Input, InputNumber, Select, Tooltip } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import { useState } from 'react';
 import { del, put, useApi, useApiMutation } from '../../api/hooks';
 import { FormModal, PageHeader } from '../../components/common';

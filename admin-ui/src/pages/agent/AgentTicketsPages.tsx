@@ -1,5 +1,6 @@
 import { CheckCircleFilled, ClockCircleOutlined, CloseCircleOutlined, DownloadOutlined } from '@ant-design/icons';
-import { App, Button, Card, DatePicker, Segmented, Select, Space, Table, Tag } from 'antd';
+import { App, Button, Card, DatePicker, Segmented, Select, Space, Tag } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -209,6 +210,7 @@ export function MyTicketsPage() {
           size="middle"
           scroll={{ x: 'max-content' }}
           loading={report.isFetching}
+          excel={{ source: { path: '/agent/tickets', query: filter, select: 'rows' } }}
           dataSource={report.data?.data.rows ?? []}
           locale={{ emptyText: 'No tickets for these filters. Try a longer period.' }}
           pagination={{

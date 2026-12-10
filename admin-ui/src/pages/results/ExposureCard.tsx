@@ -1,5 +1,6 @@
 import { CheckCircleFilled, ExclamationCircleFilled } from '@ant-design/icons';
-import { Card, Table, Tag, Tooltip } from 'antd';
+import { Card, Tag, Tooltip } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import { useApi } from '../../api/hooks';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { count, money } from '../../lib/format';

@@ -1369,6 +1369,23 @@ body {
   white-space: nowrap;
 }
 
+/* Commission report (owner 2026-12-10): 12 columns fit the card without cutting off the last one */
+.ant-table-wrapper.commission-table .ant-table .ant-table-thead > tr > th {
+  font-size: 11px;
+  letter-spacing: 0;
+  padding: 8px 4px;
+}
+.ant-table-wrapper.commission-table .ant-table .ant-table-tbody > tr > td {
+  font-size: 13px;
+  padding: 7px 4px;
+  white-space: nowrap;
+}
+.commission-table .ant-tag {
+  font-size: 11px;
+  margin-inline-end: 0;
+  padding-inline: 5px;
+}
+
 /* UPI card: deposits waiting for approval (owner 2026-12-08) */
 .upi-pending {
   margin-top: 6px;
@@ -1436,19 +1453,20 @@ body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-rows: minmax(0, 34fr) minmax(0, 66fr);
+  /* the top row is never shorter than the 3D / 4D summary needs (owner 2026-12-10) */
+  grid-template-rows: minmax(min-content, 40fr) minmax(0, 60fr);
   gap: 12px;
 }
 .hold-board-top {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+  grid-template-columns: minmax(500px, 5fr) minmax(300px, 4fr);
   gap: 12px;
   min-height: 0;
 }
 .hold-panel {
   border: 1px solid #e2e8f0;
   border-radius: 8px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -1462,8 +1480,8 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 6px;
-  font-size: 14px;
+  margin-bottom: 4px;
+  font-size: 13px;
 }
 .hold-grid {
   display: grid;
@@ -1473,14 +1491,14 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .hold-grid-1d {
-  grid-template-columns: max-content repeat(10, minmax(34px, 1fr));
+  grid-template-columns: max-content repeat(10, minmax(30px, 1fr));
   grid-template-rows: auto repeat(3, minmax(26px, 1fr));
 }
 .hold-head {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   color: #475569;
 }
@@ -1491,7 +1509,7 @@ body {
   justify-content: flex-start;
   padding-right: 10px;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: 13px;
 }
 .hold-pos .ant-btn {
   margin-left: auto;
@@ -1505,12 +1523,23 @@ body {
   border: 1px solid #e2e8f0;
   background: #f1f5f9;
   color: #0f172a;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
+  line-height: 1;
+  overflow: hidden;
+  white-space: nowrap;
   cursor: default;
 }
+.hold-grid-1d .hold-cell.hold-long {
+  font-size: clamp(10px, 1.2vh, 13px);
+  letter-spacing: -0.3px;
+}
+.hold-grid-2d .hold-cell.hold-long {
+  font-size: clamp(9px, 1vh, 11px);
+  letter-spacing: -0.3px;
+}
 .hold-grid-1d .hold-cell {
-  font-size: clamp(14px, 1.9vh, 19px);
+  font-size: clamp(12px, 1.5vh, 15px);
 }
 .hold-cell.hold-nil {
   background: #fff;
@@ -1547,42 +1576,50 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
-  font-size: 14px;
+  margin-bottom: 4px;
+  font-size: 13px;
 }
 .hold-grid-2d {
   grid-template-columns: 20px repeat(10, minmax(0, 1fr));
-  grid-template-rows: auto repeat(10, minmax(17px, 1fr));
+  grid-template-rows: auto repeat(10, minmax(16px, 1fr));
   gap: 2px;
 }
 .hold-grid-2d .hold-cell {
-  font-size: clamp(12px, 1.55vh, 16px);
+  font-size: clamp(11px, 1.3vh, 13px);
 }
 .hold-grid-2d .hold-head {
-  font-size: clamp(12px, 1.4vh, 14px);
+  font-size: clamp(10px, 1.2vh, 12px);
 }
-.hold-panel-34 .hold-34-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-.hold-34-group + .hold-34-group {
-  margin-top: 10px;
+.hold-34-group {
+  min-width: 0;
+  padding: 2px 0;
+  border-bottom: 1px solid #f1f5f9;
 }
 .hold-34-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
-  margin-bottom: 6px;
+  font-size: 12px;
+  min-height: 24px;
 }
 .hold-34-head > span:first-child {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hold-34-head .ant-btn {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.hold-34-tiles {
+  margin: 3px 0 4px;
 }
 .hold-34-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
   gap: 4px;
 }
 .hold-tile {
@@ -1592,15 +1629,81 @@ body {
   gap: 6px;
 }
 .hold-tile-number {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: #334155;
 }
 .hold-tile .hold-cell {
-  height: 28px;
+  height: 24px;
 }
 .hold-34-none {
+  font-size: 11px;
+}
+/* short screens: a little more height for the 2D grids, tighter rows */
+@media (max-height: 800px) and (min-width: 1101px) {
+  .hold-board {
+    grid-template-rows: minmax(min-content, 37fr) minmax(0, 63fr);
+  }
+  .hold-grid-2d {
+    gap: 1px;
+    grid-template-rows: auto repeat(10, minmax(14px, 1fr));
+  }
+}
+/* 3D / 4D in the board: one line per game and tier; the numbers open in a dialog (owner 2026-12-10) */
+.hold-34-table {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.hold-34-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px 62px 52px 48px 50px;
+  align-items: center;
+  column-gap: 6px;
+  min-height: 24px;
+  padding: 0 4px;
+  border-bottom: 1px solid #f1f5f9;
+}
+.hold-34-row > span:not(:first-child):not(:last-child) {
+  text-align: right;
+}
+.hold-34-row > span:last-child {
+  text-align: right;
+}
+.hold-34-header {
+  min-height: 18px;
+  font-size: 11px;
+  font-weight: 600;
+  border-bottom-color: #e2e8f0;
+}
+.hold-34-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hold-34-has-extra {
+  background: #fef2f2;
+}
+.hold-34-row .ant-btn {
+  height: 20px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.hold-34-row .hold-34-count.ant-btn {
+  padding: 0;
+  font-weight: 600;
+}
+.hold-34-dialog {
+  max-height: 65vh;
+  overflow-y: auto;
+}
+.hold-34-dialog .hold-34-group + .hold-34-group {
+  margin-top: 12px;
+}
+.hold-34-dialog .hold-34-head {
+  margin-bottom: 6px;
 }
 /* narrow screens: normal page height, boxes stacked, nothing squeezed */
 @media (max-width: 1100px) {
@@ -1617,7 +1720,11 @@ body {
   .hold-grid-2d {
     grid-template-rows: auto repeat(10, 24px);
   }
-  .hold-panel-34 .hold-34-body {
-    max-height: 220px;
-  }
+}
+
+/* Excel download above every table (owner 2026-12-10) */
+.table-export-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
 }

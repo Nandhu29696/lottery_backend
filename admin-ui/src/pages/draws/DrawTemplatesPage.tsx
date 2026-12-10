@@ -1,5 +1,6 @@
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { Button, Card, Col, DatePicker, Form, Row, Space, Table, Tooltip } from 'antd';
+import { Button, Card, Col, DatePicker, Form, Row, Space, Tooltip } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import type { Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { del, patch, post, useApi, useApiMutation } from '../../api/hooks';

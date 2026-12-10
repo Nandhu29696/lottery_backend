@@ -1,5 +1,6 @@
 import { DownloadOutlined, UserOutlined } from '@ant-design/icons';
-import { App, Avatar, Button, Card, DatePicker, Input, Select, Space, Table, Tabs } from 'antd';
+import { App, Avatar, Button, Card, DatePicker, Input, Select, Space, Tabs } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import { useNavigate } from 'react-router';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';

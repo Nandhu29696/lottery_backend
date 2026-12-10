@@ -1,5 +1,6 @@
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { Button, Card, Form, Input, Segmented, Select, Space, Table, Tooltip } from 'antd';
+import { Button, Card, Form, Input, Segmented, Select, Space, Tooltip } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import { useState } from 'react';
 import { del, patch, post, useApiMutation } from '../../api/hooks';
 import { useConfirm } from '../../components/useConfirm';

@@ -25,10 +25,10 @@ import {
   Segmented,
   Select,
   Space,
-  Table,
   Tag,
   Tooltip,
 } from 'antd';
+import { Table } from '../../components/ExcelTable';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState, type ReactNode } from 'react';
 import { download } from '../../api/client';
@@ -103,6 +103,7 @@ export function ShopApprovalsPage() {
           rowKey={(r) => `${r.kind}-${r.id}`}
           size="middle"
           loading={list.isFetching}
+          excel={{ source: { path: '/admin/account-approvals', query: { kind: 'shop', status } } }}
           dataSource={list.data?.data ?? []}
           scroll={{ x: 'max-content' }}
           locale={{ emptyText: status === 'pending' ? 'No shop is waiting for activation' : 'No shops' }}
@@ -336,6 +337,7 @@ export function KuberaActivityPage() {
           rowKey={(r) => `${r.side}-${r.id}`}
           size="middle"
           loading={report.isFetching}
+          excel={{ source: { path: '/admin/reports/kubera-activity', query: filter, select: 'rows' } }}
           dataSource={report.data?.data.rows ?? []}
           scroll={{ x: 'max-content' }}
           locale={{ emptyText: 'No Kubera tickets in this period' }}
@@ -605,6 +607,7 @@ export function ResultNotificationsPage() {
           rowKey="id"
           size="middle"
           loading={sends.isFetching}
+          excel={{ source: { path: '/admin/notifications/sends', query: { status } } }}
           dataSource={sends.data?.data ?? []}
           scroll={{ x: 'max-content' }}
           locale={{ emptyText: 'No messages yet' }}
