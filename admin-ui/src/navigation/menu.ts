@@ -73,6 +73,13 @@ export const ADMIN_MENU: MenuGroup[] = [
         phase: 'A5',
         summary: 'Kubera ticket and winning prices',
       },
+      {
+        path: '/games/ticket-limits',
+        title: 'Ticket limits',
+        access: ['catalogue.manage'],
+        phase: 'A5',
+        summary: 'Most tickets one number may sell in a draw',
+      },
     ],
   },
   {

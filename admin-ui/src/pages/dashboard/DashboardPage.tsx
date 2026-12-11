@@ -11,7 +11,7 @@ import {
   WalletOutlined,
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Card, Empty, List, Segmented, Skeleton, Tag, Tooltip } from 'antd';
+import { Button, Card, Empty, List, Segmented, Skeleton, Tag, Tooltip, Typography } from 'antd';
 import { Table } from '../../components/ExcelTable';
 import { useState } from 'react';
 import { api } from '../../api/client';
@@ -450,6 +450,14 @@ function AgentDashboardView({ identity }: { identity: Identity }) {
                 <span>
                   My customers <b>{count(data.customers)}</b>
                 </span>
+                {data.referralCode ? (
+                  <span className="agent-referral">
+                    My referral code{' '}
+                    <Typography.Text strong copyable={{ text: data.referralCode, tooltips: ['Copy', 'Copied'] }}>
+                      {data.referralCode}
+                    </Typography.Text>
+                  </span>
+                ) : null}
               </div>
             </>
           )}

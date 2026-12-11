@@ -83,6 +83,8 @@ legacyWalletRouter.all('/get_profile', async (req, res) => {
         balance: user.amount ?? '0.00',
         totalWithdrawal: phpNumberFormat(profile.totalWithdrawn),
         todayWithdrawal: phpNumberFormat(profile.todayWithdrawn),
+        // owner 2026-12-11: the agent the customer joined with ("" without one); new field, PHP had none
+        agent_name: profile.agent?.name ?? '',
     });
 });
 // PHP edit_profile (multipart: user_id, name, profileImage?)

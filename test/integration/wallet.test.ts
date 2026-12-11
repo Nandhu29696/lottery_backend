@@ -116,7 +116,9 @@ describe.skipIf(!database.ok)('wallet', () => {
         'balance',
         'totalWithdrawal',
         'todayWithdrawal',
+        'agent_name', // owner 2026-12-11: new field, "" without an agent
       ]);
+      expect(res.body.agent_name).toBe('');
       expect(res.body).toMatchObject({
         status: '1',
         user_id: String(ids.rich),
@@ -362,6 +364,22 @@ describe.skipIf(!database.ok)('wallet', () => {
         profileImageUrl: null,
       });
       expect((await v1('get', '/me', 'admin')).status).toBe(403);
+    });
+
+    // owner 2026-12-11: the customer's dashboard shows the agent they joined with (referral code)
+    it('includes the agent the customer joined with', async () => {
+      expect((await v1('get', '/me', 'poor')).body.data.agent).toBeNull();
+      const agent = await db('agents').orderBy('id').first();
+      await db('users').where('id', ids.poor).update({ agent_id: agent.id });
+      try {
+        expect((await v1('get', '/me', 'poor')).body.data).toMatchObject({
+          agentId: agent.id,
+          agent: { id: agent.id, name: String(agent.name).trim() },
+        });
+        expect((await legacy('/get_profile', { user_id: ids.poor })).body.agent_name).toBe(String(agent.name).trim());
+      } finally {
+        await db('users').where('id', ids.poor).update({ agent_id: null });
+      }
     });
 
     it('updates the profile and lists transactions with filters', async () => {

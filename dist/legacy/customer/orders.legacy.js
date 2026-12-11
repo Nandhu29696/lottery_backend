@@ -140,6 +140,9 @@ legacyOrdersRouter.all('/submitdigitsPrizeSelection_new', purchaseLimiter, async
     catch (error) {
         if (error instanceof AppError && error.code === 'INSUFFICIENT_BALANCE')
             return fail('Insufficient wallet amount');
+        // owner 2026-12-11: a number past its ticket limit — the app shows the message like other refusals
+        if (error instanceof AppError && error.code === 'NUMBER_LIMIT_REACHED')
+            return fail(error.message);
         if (error instanceof AppError && error.statusCode === 404)
             return fail('User not found');
         throw error;

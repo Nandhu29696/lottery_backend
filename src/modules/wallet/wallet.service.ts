@@ -33,11 +33,20 @@ import { assertPaymentAccountCanReceive } from './payment-accounts.service.js';
 export async function getProfile(userId: number) {
   const user = await usersRepository.findById(userId);
   if (!user) return null;
-  const [totalWithdrawn, todayWithdrawn] = await Promise.all([
+  const [totalWithdrawn, todayWithdrawn, agentRow] = await Promise.all([
     withdrawalTotalsRepository.totalWithdrawn(userId),
     withdrawalTotalsRepository.withdrawnOn(userId, today()),
+    // owner 2026-12-11: the customer's dashboard shows the agent they joined with
+    user.agent_id
+      ? (db('agents').where('id', user.agent_id).select('id', 'name', 'referral_code').first() as Promise<
+          { id: number; name: string; referral_code: string | null } | undefined
+        >)
+      : undefined,
   ]);
-  return { user, totalWithdrawn, todayWithdrawn };
+  const agent = agentRow
+    ? { id: Number(agentRow.id), name: String(agentRow.name).trim(), referralCode: agentRow.referral_code ?? null }
+    : null;
+  return { user, totalWithdrawn, todayWithdrawn, agent };
 }
 
 export async function updateProfile(userId: number, name: string, profileImage?: string) {

@@ -3,6 +3,7 @@ export { BrandsPage } from './BrandsPage';
 export { GameTypesPage } from './GameTypesPage';
 export { KuberaPricesPage } from './KuberaPricesPage';
 export { PriceTablesPage } from './PriceTablesPage';
+export { TicketLimitsPage } from './TicketLimitsPage';
 export { DrawsPage } from '../draws/DrawsPage';
 export { DigitDrawsPage } from '../draws/DigitDrawsPage';
 export { ResultsPage } from '../results/ResultsPage';

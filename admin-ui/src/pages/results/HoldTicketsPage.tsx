@@ -1,5 +1,20 @@
 import { DownloadOutlined } from '@ant-design/icons';
-import { App, Button, Card, Empty, Form, Input, InputNumber, Modal, Segmented, Select, Space, Tooltip } from 'antd';
+import {
+  App,
+  Button,
+  Card,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Popover,
+  Segmented,
+  Select,
+  Space,
+  Tag,
+  Tooltip,
+} from 'antd';
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { download } from '../../api/client';
 import { put, useApi, useApiMutation } from '../../api/hooks';
@@ -14,10 +29,13 @@ import { count, date, time } from '../../lib/format';
  * HOLD_PLAN.md: the old shop admin's "Hold Tickets" page. No date to pick — a lottery opens
  * on its current draw (the next one today, else the latest); recent draws can be chosen.
  * Each column has the hold entered by the admin ("Hold - N") and a Hold button; there is no
- * default hold. Cells show the tickets kept per number (or the extra / sold), "Nil" when the
- * number was not played on that position.
+ * default hold. Cells show the tickets kept per number (or the extra / sold), "Nil" when there
+ * are none — a position without a hold keeps nothing and has no extra, like PHP (owner 2026-12-11).
  * Owner 2026-12-09: 1D, 2D and 3D / 4D on one screen without scrolling the page: 1D and 2D
  * as number grids, 3D / 4D as one line per game and tier (owner 2026-12-10); its numbers open in a dialog.
+ * Owner 2026-12-11: click a number (1D / 2D cell, 3D / 4D tile) to give that number its own hold —
+ * it replaces the position hold for that number only; 0 keeps nothing; numbers with their own hold
+ * are outlined and listed above the board.
  */
 
 interface HoldSection {
@@ -31,7 +49,24 @@ interface HoldSection {
     held: Record<string, number | null>;
     sold: Record<string, number | null>;
     extra: Record<string, number | null>;
+    /** the number's own hold per position (null = it uses the position hold) */
+    own: Record<string, number | null>;
   }[];
+}
+
+interface NumberHold {
+  position: string;
+  typeId: number | null;
+  typeName: string | null;
+  number: string;
+  count: number;
+}
+
+/** A number picked on the board, to give it its own hold. */
+interface Pick {
+  section: HoldSection;
+  position: string;
+  number: string;
 }
 
 interface HoldTickets {
@@ -39,6 +74,7 @@ interface HoldTickets {
   draws: { id: number; drawDate: string; drawTime: string; drawn: boolean }[];
   draw: { id: number; subCategoryId: number; lottery: string; drawDate: string; drawTime: string } | null;
   sections: HoldSection[];
+  numberHolds?: NumberHold[];
   totalTickets?: number;
   totalExtra?: number;
 }
@@ -74,6 +110,7 @@ export function HoldTicketsPage() {
   const [drawId, setDrawId] = useState<number | undefined>();
   const [view, setView] = useState<View>('held');
   const [editing, setEditing] = useState<{ position: string; section: HoldSection } | null>(null);
+  const [picked, setPicked] = useState<Pick | null>(null);
   const data = useApi<HoldTickets>(
     '/admin/hold-tickets',
     { subCategoryId: lottery, drawId },
@@ -82,6 +119,17 @@ export function HoldTicketsPage() {
   const hold = useApiMutation(
     (v: { position: string; typeId: number | null; count: number }) => put(`/admin/draws/${draw!.id}/holds`, v),
     { refresh: ['/admin/hold-tickets', '/admin/draws/'], done: (r) => (r.status === 200 ? 'Hold saved' : 'Saved') },
+  );
+  const numberHold = useApiMutation(
+    (v: { position: string; typeId: number | null; number: string; count: number | null }) =>
+      put(`/admin/draws/${draw!.id}/number-holds`, v),
+    {
+      refresh: ['/admin/hold-tickets', '/admin/draws/'],
+      done: (r) =>
+        r.status === 200 && (r.data as { action?: string } | undefined)?.action === 'removed'
+          ? 'Number uses the position hold again'
+          : 'Number hold saved',
+    },
   );
   const result = data.data?.data;
   const draw = result?.draw ?? null;
@@ -162,13 +210,30 @@ export function HoldTicketsPage() {
           style={{ opacity: data.isFetching ? 0.6 : 1, height: boardHeight }}
         >
           <div className="hold-legend">
-            <span className="muted">
+            <span
+              className="muted"
+              title={`The first tickets up to the hold are kept. A number with its own hold uses it in place of the position hold.${canHold ? ' Click a number to hold it.' : ''}`}
+            >
               <b>{view === 'held' ? 'Tickets kept' : view === 'extra' ? 'Extra tickets' : 'Tickets sold'}</b> per number
-              (the first tickets up to the hold are kept) · – not played ·{' '}
+              (the first tickets up to the hold are kept) · – none ·{' '}
               <span className="hold-key hold-full">at the hold</span>{' '}
-              <span className="hold-key hold-extra">has extra</span> · hover for details
+              <span className="hold-key hold-extra">has extra</span> ·{' '}
+              <span className="hold-key hold-own">own hold</span> ·{' '}
+              {canHold ? 'click a number to hold it' : 'hover for details'}
             </span>
             <span className="hold-summary">
+              <NumberHoldList
+                holds={result?.numberHolds ?? []}
+                canHold={canHold}
+                small
+                onOpen={(h) => {
+                  const section = sections.find((x) => x.positions.includes(h.position) && x.typeId === h.typeId);
+                  if (canHold && section) setPicked({ section, position: h.position, number: h.number });
+                }}
+                onRemove={(h) =>
+                  void numberHold.mutateAsync({ position: h.position, typeId: h.typeId, number: h.number, count: null })
+                }
+              />
               <b>{count(result?.totalTickets ?? 0)}</b> tickets sold · <b>{count(result?.totalExtra ?? 0)}</b> extra
             </span>
           </div>
@@ -177,6 +242,7 @@ export function HoldTicketsPage() {
             view={view}
             canHold={canHold && Boolean(draw)}
             onHold={(position, section) => setEditing({ position, section })}
+            onPick={canHold && draw ? setPicked : undefined}
           />
         </Card>
       ) : null}
@@ -202,7 +268,152 @@ export function HoldTicketsPage() {
           </Form.Item>
         )}
       </FormModal>
+
+      <NumberHoldModal
+        picked={picked}
+        saving={numberHold.isPending}
+        onClose={() => setPicked(null)}
+        onSave={async (value) => {
+          await numberHold.mutateAsync({
+            position: picked!.position,
+            typeId: picked!.section.typeId,
+            number: picked!.number,
+            count: value,
+          });
+          setPicked(null);
+        }}
+      />
     </>
+  );
+}
+
+/**
+ * Owner 2026-12-11: the numbers with their own hold — a "Number holds · N" button on the board's
+ * legend line (the toolbar keeps its height) that lists them: click one to change it, × to remove it.
+ */
+function NumberHoldList(props: {
+  holds: NumberHold[];
+  canHold: boolean;
+  onOpen: (h: NumberHold) => void;
+  onRemove: (h: NumberHold) => void;
+  small?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!props.holds.length) return null;
+  const list = (
+    <div className="hold-number-more">
+      {props.holds.map((h) => (
+        <Tag
+          key={`${h.position}-${h.typeId ?? 0}-${h.number}`}
+          className="hold-number-tag"
+          closable={props.canHold}
+          onClose={(e) => {
+            e.preventDefault();
+            props.onRemove(h);
+          }}
+          onClick={() => {
+            setOpen(false);
+            props.onOpen(h);
+          }}
+        >
+          {h.typeName ? `${h.typeName} ` : ''}
+          {h.position}-{h.number} = {count(h.count)}
+        </Tag>
+      ))}
+    </div>
+  );
+  return (
+    <Popover
+      content={list}
+      title="Numbers with their own hold"
+      trigger="click"
+      open={open}
+      onOpenChange={setOpen}
+      placement="bottomRight"
+    >
+      <Button className="hold-number-button" size={props.small ? 'small' : undefined}>
+        Number holds · {count(props.holds.length)}
+      </Button>
+    </Popover>
+  );
+}
+
+/** Owner 2026-12-11: one number's own hold (replaces the position hold for that number). */
+function NumberHoldModal(props: {
+  picked: Pick | null;
+  saving: boolean;
+  onClose: () => void;
+  onSave: (value: number | null) => Promise<void>;
+}) {
+  const { picked } = props;
+  const [value, setValue] = useState<number | null>(null);
+  const [lastPicked, setLastPicked] = useState(picked);
+  const row = picked ? picked.section.rows.find((r) => r.number === picked.number) : undefined;
+  const own = picked ? (row?.own[picked.position] ?? null) : null;
+  if (picked !== lastPicked) {
+    setLastPicked(picked);
+    if (picked) setValue(own ?? picked.section.holds[picked.position] ?? 0);
+  }
+  if (!picked) return null;
+  const positionHold = picked.section.holds[picked.position] ?? null;
+  const n = (v: number | null | undefined) => count(v ?? 0);
+  const save = (v: number | null) => props.onSave(v).catch(() => undefined);
+  return (
+    <Modal
+      open
+      title={`Hold number ${picked.number} · ${typeLabel(picked.section)} ${picked.position}`}
+      onCancel={props.onClose}
+      destroyOnHidden
+      footer={[
+        own !== null ? (
+          <Button key="reset" onClick={() => void save(null)} disabled={props.saving}>
+            Use position hold
+          </Button>
+        ) : null,
+        <Button key="cancel" onClick={props.onClose}>
+          Cancel
+        </Button>,
+        <Button
+          key="save"
+          type="primary"
+          loading={props.saving}
+          disabled={value === null}
+          onClick={() => void save(value)}
+        >
+          Save hold
+        </Button>,
+      ]}
+    >
+      <p className="muted" style={{ marginTop: 0 }}>
+        Sold {n(row?.sold[picked.position])} · held {n(row?.held[picked.position])} · extra{' '}
+        {n(row?.extra[picked.position])}
+      </p>
+      <p>
+        Position hold: <b>{positionHold === null ? 'none' : count(positionHold)}</b> (the other numbers keep it)
+        {own !== null ? (
+          <>
+            {' '}
+            · this number now: <b>{count(own)}</b>
+          </>
+        ) : null}
+      </p>
+      <Form layout="vertical">
+        <Form.Item
+          label="Tickets kept for this number"
+          extra="Replaces the position hold for this number only. 0 keeps nothing (all of it is extra)."
+        >
+          <InputNumber
+            min={0}
+            precision={0}
+            style={{ width: 200 }}
+            autoFocus
+            value={value}
+            onChange={(v) => setValue(typeof v === 'number' ? v : null)}
+            onPressEnter={() => value !== null && void save(value)}
+          />
+        </Form.Item>
+      </Form>
+    </Modal>
   );
 }
 
@@ -222,25 +433,53 @@ function sectionTotals(s: HoldSection) {
   return { sold, extra };
 }
 
-/** The number in one cell: blank when not played ("Nil"), red when it has extra, amber at the hold. */
-function HoldCell({ section, row, position, view }: { section: HoldSection; row?: Row; position: string; view: View }) {
+/**
+ * The number in one cell: blank when there are none ("Nil"), red when it has extra, amber at the hold,
+ * outlined when the number has its own hold (owner 2026-12-11). Clickable to hold the number.
+ */
+function HoldCell({
+  section,
+  row,
+  position,
+  view,
+  number,
+  onPick,
+}: {
+  section: HoldSection;
+  row?: Row;
+  position: string;
+  view: View;
+  number: string;
+  onPick?: (p: Pick) => void;
+}) {
   const value = row ? row[view][position] : null;
   const sold = row?.sold[position] ?? null;
   const extra = row?.extra[position] ?? 0;
-  const hold = section.holds[position] ?? 0;
+  const own = row?.own?.[position] ?? null;
+  const hold = own ?? section.holds[position] ?? 0;
   const atHold = hold > 0 && (row?.held[position] ?? 0) >= hold;
   const text = value === null || value === undefined ? '–' : count(value);
   // owner 2026-12-10: long numbers (1,018) a size smaller so they stay inside the cell
-  const cls = `hold-cell${value === null || value === undefined ? ' hold-nil' : ''}${extra > 0 ? ' hold-extra' : atHold ? ' hold-full' : ''}${text.length > 3 ? ' hold-long' : ''}`;
-  return sold === null ? (
-    <div className={cls}>{text}</div>
-  ) : (
-    <Tooltip
-      title={`${position} ${row!.number} · sold ${count(sold)} · held ${count(row!.held[position] ?? 0)} · extra ${count(extra)}`}
+  const cls = `hold-cell${value === null || value === undefined ? ' hold-nil' : ''}${extra > 0 ? ' hold-extra' : atHold ? ' hold-full' : ''}${text.length > 3 ? ' hold-long' : ''}${own !== null ? ' hold-own' : ''}${onPick ? ' hold-pickable' : ''}`;
+  const ownText = own !== null ? ` · own hold ${count(own)}` : '';
+  const tip =
+    sold !== null
+      ? `${position} ${number} · sold ${count(sold)} · held ${count(row!.held[position] ?? 0)} · extra ${count(extra)}${ownText}`
+      : own !== null
+        ? `${position} ${number} · nothing sold yet${ownText}`
+        : onPick
+          ? `${position} ${number} · click to hold this number`
+          : null;
+  const cell = (
+    <div
+      className={cls}
+      onClick={onPick ? () => onPick({ section, position, number }) : undefined}
+      role={onPick ? 'button' : undefined}
     >
-      <div className={cls}>{text}</div>
-    </Tooltip>
+      {text}
+    </div>
   );
+  return tip ? <Tooltip title={tip}>{cell}</Tooltip> : cell;
 }
 
 function HoldButton({
@@ -260,7 +499,13 @@ function HoldButton({
 }
 
 /** 1D: one line per position (A, B, C) across the numbers 0–9. */
-function OneDigitGrid(props: { section: HoldSection; view: View; canHold: boolean; onHold: (p: string) => void }) {
+function OneDigitGrid(props: {
+  section: HoldSection;
+  view: View;
+  canHold: boolean;
+  onHold: (p: string) => void;
+  onPick?: (p: Pick) => void;
+}) {
   const { section, view } = props;
   const byNumber = new Map(section.rows.map((r) => [r.number, r]));
   const digits = [...'0123456789'];
@@ -280,7 +525,15 @@ function OneDigitGrid(props: { section: HoldSection; view: View; canHold: boolea
             <HoldButton canHold={props.canHold} onHold={props.onHold} position={p} />
           </div>
           {digits.map((d) => (
-            <HoldCell key={d} section={section} row={byNumber.get(d)} position={p} view={view} />
+            <HoldCell
+              key={d}
+              section={section}
+              row={byNumber.get(d)}
+              position={p}
+              view={view}
+              number={d}
+              onPick={props.onPick}
+            />
           ))}
         </Fragment>
       ))}
@@ -289,7 +542,13 @@ function OneDigitGrid(props: { section: HoldSection; view: View; canHold: boolea
 }
 
 /** 2D: a 10 × 10 grid per position (row = first digit, column = second digit), side by side. */
-function TwoDigitGrids(props: { section: HoldSection; view: View; canHold: boolean; onHold: (p: string) => void }) {
+function TwoDigitGrids(props: {
+  section: HoldSection;
+  view: View;
+  canHold: boolean;
+  onHold: (p: string) => void;
+  onPick?: (p: Pick) => void;
+}) {
   const { section, view } = props;
   const byNumber = new Map(section.rows.map((r) => [r.number, r]));
   const digits = [...'0123456789'];
@@ -320,6 +579,8 @@ function TwoDigitGrids(props: { section: HoldSection; view: View; canHold: boole
                     row={byNumber.get(first + second)}
                     position={p}
                     view={view}
+                    number={first + second}
+                    onPick={props.onPick}
                   />
                 ))}
               </Fragment>
@@ -338,6 +599,8 @@ function typeLabel(s: HoldSection) {
 }
 
 const rowTotal = (s: HoldSection, r: Row, k: View) => s.positions.reduce((n, p) => n + (r[k][p] ?? 0), 0);
+/** Numbers with tickets (a number held before any sale is listed but not played). */
+const playedCount = (s: HoldSection) => s.rows.filter((r) => rowTotal(s, r, 'sold') > 0).length;
 const sectionTotal = (s: HoldSection, k: View) => s.rows.reduce((n, r) => n + rowTotal(s, r, k), 0);
 
 /**
@@ -350,6 +613,7 @@ function ThreeFourPanel(props: {
   view: View;
   canHold: boolean;
   onHold: (p: string, s: HoldSection) => void;
+  onPick?: (p: Pick) => void;
 }) {
   const { sections, view } = props;
   const [find, setFind] = useState('');
@@ -395,7 +659,7 @@ function ThreeFourPanel(props: {
                     className="hold-34-count"
                     onClick={() => setOpen({ key: sectionKey(s), find: '' })}
                   >
-                    {count(s.rows.length)}
+                    {count(playedCount(s))}
                   </Button>
                 ) : (
                   <span className="muted">–</span>
@@ -414,7 +678,13 @@ function ThreeFourPanel(props: {
           );
         })}
       </div>
-      <ThreeFourNumbers sections={sections} view={view} open={open} onClose={() => setOpen(null)} />
+      <ThreeFourNumbers
+        sections={sections}
+        view={view}
+        open={open}
+        onClose={() => setOpen(null)}
+        onPick={props.onPick}
+      />
     </div>
   );
 }
@@ -425,6 +695,7 @@ function ThreeFourNumbers(props: {
   view: View;
   open: { key?: string; find: string } | null;
   onClose: () => void;
+  onPick?: (p: Pick) => void;
 }) {
   const { view, open } = props;
   const [find, setFind] = useState('');
@@ -433,7 +704,11 @@ function ThreeFourNumbers(props: {
     setLastOpen(open);
     if (open) setFind(open.find);
   }
-  const shown = props.sections.filter((s) => s.rows.length && (!open?.key || sectionKey(s) === open.key));
+  // owner 2026-12-11: a full 3D / 4D number that was not played can be held from "Find number"
+  const holdable = (s: HoldSection) => Boolean(props.onPick) && find.length === Number(s.game[0]);
+  const shown = props.sections.filter(
+    (s) => (s.rows.length || holdable(s)) && (!open?.key || sectionKey(s) === open.key),
+  );
   const title = open?.key && shown[0] ? `${typeLabel(shown[0])} numbers` : '3D / 4D numbers';
   return (
     <Modal open={Boolean(open)} title={title} onCancel={props.onClose} footer={null} width={960} destroyOnHidden>
@@ -465,7 +740,7 @@ function ThreeFourNumbers(props: {
                   <b>{typeLabel(s)}</b> <span className="muted">· Hold {s.holds[p] ?? 0}</span>
                 </span>
                 <span className="muted" style={{ fontSize: 11 }}>
-                  {count(s.rows.length)} played
+                  {count(playedCount(s))} played
                 </span>
               </div>
               {rows.length ? (
@@ -473,12 +748,23 @@ function ThreeFourNumbers(props: {
                   {rows.map((r) => (
                     <div key={r.number} className="hold-tile">
                       <span className="mono-number hold-tile-number">{r.number}</span>
-                      <HoldCell section={s} row={r} position={p} view={view} />
+                      <HoldCell section={s} row={r} position={p} view={view} number={r.number} onPick={props.onPick} />
                     </div>
                   ))}
                 </div>
               ) : (
-                <div className="muted hold-34-none">{find ? 'Not played' : 'Nothing is extra'}</div>
+                <div className="muted hold-34-none">
+                  {find ? 'Not played' : 'Nothing is extra'}
+                  {holdable(s) ? (
+                    <Button
+                      size="small"
+                      style={{ marginLeft: 8 }}
+                      onClick={() => props.onPick!({ section: s, position: p, number: find })}
+                    >
+                      Hold {find}
+                    </Button>
+                  ) : null}
+                </div>
               )}
             </div>
           );
@@ -495,6 +781,7 @@ function HoldBoard(props: {
   view: View;
   canHold: boolean;
   onHold: (p: string, s: HoldSection) => void;
+  onPick?: (p: Pick) => void;
 }) {
   const one = props.sections.find((s) => s.game === '1D');
   const two = props.sections.find((s) => s.game === '2D');
@@ -518,15 +805,33 @@ function HoldBoard(props: {
     <div className="hold-board">
       <div className="hold-board-top">
         {panel(one, '1D', (s) => (
-          <OneDigitGrid section={s} view={props.view} canHold={props.canHold} onHold={(p) => props.onHold(p, s)} />
+          <OneDigitGrid
+            section={s}
+            view={props.view}
+            canHold={props.canHold}
+            onHold={(p) => props.onHold(p, s)}
+            onPick={props.onPick}
+          />
         ))}
         {rest.length ? (
-          <ThreeFourPanel sections={rest} view={props.view} canHold={props.canHold} onHold={props.onHold} />
+          <ThreeFourPanel
+            sections={rest}
+            view={props.view}
+            canHold={props.canHold}
+            onHold={props.onHold}
+            onPick={props.onPick}
+          />
         ) : null}
       </div>
       {two ? (
         <div className="hold-panel">
-          <TwoDigitGrids section={two} view={props.view} canHold={props.canHold} onHold={(p) => props.onHold(p, two)} />
+          <TwoDigitGrids
+            section={two}
+            view={props.view}
+            canHold={props.canHold}
+            onHold={(p) => props.onHold(p, two)}
+            onPick={props.onPick}
+          />
         </div>
       ) : null}
     </div>

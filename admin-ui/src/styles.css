@@ -475,6 +475,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* owner 2026-12-11: the agent's referral code on their dashboard, with a copy button */
+.agent-referral .ant-typography {
+  font-size: 13px;
+  color: var(--ink);
+  letter-spacing: 0.04em;
+}
+
 .key-swatch {
   display: inline-block;
   width: 10px;
@@ -1638,6 +1645,41 @@ body {
 }
 .hold-34-none {
   font-size: 11px;
+}
+/* Owner 2026-12-11: a number with its own hold (outlined); clickable cells; the list above the board */
+.hold-cell.hold-own,
+.hold-key.hold-own {
+  box-shadow: inset 0 0 0 2px #6366f1;
+}
+.hold-cell.hold-pickable {
+  cursor: pointer;
+}
+.hold-cell.hold-pickable:hover {
+  filter: brightness(0.94);
+  box-shadow: inset 0 0 0 1px #64748b;
+}
+.hold-cell.hold-own.hold-pickable:hover {
+  box-shadow: inset 0 0 0 2px #4338ca;
+}
+.hold-summary .hold-number-button {
+  margin-right: 10px;
+}
+.hold-number-button {
+  border-color: #a5b4fc;
+  color: #3730a3;
+}
+.hold-number-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 360px;
+}
+.hold-number-tag {
+  cursor: pointer;
+  margin-inline-end: 0;
+  border-color: #a5b4fc;
+  background: #eef2ff;
+  color: #3730a3;
 }
 /* short screens: a little more height for the 2D grids, tighter rows */
 @media (max-height: 800px) and (min-width: 1101px) {

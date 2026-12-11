@@ -65,6 +65,9 @@ export interface AdminDashboard {
 }
 
 export interface AgentDashboard {
+  name: string | null;
+  /** owner 2026-12-11: the code customers type when they sign up */
+  referralCode: string | null;
   customers: number;
   commissionBalance: string;
   totalSales: string;

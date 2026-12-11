@@ -21,7 +21,10 @@ import { planShopLines } from '../shops/shop-settlement.js';
  * - a hold may be set before any sale, with no "max = sold" limit (H2);
  * - holds are used only on the lotteries in api_hold_lotteries (Kerala and Dear, H4);
  * - there is no default hold (owner, 2026-12-04): the admin enters each hold. A position
- *   without a hold has no extra, like PHP ("Nil").
+ *   without a hold has nothing held and no extra, like PHP ("Nil"; owner 2026-12-11).
+ * - a single number may have its own hold (owner, 2026-12-11; api_hold_numbers): it replaces
+ *   the position hold for that number only; 0 keeps nothing (all of it is extra). Removing it
+ *   goes back to the position hold.
  */
 
 export type DigitGame = '1D' | '2D' | '3D' | '4D';
@@ -166,18 +169,35 @@ const keyOf = (l: { number: string; position: string; typeId: number | null }) =
 export interface HoldRule {
   id: number | null;
   position: string;
-  /** 3D / 4D tier; null = every tier (a hold set without a tier) */
+  /** 3D / 4D tier; null = no tier (counts only for tickets without a tier, like PHP) */
   typeId: number | null;
   typeName: string | null;
+  count: number;
+}
+
+/** Owner 2026-12-11: a hold for one number (replaces the position hold for that number). */
+export interface NumberHold {
+  position: string;
+  typeId: number | null;
+  typeName: string | null;
+  number: string;
   count: number;
 }
 
 interface DrawHolds {
   enabled: boolean;
   rules: HoldRule[];
-  /** Tickets kept per number for this position / tier; null = no hold (everything kept, nothing extra). */
-  holdFor(position: string, typeId: number | null): number | null;
+  numberHolds: NumberHold[];
+  /**
+   * Tickets kept per number for this position / tier; null = no hold (everything kept, nothing
+   * extra). With `number`, that number's own hold wins over the position hold.
+   */
+  holdFor(position: string, typeId: number | null, number?: string): number | null;
+  /** The number's own hold, if it has one. */
+  ownHold(position: string, typeId: number | null, number: string): number | null;
 }
+
+const numberKey = (position: string, typeId: number | null, number: string) => `${position}|${typeId ?? 0}|${number}`;
 
 /** Whether the lottery uses holds (H4: Kerala and Dear). */
 async function usesHolds(subCategoryId: number) {
@@ -194,9 +214,21 @@ export async function holdLotteries() {
 }
 
 async function drawHolds(draw: LotterygamesRow): Promise<DrawHolds> {
-  if (!(await usesHolds(Number(draw.sub_category)))) return { enabled: false, rules: [], holdFor: () => null };
+  if (!(await usesHolds(Number(draw.sub_category))))
+    return { enabled: false, rules: [], numberHolds: [], holdFor: () => null, ownHold: () => null };
 
-  const rows = await db<HoldBidsRow>('hold_bids').where('ticket_id', draw.id).orderBy('id');
+  const [rows, numberRows] = await Promise.all([
+    db<HoldBidsRow>('hold_bids').where('ticket_id', draw.id).orderBy('id'),
+    db('api_hold_numbers')
+      .where('draw_id', draw.id)
+      .select('position', 'type_id', 'number', 'hold_count')
+      .orderBy(['position', 'type_id', 'number']) as Promise<
+      { position: string; type_id: number; number: string; hold_count: number }[]
+    >,
+  ]);
+  const perNumber = new Map(
+    numberRows.map((r) => [numberKey(r.position, Number(r.type_id) || null, r.number), Number(r.hold_count)] as const),
+  );
   // the same position / tier entered twice adds up, like PHP lottery_bidding (SUM(count))
   const own = new Map<string, { id: number; count: number }>();
   for (const r of rows) {
@@ -205,7 +237,12 @@ async function drawHolds(draw: LotterygamesRow): Promise<DrawHolds> {
     const prev = own.get(key);
     own.set(key, { id: prev?.id ?? r.id, count: (prev?.count ?? 0) + Number(r.count) });
   }
-  const typeIds = [...new Set([...own.keys()].map((k) => k.split('|')[1]).filter(Boolean))].map(Number);
+  const typeIds = [
+    ...new Set([
+      ...[...own.keys()].map((k) => k.split('|')[1]).filter(Boolean),
+      ...numberRows.filter((r) => Number(r.type_id)).map((r) => String(r.type_id)),
+    ]),
+  ].map(Number);
   const types = typeIds.length ? await db('3d_4d_types').select('id', 'type_name').whereIn('id', typeIds) : [];
   const typeNames = new Map(types.map((t: { id: number; type_name: string }) => [Number(t.id), t.type_name]));
 
@@ -223,16 +260,40 @@ async function drawHolds(draw: LotterygamesRow): Promise<DrawHolds> {
     (a, b) => HOLD_POSITIONS.indexOf(a.position as HoldPosition) - HOLD_POSITIONS.indexOf(b.position as HoldPosition),
   );
 
+  const numberHolds: NumberHold[] = numberRows.map((r) => {
+    const typeId = Number(r.type_id) || null;
+    return {
+      position: r.position,
+      typeId,
+      typeName: typeId ? (typeNames.get(typeId) ?? null) : null,
+      number: r.number,
+      count: Number(r.hold_count),
+    };
+  });
+  numberHolds.sort(
+    (a, b) =>
+      HOLD_POSITIONS.indexOf(a.position as HoldPosition) - HOLD_POSITIONS.indexOf(b.position as HoldPosition) ||
+      (a.typeId ?? 0) - (b.typeId ?? 0) ||
+      a.number.localeCompare(b.number),
+  );
+
   return {
     enabled: true,
     rules,
-    holdFor(position, typeId) {
+    numberHolds,
+    ownHold(position, typeId, number) {
+      return perNumber.get(numberKey(position, typeId, number)) ?? null;
+    },
+    holdFor(position, typeId, number) {
       const game = GAME_OF[position as HoldPosition];
       if (!game) return null;
-      if (typeId !== null) {
-        const tier = own.get(`${position}|${typeId}`);
-        if (tier) return tier.count;
+      if (number !== undefined) {
+        const own = perNumber.get(numberKey(position, typeId, number));
+        if (own !== undefined) return own;
       }
+      // a 3D / 4D hold counts only for its own tier: an old hold saved without a tier is not used
+      // for tickets of a tier, like PHP (owner 2026-12-11)
+      if (typeId !== null) return own.get(`${position}|${typeId}`)?.count ?? null;
       return own.get(`${position}|`)?.count ?? null;
     },
   };
@@ -242,7 +303,7 @@ async function drawHolds(draw: LotterygamesRow): Promise<DrawHolds> {
 function allocate(lines: SaleLine[], holds: DrawHolds) {
   const left = new Map<string, number>();
   return lines.map((line) => {
-    const hold = holds.holdFor(line.position, line.typeId);
+    const hold = holds.holdFor(line.position, line.typeId, line.number);
     if (hold === null) return { line, held: line.count, extra: 0 };
     const key = keyOf(line);
     const remaining = left.get(key) ?? hold;
@@ -317,7 +378,7 @@ export async function digitBidding(drawId: number, filter: BiddingFilter) {
   const withHolds = holds.enabled && !filtered;
 
   const rows = [...groups.values()].sort(byNumber).map((g) => {
-    const hold = withHolds ? holds.holdFor(g.position, g.typeId) : null;
+    const hold = withHolds ? holds.holdFor(g.position, g.typeId, g.number) : null;
     return {
       number: g.number,
       position: g.position,
@@ -328,6 +389,8 @@ export async function digitBidding(drawId: number, filter: BiddingFilter) {
       shopCount: g.shopCount,
       // no hold on this position: nothing held, nothing extra ("Nil")
       hold,
+      /** owner 2026-12-11: true when this number has its own hold */
+      ownHold: withHolds && holds.ownHold(g.position, g.typeId, g.number) !== null,
       held: hold === null ? null : g.held,
       extra: hold === null ? null : g.extra,
     };
@@ -338,6 +401,7 @@ export async function digitBidding(drawId: number, filter: BiddingFilter) {
     holdsEnabled: holds.enabled,
     lines: rows,
     holds: holds.rules,
+    numberHolds: holds.numberHolds,
     totalTickets: rows.reduce((n, r) => n + r.count, 0),
     totalExtra: withHolds ? rows.reduce((n, r) => n + (r.extra ?? 0), 0) : null,
   };
@@ -577,6 +641,85 @@ export async function setHold(
   return { ...result, sold };
 }
 
+/**
+ * Owner 2026-12-11: sets one number's own hold for this draw, position (and 3D / 4D tier).
+ * It replaces the position hold for that number; 0 keeps nothing (all of it is extra);
+ * null removes it (the number goes back to the position hold). No "max = sold" limit (H2).
+ */
+export async function setNumberHold(
+  drawId: number,
+  input: { position: HoldPosition; typeId: number | null; number: string; count: number | null },
+  actor: Principal,
+) {
+  const draw = await findDraw(drawId);
+  if (!(await usesHolds(Number(draw.sub_category)))) throw notEnabled();
+  const game = GAME_OF[input.position];
+  const invalid = (path: string, message: string) =>
+    new AppError(422, 'VALIDATION_FAILED', 'Request validation failed', [{ path, message }]);
+  if (gameOfNumber(input.number) !== game || input.number.length !== Number(game[0]))
+    throw invalid(
+      'number',
+      `A ${game} number has ${game[0]} digit${game === '1D' ? '' : 's'} for position ${input.position}`,
+    );
+  let typeId: number | null = null;
+  if (game === '3D' || game === '4D') {
+    if (input.typeId === null) throw invalid('typeId', `Choose the ${game} type`);
+    // 3d_4d_types.game_type: 2 = 3D, otherwise 4D (as the board reads it)
+    const tiers = db('3d_4d_types')
+      .select('id')
+      .where({ id: input.typeId, category_id: Number(draw.sub_category) });
+    const type = await (game === '3D' ? tiers.where('game_type', 2) : tiers.whereNot('game_type', 2)).first();
+    if (!type) throw invalid('typeId', `Unknown ${game} type for this lottery`);
+    typeId = input.typeId;
+  } else if (input.typeId !== null) {
+    throw invalid('typeId', `${game} has no types`);
+  }
+
+  const where = { draw_id: drawId, position: input.position, type_id: typeId ?? 0, number: input.number };
+  const result = await withTransaction(async (trx) => {
+    const existing = await trx('api_hold_numbers').where(where).forUpdate().first();
+    if (input.count === null) {
+      if (existing) await trx('api_hold_numbers').where('id', existing.id).delete();
+      return {
+        action: existing ? 'removed' : 'none',
+        before: existing ? Number(existing.hold_count) : null,
+        count: null,
+      };
+    }
+    const values = {
+      hold_count: input.count,
+      updated_by_type: actor.type,
+      updated_by_id: actor.id,
+      updated_at: currentDateTime(),
+    };
+    if (existing) await trx('api_hold_numbers').where('id', existing.id).update(values);
+    else await trx('api_hold_numbers').insert({ ...where, ...values });
+    return {
+      action: existing ? 'updated' : 'created',
+      before: existing ? Number(existing.hold_count) : null,
+      count: input.count,
+    };
+  });
+
+  const details = { position: input.position, typeId, number: input.number, ...result };
+  await auditRepository.record({
+    actorType: actor.type,
+    actorId: actor.id,
+    action: 'risk.hold_number',
+    entityType: 'lotterygames',
+    entityId: drawId,
+    before: { count: result.before },
+    after: details,
+  });
+  logActivity({ action: 'risk.hold_number', entity: { type: 'lotterygames', id: drawId }, details });
+  const sold = (await drawSales(drawId))
+    .filter(
+      (l) => l.position === input.position && l.number === input.number && (typeId === null || l.typeId === typeId),
+    )
+    .reduce((n, l) => n + l.count, 0);
+  return { ...details, sold };
+}
+
 // ---------------------------------------------------------------------------
 // Hold Tickets screen (PHP lottery_bidding + download_holded_csv)
 // ---------------------------------------------------------------------------
@@ -594,6 +737,8 @@ export interface HoldSection {
     held: Record<string, number | null>;
     sold: Record<string, number | null>;
     extra: Record<string, number | null>;
+    /** owner 2026-12-11: the number's own hold per position (null = it uses the position hold) */
+    own: Record<string, number | null>;
   }[];
 }
 
@@ -609,7 +754,8 @@ export async function holdTicketsView(filter: { subCategoryId?: number; drawId?:
     if (!lotteries.some((l) => l.subCategoryId === Number(draw!.sub_category))) throw notEnabled();
   }
   const subCategoryId = draw ? Number(draw.sub_category) : (filter.subCategoryId ?? lotteries[0]?.subCategoryId);
-  if (!subCategoryId) return { lotteries, draws: [], draw: null, sections: [] as HoldSection[] };
+  if (!subCategoryId)
+    return { lotteries, draws: [], draw: null, sections: [] as HoldSection[], numberHolds: [] as NumberHold[] };
   if (!lotteries.some((l) => l.subCategoryId === subCategoryId)) throw notEnabled();
 
   const now = currentDateTime();
@@ -628,7 +774,7 @@ export async function holdTicketsView(filter: { subCategoryId?: number; drawId?:
   }
   const draws = recent.map((d) => ({ id: d.id, drawDate: d.draw_date, drawTime: d.draw_time, drawn: at(d) <= now }));
   const lottery = lotteries.find((l) => l.subCategoryId === subCategoryId)!.lottery;
-  if (!draw) return { lotteries, draws, draw: null, sections: [] as HoldSection[] };
+  if (!draw) return { lotteries, draws, draw: null, sections: [] as HoldSection[], numberHolds: [] as NumberHold[] };
 
   const [report, holds, tiers] = await Promise.all([
     digitBidding(draw.id, {}),
@@ -666,19 +812,35 @@ export async function holdTicketsView(filter: { subCategoryId?: number; drawId?:
     let row = s.rows.find((r) => r.number === line.number);
     if (!row) {
       const empty = () => Object.fromEntries(s.positions.map((p) => [p, null])) as Record<string, number | null>;
-      row = { number: line.number, held: empty(), sold: empty(), extra: empty() };
+      row = { number: line.number, held: empty(), sold: empty(), extra: empty(), own: empty() };
       s.rows.push(row);
     }
-    // no hold on the position: everything sold is kept, nothing is extra
+    row.own[line.position] = holds.ownHold(line.position, tier, line.number);
     row.sold[line.position] = (row.sold[line.position] ?? 0) + line.count;
-    row.held[line.position] = (row.held[line.position] ?? 0) + (line.held ?? line.count);
-    row.extra[line.position] = (row.extra[line.position] ?? 0) + (line.extra ?? 0);
+    // no hold on the position: nothing held and nothing extra ("Nil"), like PHP lottery_bidding /
+    // download_holded_csv (owner 2026-12-11)
+    if (line.held !== null) row.held[line.position] = (row.held[line.position] ?? 0) + line.held;
+    if (line.extra !== null) row.extra[line.position] = (row.extra[line.position] ?? 0) + line.extra;
+  }
+  // a number held before any sale still shows on the board (with nothing sold yet)
+  for (const h of holds.numberHolds) {
+    const game = gameOfNumber(h.number);
+    const s = section(game, h.typeId, h.typeName);
+    let row = s.rows.find((r) => r.number === h.number);
+    if (!row) {
+      const empty = () => Object.fromEntries(s.positions.map((p) => [p, null])) as Record<string, number | null>;
+      row = { number: h.number, held: empty(), sold: empty(), extra: empty(), own: empty() };
+      s.rows.push(row);
+      s.rows.sort((a, b) => (a.number < b.number ? -1 : a.number > b.number ? 1 : 0));
+    }
+    row.own[h.position] = h.count;
   }
   const order: DigitGame[] = ['1D', '2D', '3D', '4D'];
   return {
     lotteries,
     draws,
     draw: { id: draw.id, subCategoryId, lottery, drawDate: draw.draw_date, drawTime: draw.draw_time },
+    numberHolds: holds.numberHolds,
     sections: [...sections.values()].sort(
       (a, b) => order.indexOf(a.game) - order.indexOf(b.game) || (a.typeId ?? 0) - (b.typeId ?? 0),
     ),
@@ -705,10 +867,12 @@ export async function holdTicketsCsv(drawId: number) {
     [],
   ];
   for (const s of view.sections) {
-    if (!s.rows.length) continue;
+    // like PHP download_holded_csv: only numbers with tickets held (0 held = "Nil")
+    const rows = s.rows.filter((r) => s.positions.some((p) => (r.held[p] ?? 0) > 0));
+    if (!rows.length) continue;
     out.push([s.typeName ? `${s.game} - Hold Numbers - ${s.typeName}` : `${s.game} - Hold Numbers`]);
     out.push(['Number', ...s.positions.map((p) => `${p}-Count (Hold - ${s.holds[p] ?? 0})`)]);
-    for (const r of s.rows) out.push([text(r.number), ...s.positions.map((p) => text(r.held[p] ?? 'Nil'))]);
+    for (const r of rows) out.push([text(r.number), ...s.positions.map((p) => text(r.held[p] || 'Nil'))]);
     out.push([]);
   }
   const cell = (v: string | number) => {

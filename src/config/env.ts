@@ -132,6 +132,12 @@ const schema = z.object({
    */
   EXPOSURE_LIMIT_MODE: z.enum(['off', 'report', 'enforce']).default('report'),
   /**
+   * Owner 2026-12-11: the most tickets one number may sell in one draw (api_number_limits, set per
+   * lottery and game in the panel). off = not checked (default; switched on only with the owner's
+   * approval); enforce = a purchase or shop bill that would take a number past its limit is refused.
+   */
+  NUMBER_LIMIT_MODE: z.enum(['off', 'enforce']).default('off'),
+  /**
    * Shop sign-in device check (owner 2026-12-08/09). update = for the first days after the
    * release, every sign-in of an active shop is accepted and the phone's device id is saved,
    * so shops moving from the old app get going; strict = the device id must match (the first

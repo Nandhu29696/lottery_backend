@@ -410,6 +410,84 @@ describe.skipIf(!database.ok)('purchases', () => {
       expect(await wallet(ids.plain)).toBe('876.00');
     });
 
+    // owner 2026-12-11: the most tickets one number may sell in a draw (customers and shops together)
+    it('refuses tickets past a number’s ticket limit, saying how many are left (NUMBER_LIMIT_MODE=enforce)', async () => {
+      at('2026-10-30 11:00:00');
+      const saved = await db('api_number_limits').where({ sub_category_id: 7 }).whereIn('game', ['1D', '3D']);
+      const setLimit = async (game: string, max: number) => {
+        await db('api_number_limits').where({ sub_category_id: 7, game }).delete();
+        await db('api_number_limits').insert({
+          sub_category_id: 7,
+          game,
+          max_tickets: max,
+          updated_at: '2026-10-30 11:00:00',
+        });
+      };
+      const soldOn = async (position: string, number: string) =>
+        Number(
+          (
+            await db('digits_prizeselection')
+              .where({ ticket_id: 1722, selected_position: position, number })
+              .sum({ n: 'count' })
+              .first()
+          )?.n ?? 0,
+        ) +
+        Number(
+          (await db('api_shop_digit_lines').where({ draw_id: 1722, position, number }).sum({ n: 'count' }).first())
+            ?.n ?? 0,
+        );
+      const buy = (lines: object[]) => v1('/orders/digits', 'plain', { drawId: 1722, lines });
+      env.NUMBER_LIMIT_MODE = 'enforce';
+      try {
+        // 1D C 9: 3 more tickets allowed (the limit is above what B 9 already has, so B 9 can still sell)
+        const soldC = await soldOn('C', '9');
+        const limit = Math.max(soldC, await soldOn('B', '9')) + 3;
+        await setLimit('1D', limit);
+        const leftC = limit - soldC;
+        const over = await buy([{ type: '1D', position: 'C', number: '9', count: leftC + 1 }]);
+        expect(over.status).toBe(409);
+        expect(over.body.error).toMatchObject({
+          code: 'NUMBER_LIMIT_REACHED',
+          message: `1D C 9: only ${leftC} more tickets can be sold for this draw (limit ${limit})`,
+        });
+        expect(over.body.error.details).toEqual([
+          expect.objectContaining({ game: '1D', position: 'C', number: '9', ticketsStillAvailable: leftC }),
+        ]);
+        expect(await wallet(ids.plain)).toBe('1000.00'); // nothing charged
+        // another position of the same number has its own limit
+        expect((await buy([{ type: '1D', position: 'B', number: '9', count: 1 }])).status).toBe(201);
+        // exactly the tickets left are sold; then the number is sold out
+        expect((await buy([{ type: '1D', position: 'C', number: '9', count: leftC }])).status).toBe(201);
+        const soldOut = await buy([{ type: '1D', position: 'C', number: '9', count: 1 }]);
+        expect(soldOut.status).toBe(409);
+        expect(soldOut.body.error.details[0]).toMatchObject({ ticketsStillAvailable: 0 });
+        // the current app buys through the PHP endpoint: it gets the message like other refusals
+        const walletBefore = await wallet(ids.plain);
+        const legacy = await legacyDigits({
+          userId: ids.plain,
+          drawnNo: '1722301020260800',
+          ticket_id: '1722',
+          total_amount: '13',
+          prizeSelections: { Numbers: { '1D': { C: [{ number: '9', count: 1, amount: 13 }] } } },
+        });
+        expect(legacy.body).toEqual({ status: false, message: `1D C 9: sold out for this draw (limit ${limit})` });
+        expect(await wallet(ids.plain)).toBe(walletBefore); // nothing charged
+
+        // 3D: the game types share one limit per number
+        await setLimit('3D', (await soldOn('ABC', '987')) + 2);
+        expect((await buy([{ type: '3D', position: 'ABC', number: '987', count: 1, priceId: 10 }])).status).toBe(201);
+        const otherTier = await buy([{ type: '3D', position: 'ABC', number: '987', count: 2, priceId: 9 }]);
+        expect(otherTier.status).toBe(409);
+        expect(otherTier.body.error.details[0]).toMatchObject({ ticketsStillAvailable: 1 });
+      } finally {
+        env.NUMBER_LIMIT_MODE = 'off';
+        await db('api_number_limits').where({ sub_category_id: 7 }).whereIn('game', ['1D', '3D']).delete();
+        if (saved.length) await db('api_number_limits').insert(saved);
+      }
+      // switched off (the default): the limit is not checked
+      expect((await buy([{ type: '1D', position: 'C', number: '9', count: 1 }])).status).toBe(201);
+    });
+
     it('replays a retried request instead of charging twice', async () => {
       at('2026-10-30 11:00:00');
       const key = randomUUID();

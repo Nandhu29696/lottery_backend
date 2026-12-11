@@ -8,7 +8,7 @@ import { principalOf } from '../../middleware/auth.js';
 import { agentOnly } from '../admin/admin-common.js';
 import { accessOfRequest, adminArea } from '../access/guard.js';
 import { adminDashboardFor, agentDashboardFor, kuberaBidding, toCsv } from './reports.service.js';
-import { checkWinning, digitBidding, extraTickets, extraTicketsCsv, extraTicketsFileName, HOLD_POSITIONS, holdTicketsCsv, holdTicketsView, setHold, } from './holds.service.js';
+import { checkWinning, digitBidding, extraTickets, extraTicketsCsv, extraTicketsFileName, HOLD_POSITIONS, holdTicketsCsv, holdTicketsView, setHold, setNumberHold, } from './holds.service.js';
 /** /api/v1/admin reports and /api/v1/agent dashboard. */
 const drawParam = z.object({ drawId: z.coerce.number().int().positive() });
 const filterQuery = z.object({
@@ -22,6 +22,15 @@ const holdBody = z
     count: z.number().int().min(0),
 })
     .openapi('HoldRequest');
+/** Owner 2026-12-11: one number's own hold (replaces the position hold); null removes it. */
+const numberHoldBody = z
+    .object({
+    position: z.enum(HOLD_POSITIONS),
+    typeId: z.number().int().positive().nullable().default(null),
+    number: z.string().regex(/^\d{1,4}$/, 'Enter the number (1 to 4 digits)'),
+    count: z.number().int().min(0).nullable(),
+})
+    .openapi('NumberHoldRequest');
 const checkWinningQuery = z.object({
     number: z.string().regex(/^\d{4}$/, 'Enter the 4-digit winning number'),
 });
@@ -65,6 +74,12 @@ for (const [method, path, summary, request] of [
         '/api/v1/admin/draws/{drawId}/holds',
         'Set this draw’s hold per number for a position/tier (0 removes it; no limit, can be set before sales)',
         { params: drawParam, body: { content: { 'application/json': { schema: holdBody } } } },
+    ],
+    [
+        'put',
+        '/api/v1/admin/draws/{drawId}/number-holds',
+        'Set one number’s own hold for this draw and position/tier: replaces the position hold for that number; 0 keeps nothing (all extra); null removes it',
+        { params: drawParam, body: { content: { 'application/json': { schema: numberHoldBody } } } },
     ],
     [
         'get',
@@ -141,6 +156,10 @@ reportsRouter.put('/admin/draws/:drawId/holds', ...admin, async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
     const body = validate(holdBody, req.body);
     sendOk(res, await setHold(drawId, body.position, body.typeId, body.count, principalOf(req)));
+});
+reportsRouter.put('/admin/draws/:drawId/number-holds', ...admin, async (req, res) => {
+    const { drawId } = validate(drawParam, req.params);
+    sendOk(res, await setNumberHold(drawId, validate(numberHoldBody, req.body), principalOf(req)));
 });
 reportsRouter.get('/admin/draws/:drawId/extra-tickets', ...admin, async (req, res) => {
     const { drawId } = validate(drawParam, req.params);

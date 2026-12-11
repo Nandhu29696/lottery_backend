@@ -11,6 +11,7 @@ import { metrics } from '../../observability/metrics.js';
 import { bookingWindow } from '../catalogue/digit-games.service.js';
 import { kuberaBookingWindow } from '../catalogue/kubera-games.service.js';
 import { assertWithinExposure } from '../exposure/exposure.service.js';
+import { assertWithinNumberLimit } from '../limits/number-limits.service.js';
 import { digitUnitPrice, loadDigitPricing, type DigitType } from '../orders/digit-pricing.js';
 import { loadKuberaPricing } from '../orders/kubera-pricing.js';
 import { purchaseSlots } from '../orders/order.service.js';
@@ -336,6 +337,12 @@ export async function sellDigitBill(input: {
             priceId3d: l.priceId3d,
             priceId4d: l.priceId4d,
           })),
+        );
+        // owner 2026-12-11: the most tickets one number may sell in a draw (NUMBER_LIMIT_MODE=enforce)
+        await assertWithinNumberLimit(
+          trx,
+          draw,
+          priced.map((l) => ({ game: l.game, position: l.position, number: l.number, count: l.count })),
         );
         const soldAt = currentDateTime();
         for (let i = 0; i < priced.length; i += 500) {

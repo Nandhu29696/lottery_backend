@@ -398,6 +398,9 @@ describe.skipIf(!database.ok)('history, results and reports', () => {
       const agent = await v1('/agent/dashboard', agentToken);
       const own = await db('users').where('agent_id', 8).count({ n: '*' }).first();
       expect(agent.body.data.customers).toBe(Number(own?.n));
+      // owner 2026-12-11: the agent sees the referral code customers type when they sign up
+      const row = await db('agents').where('id', 8).first();
+      expect(agent.body.data).toMatchObject({ name: String(row.name).trim(), referralCode: row.referral_code });
     });
 
     it('bidding report aggregates by number, position and tier', async () => {
@@ -413,6 +416,7 @@ describe.skipIf(!database.ok)('history, results and reports', () => {
         customerCount: n,
         shopCount: own.customerShop,
         hold: own.hold,
+        ownHold: false, // owner 2026-12-11: a number's own hold (none here)
         held: own.held,
         extra: own.extra,
       });

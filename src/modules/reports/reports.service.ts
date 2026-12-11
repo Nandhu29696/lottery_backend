@@ -156,13 +156,19 @@ export async function agentDashboardFor(agentId: number, days: number = TREND_DA
 
 /** PHP Agent::dashboard(): own customers, draws, results and commission earned. */
 export async function agentDashboard(agentId: number) {
-  const [customers, draws, results, earned] = await Promise.all([
+  const [customers, draws, results, earned, agent] = await Promise.all([
     count(db('users').where('agent_id', agentId).count({ n: '*' }).first()),
     count(db('lotterygames').count({ n: '*' }).first()),
     count(db('draw_results').count({ n: '*' }).first()),
     db('commission_earned').where('agent_id', agentId).orderBy('id').first(),
+    db('agents').where('id', agentId).select('name', 'referral_code').first() as Promise<
+      { name: string; referral_code: string | null } | undefined
+    >,
   ]);
   return {
+    // owner 2026-12-11: the agent sees the referral code customers type when they sign up
+    name: agent ? String(agent.name).trim() : null,
+    referralCode: agent?.referral_code ?? null,
     customers,
     draws,
     results,

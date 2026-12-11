@@ -14,6 +14,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
 import { digitTicketCommission, type DigitPricing } from './digit-pricing.js';
 import { assertWithinExposure } from '../exposure/exposure.service.js';
+import { assertWithinNumberLimit } from '../limits/number-limits.service.js';
 
 /**
  * Purchase transactions (plan Phase 5, PERF-01/03/04).
@@ -106,6 +107,12 @@ async function placeDigitOrderUnmetered(input: {
           priceId3d: l.priceId3d,
           priceId4d: l.priceId4d,
         })),
+      );
+      // owner 2026-12-11: the most tickets one number may sell in a draw (NUMBER_LIMIT_MODE=enforce)
+      await assertWithinNumberLimit(
+        trx,
+        draw,
+        lines.map((l) => ({ game: l.type, position: l.position, number: l.number, count: l.count })),
       );
       const wallet = await debitWallet(trx, userId, charge);
       if (input.requiredAgentId !== undefined && wallet.agentId !== input.requiredAgentId) {

@@ -106,6 +106,7 @@ describe.skipIf(!database.ok)('holds per number (Kerala / Dear)', () => {
 
   afterAll(async () => {
     await db('hold_bids').whereIn('ticket_id', [drawId, shurabiDraw]).delete();
+    await db('api_hold_numbers').whereIn('draw_id', [drawId, shurabiDraw]).delete();
     await db('digits_prizeselection').whereIn('ticket_id', [drawId, shurabiDraw]).delete();
     await db('api_shop_digit_lines').where('shop_id', SHOP_ID).delete();
     await db('lotterygames').whereIn('id', [drawId, shurabiDraw]).delete();
@@ -136,6 +137,7 @@ describe.skipIf(!database.ok)('holds per number (Kerala / Dear)', () => {
         hold: null,
         held: null,
         extra: null,
+        ownHold: false,
       },
       {
         number: '5',
@@ -148,6 +150,7 @@ describe.skipIf(!database.ok)('holds per number (Kerala / Dear)', () => {
         hold: null,
         held: null,
         extra: null,
+        ownHold: false,
       },
       {
         number: '7',
@@ -160,6 +163,7 @@ describe.skipIf(!database.ok)('holds per number (Kerala / Dear)', () => {
         hold: null,
         held: null,
         extra: null,
+        ownHold: false,
       },
     ]);
     // a customer filter: only that customer's tickets
@@ -220,12 +224,15 @@ describe.skipIf(!database.ok)('holds per number (Kerala / Dear)', () => {
           held: { A: 15, B: null, C: null },
           sold: { A: 18, B: null, C: null },
           extra: { A: 3, B: null, C: null },
+          own: { A: null, B: null, C: null },
         },
+        // B has no hold: nothing held, nothing extra (PHP, owner 2026-12-11)
         {
           number: '7',
-          held: { A: null, B: 3, C: null },
+          held: { A: null, B: null, C: null },
           sold: { A: null, B: 3, C: null },
-          extra: { A: null, B: 0, C: null },
+          extra: { A: null, B: null, C: null },
+          own: { A: null, B: null, C: null },
         },
       ],
     });
@@ -249,8 +256,7 @@ describe.skipIf(!database.ok)('holds per number (Kerala / Dear)', () => {
       '',
       '1D - Hold Numbers',
       'Number,A-Count (Hold - 15),B-Count (Hold - 0),C-Count (Hold - 0)',
-      '\t5,\t15,\tNil,\tNil',
-      '\t7,\tNil,\t3,\tNil',
+      '\t5,\t15,\tNil,\tNil', // 7 (B, no hold) is left out: nothing held, like PHP download_holded_csv
       '',
       '2D - Hold Numbers',
       'Number,AB-Count (Hold - 10),BC-Count (Hold - 0),AC-Count (Hold - 0)',
@@ -304,6 +310,136 @@ describe.skipIf(!database.ok)('holds per number (Kerala / Dear)', () => {
       games: [{ game: '1D', typeId: null, typeName: null, winningTickets: 21, total: p(21), held: p(18), extra: p(3) }],
     });
     expect((await get(`/admin/draws/${drawId}/check-winning?number=57`)).status).toBe(422);
+  });
+
+  // owner 2026-12-11: a hold for one particular number replaces the position hold for that number
+  it('a number can have its own hold: it replaces the position hold; 0 keeps nothing; removing goes back', async () => {
+    const numberHold = (body: object) => put(`/admin/draws/${drawId}/number-holds`, body);
+    // A = 5: 18 sold (customer 8, shop 6, customer 4), position hold A = 15
+    const set = await numberHold({ position: 'A', number: '5', count: 4 });
+    expect(set.status).toBe(200);
+    expect(set.body.data).toMatchObject({ action: 'created', position: 'A', number: '5', count: 4, sold: 18 });
+    expect(await lineOf('A')).toMatchObject({ hold: 4, held: 4, extra: 14, ownHold: true });
+
+    // 0 keeps nothing on that number: everything is extra
+    expect((await numberHold({ position: 'A', number: '5', count: 0 })).body.data).toMatchObject({
+      action: 'updated',
+      before: 4,
+      count: 0,
+    });
+    expect(await lineOf('A')).toMatchObject({ hold: 0, held: 0, extra: 18, ownHold: true });
+    const extra = await get(`/admin/draws/${drawId}/extra-tickets`);
+    expect(extra.body.data.sections[0].rows).toEqual([{ number: '5', extra: { A: 18, B: null, C: null } }]);
+
+    // a number on a position without a hold, and a number held before any sale
+    await numberHold({ position: 'B', number: '7', count: 1 });
+    expect(await lineOf('B')).toMatchObject({ hold: 1, held: 1, extra: 2, ownHold: true });
+    await numberHold({ position: 'C', number: '3', count: 2 });
+
+    const board = (await get(`/admin/hold-tickets?drawId=${drawId}`)).body.data;
+    const oneD = board.sections.find((s: { game: string }) => s.game === '1D');
+    expect(oneD.holds).toEqual({ A: 15, B: null, C: null }); // the position holds are unchanged
+    expect(oneD.rows).toEqual([
+      {
+        number: '3',
+        held: { A: null, B: null, C: null },
+        sold: { A: null, B: null, C: null },
+        extra: { A: null, B: null, C: null },
+        own: { A: null, B: null, C: 2 },
+      },
+      {
+        number: '5',
+        held: { A: 0, B: null, C: null },
+        sold: { A: 18, B: null, C: null },
+        extra: { A: 18, B: null, C: null },
+        own: { A: 0, B: null, C: null },
+      },
+      {
+        number: '7',
+        held: { A: null, B: 1, C: null },
+        sold: { A: null, B: 3, C: null },
+        extra: { A: null, B: 2, C: null },
+        own: { A: null, B: 1, C: null },
+      },
+    ]);
+    // the Hold Tickets file, like PHP: held 0 is "Nil" and numbers with nothing held are left out
+    const csv = (await get(`/admin/draws/${drawId}/hold-tickets.csv`)).text.split('\r\n');
+    expect(csv.slice(4, 8)).toEqual([
+      '1D - Hold Numbers',
+      'Number,A-Count (Hold - 15),B-Count (Hold - 0),C-Count (Hold - 0)',
+      '\t7,\tNil,\t1,\tNil',
+      '',
+    ]);
+    expect(board.numberHolds).toEqual([
+      { position: 'A', typeId: null, typeName: null, number: '5', count: 0 },
+      { position: 'B', typeId: null, typeName: null, number: '7', count: 1 },
+      { position: 'C', typeId: null, typeName: null, number: '3', count: 2 },
+    ]);
+
+    // removing it goes back to the position hold (A = 15) / no hold (B)
+    expect((await numberHold({ position: 'A', number: '5', count: null })).body.data.action).toBe('removed');
+    expect(await lineOf('A')).toMatchObject({ hold: 15, held: 15, extra: 3, ownHold: false });
+    await numberHold({ position: 'B', number: '7', count: null });
+    await numberHold({ position: 'C', number: '3', count: null });
+    expect(await lineOf('B')).toMatchObject({ hold: null, extra: null, ownHold: false });
+    expect(await db('api_hold_numbers').where('draw_id', drawId)).toEqual([]);
+
+    // the number must fit the position; 3D / 4D need their type; other lotteries have no holds
+    expect((await numberHold({ position: 'A', number: '55', count: 1 })).status).toBe(422);
+    expect((await numberHold({ position: 'ABC', number: '123', count: 1 })).status).toBe(422);
+    expect((await numberHold({ position: 'AB', number: '12', typeId: 1, count: 1 })).status).toBe(422);
+    const other = await put(`/admin/draws/${shurabiDraw}/number-holds`, { position: 'A', number: '5', count: 1 });
+    expect(other.body.error.code).toBe('HOLDS_NOT_ENABLED');
+  });
+
+  it('a 3D number hold is per type', async () => {
+    const tier = await db('3d_4d_types').where({ category_id: KERALA, game_type: 2 }).orderBy('id').first();
+    const res = await put(`/admin/draws/${drawId}/number-holds`, {
+      position: 'ABC',
+      number: '123',
+      typeId: tier.id,
+      count: 3,
+    });
+    expect(res.status).toBe(200);
+    const board = (await get(`/admin/hold-tickets?drawId=${drawId}`)).body.data;
+    const section = board.sections.find(
+      (s: { game: string; typeId: number }) => s.game === '3D' && s.typeId === tier.id,
+    );
+    expect(section.rows).toEqual([expect.objectContaining({ number: '123', own: { ABC: 3 } })]);
+    await put(`/admin/draws/${drawId}/number-holds`, { position: 'ABC', number: '123', typeId: tier.id, count: null });
+  });
+
+  // owner 2026-12-11: like PHP, a 3D / 4D hold saved without a tier is not used for tickets of a tier
+  it('an old 3D hold without a tier does not count for tickets of a tier', async () => {
+    const tier = await db('3d_4d_types').where({ category_id: KERALA, game_type: 2 }).orderBy('id').first();
+    const price = await db('3d_price_selections').where('type_id', tier.id).orderBy('id').first();
+    const [lineId] = await db('digits_prizeselection').insert({
+      user_id: userId,
+      ticket_id: drawId,
+      draw_no: '',
+      game_type: '3D',
+      selected_position: 'ABC',
+      number: '456',
+      count: 5,
+      amount: '65',
+      winning_amount: 0,
+      '3d_id': price.id,
+      '4d_id': null,
+      created_at: '2020-01-05 10:08:00',
+    });
+    const holdIds: number[] = [];
+    try {
+      const at = { subcategory_id: KERALA, draw_datetime: '2020-01-05 13:00:00', ticket_id: drawId };
+      holdIds.push(Number((await db('hold_bids').insert({ ...at, position: 'ABC', count: 2, type_id: '' }))[0]));
+      expect(await lineOf('ABC')).toMatchObject({ typeId: tier.id, count: 5, hold: null, held: null, extra: null });
+      holdIds.push(
+        Number((await db('hold_bids').insert({ ...at, position: 'ABC', count: 3, type_id: String(tier.id) }))[0]),
+      );
+      expect(await lineOf('ABC')).toMatchObject({ hold: 3, held: 3, extra: 2 });
+    } finally {
+      await db('hold_bids').whereIn('id', holdIds).delete();
+      await db('digits_prizeselection').where('id', lineId).delete();
+    }
   });
 
   it('0 removes a hold: that position has no extra again', async () => {

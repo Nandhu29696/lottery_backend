@@ -363,6 +363,39 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     );
   });
 
+  // owner 2026-12-11: the ticket limit per number counts shop tickets and is checked on shop bills
+  it('a number past its ticket limit is refused on a shop bill (NUMBER_LIMIT_MODE=enforce)', async () => {
+    at('09:46:00');
+    const where = { sub_category_id: 7, game: '1D' };
+    const saved = await db('api_number_limits').where(where).first();
+    const setLimit = (max: number) =>
+      saved
+        ? db('api_number_limits').where(where).update({ max_tickets: max })
+        : db('api_number_limits').insert({ ...where, max_tickets: max, updated_at: '2001-01-05 09:46:00' });
+    // 1D A 5 already has 2 shop tickets on this draw
+    await setLimit(2);
+    env.NUMBER_LIMIT_MODE = 'enforce';
+    try {
+      const bill = (await shopApi('generate_bill_no', { user_id: ids.shop })).body.bill_no as string;
+      const refused = await shopJson('add_digit_bulk_tickets', {
+        userId: ids.shop,
+        game_id: ids.digits,
+        bill_no: bill,
+        created_at: '2001-01-05 09:46:00',
+        tickets: { '1D': [{ number: '5', position: 'A', count: 1, amount: Number(price.oneD), id_3d_4d: null }] },
+      });
+      expect(refused.body.status).toBe(0);
+      expect(refused.body.message).toBe('1D A 5: sold out for this draw (limit 2)');
+      expect(
+        await db('api_shop_bills').where({ game: 'digits', bill_no: bill, status: 'sold' }).first(),
+      ).toBeUndefined();
+    } finally {
+      env.NUMBER_LIMIT_MODE = 'off';
+      if (saved) await db('api_number_limits').where(where).update({ max_tickets: saved.max_tickets });
+      else await db('api_number_limits').where(where).delete();
+    }
+  });
+
   it('declared results pay shop tickets with the admin prizes; corrections and deletions recompute them', async () => {
     at('10:30:00');
     const drawn = await api('post', `/admin/kubera-draws/${ids.kubera}/result/random-draw`);

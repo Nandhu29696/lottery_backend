@@ -224,6 +224,46 @@ describe.skipIf(!database.ok)('Phase 9 management API', () => {
     expect(list.body.data).toHaveLength(1);
   });
 
+  // owner 2026-12-11: the most tickets one number may sell in a draw, per digit lottery and game
+  it('ticket limits per number: listed per digit lottery and game; set, removed, validated', async () => {
+    const where = { sub_category_id: 7, game: '2D' };
+    const saved = await db('api_number_limits').where(where).first();
+    try {
+      const list = await api('get', '/admin/number-limits');
+      expect(list.status).toBe(200);
+      expect(list.body.data.mode).toBe('off'); // not checked until switched on (owner approval)
+      expect(list.body.data.lotteries).toContainEqual(
+        expect.objectContaining({
+          subCategoryId: 7,
+          limits: expect.objectContaining({ '1D': expect.anything(), '4D': expect.anything() }),
+        }),
+      );
+      const set = await api('put', '/admin/number-limits').send({ subCategoryId: 7, game: '2D', maxTickets: 500 });
+      expect(set.status).toBe(200);
+      expect(set.body.data).toMatchObject({ subCategoryId: 7, game: '2D', maxTickets: 500 });
+      const row = (await api('get', '/admin/number-limits')).body.data.lotteries.find(
+        (l: { subCategoryId: number }) => l.subCategoryId === 7,
+      );
+      expect(row.limits['2D']).toBe(500);
+      const removed = await api('put', '/admin/number-limits').send({ subCategoryId: 7, game: '2D', maxTickets: null });
+      expect(removed.body.data).toMatchObject({ maxTickets: null, before: 500 });
+      expect(await db('api_number_limits').where(where).first()).toBeUndefined();
+
+      const kubera = await db('ticket_category').where('category', '3').first();
+      for (const body of [
+        { subCategoryId: 7, game: '5D', maxTickets: 1 },
+        { subCategoryId: 7, game: '1D', maxTickets: 0 },
+        { subCategoryId: kubera.id, game: '1D', maxTickets: 10 },
+      ])
+        expect((await api('put', '/admin/number-limits').send(body)).status).toBe(422);
+      expect((await api('get', '/admin/number-limits', tokens.admin)).status).toBe(403);
+      expect((await api('put', '/admin/number-limits', tokens.otherAgent).send({})).status).toBe(403);
+    } finally {
+      await db('api_number_limits').where(where).delete();
+      if (saved) await db('api_number_limits').insert(saved);
+    }
+  });
+
   it('removing a tier is refused while a draw without result has tickets on it', async () => {
     const table = (await api('get', `/admin/price-tables/${ids.adminTable}`)).body.data;
     const silver = table.tiers3d[1];

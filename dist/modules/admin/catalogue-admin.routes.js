@@ -5,9 +5,18 @@ import { validate } from '../../common/validate.js';
 import { principalOf } from '../../middleware/auth.js';
 import { amountInput, documentRoutes, idParam, optionalIdQuery, adminArea } from './admin-common.js';
 import { createCategory, createGameType, createKuberaPrice, createPriceTable, deleteCategory, deleteGameType, deleteKuberaPrice, deletePriceTable, getPriceTable, listCategories, listGameTypes, listKuberaPrices, listPriceTables, renameCategory, updateGameType, updateKuberaPrice, updatePriceTable, } from './catalogue-admin.service.js';
+import { LIMIT_GAMES, listNumberLimits, setNumberLimit } from '../limits/number-limits.service.js';
 /** /api/v1/admin — categories, 3D/4D game types, digit price tables, Kubera prices (super admin). */
 const name = z.string().trim().min(1).max(100);
 const subCategoryId = z.coerce.number().int().positive();
+// owner 2026-12-11: the most tickets one number may sell in one draw; null = no limit
+const numberLimitBody = z
+    .object({
+    subCategoryId: z.number().int().positive(),
+    game: z.enum(LIMIT_GAMES),
+    maxTickets: z.number().int().min(1).max(1_000_000).nullable(),
+})
+    .openapi('NumberLimitUpdate');
 const categoryBody = z.object({ kind: z.enum(['digits', 'state', 'kubera']), name }).openapi('CategoryCreate');
 const categoryPatch = z.object({ name }).openapi('CategoryUpdate');
 const categoryQuery = z.object({ kind: z.enum(['digits', 'state', 'kubera']).optional() });
@@ -142,9 +151,26 @@ documentRoutes('Admin: catalogue', [
         body: kuberaPricePatch,
     },
     { method: 'delete', path: '/api/v1/admin/kubera-prices/{id}', summary: 'Delete a Kubera price', params: idParam },
+    {
+        method: 'get',
+        path: '/api/v1/admin/number-limits',
+        summary: 'Ticket limit per number of every digit lottery and game (and whether it is checked)',
+    },
+    {
+        method: 'put',
+        path: '/api/v1/admin/number-limits',
+        summary: 'Set (or with maxTickets null remove) the ticket limit per number of a lottery and game',
+        body: numberLimitBody,
+    },
 ]);
 export const catalogueAdminRouter = Router();
-catalogueAdminRouter.use(['/admin/categories', '/admin/game-types', '/admin/price-tables', '/admin/kubera-prices'], ...adminArea);
+catalogueAdminRouter.use(['/admin/categories', '/admin/game-types', '/admin/price-tables', '/admin/kubera-prices', '/admin/number-limits'], ...adminArea);
+catalogueAdminRouter.get('/admin/number-limits', async (_req, res) => {
+    sendOk(res, await listNumberLimits());
+});
+catalogueAdminRouter.put('/admin/number-limits', async (req, res) => {
+    sendOk(res, await setNumberLimit(validate(numberLimitBody, req.body), principalOf(req)));
+});
 catalogueAdminRouter.get('/admin/categories', async (req, res) => {
     sendOk(res, await listCategories(validate(categoryQuery, req.query).kind));
 });

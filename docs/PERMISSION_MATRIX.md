@@ -16,6 +16,7 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | GET | `/admin/draws/:drawId/bidding.csv` | reports.bidding | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/kubera-draws/:drawId/bidding` | reports.bidding | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/draws/:drawId/holds` | holds.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| PUT | `/admin/draws/:drawId/number-holds` | holds.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | GET | `/admin/draws/:drawId/extra-tickets` | reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/draws/:drawId/extra-tickets.csv` | reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/draws/:drawId/check-winning` | reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
@@ -57,6 +58,8 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | POST | `/admin/game-types` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | PATCH | `/admin/game-types/:id` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | DELETE | `/admin/game-types/:id` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| GET | `/admin/number-limits` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| PUT | `/admin/number-limits` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/price-tables` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/price-tables/:id` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | POST | `/admin/price-tables` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |

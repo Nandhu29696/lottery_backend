@@ -215,6 +215,8 @@ walletRouter.get('/me', async (req, res) => {
     name: user.user_name,
     mobile: user.mobileNo,
     agentId: user.agent_id || null,
+    /** owner 2026-12-11: the agent the customer joined with (referral code), for the app dashboard */
+    agent: profile.agent ? { id: profile.agent.id, name: profile.agent.name } : null,
     profileImageUrl: user.profileImage ? uploadUrl(env.UPLOAD_DIR_USERS, user.profileImage) : null,
     balances: {
       wallet: wallet.toFixed(2),
