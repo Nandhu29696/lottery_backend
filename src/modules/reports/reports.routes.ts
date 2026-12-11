@@ -12,8 +12,7 @@ import {
   checkWinning,
   digitBidding,
   extraTickets,
-  extraTicketsCsv,
-  extraTicketsFileName,
+  extraTicketsFile,
   HOLD_POSITIONS,
   holdTicketsCsv,
   holdTicketsView,
@@ -194,12 +193,12 @@ reportsRouter.get('/admin/draws/:drawId/extra-tickets', ...admin, async (req, re
 
 reportsRouter.get('/admin/draws/:drawId/extra-tickets.csv', ...admin, async (req, res) => {
   const { drawId } = validate(drawParam, req.params);
-  const report = await extraTickets(drawId);
+  const file = await extraTicketsFile(drawId);
   res
     .status(200)
     .type('text/csv; charset=utf-8')
-    .setHeader('Content-Disposition', `attachment; filename="${extraTicketsFileName(report)}"`)
-    .send(extraTicketsCsv(report));
+    .setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`)
+    .send(file.csv);
 });
 
 reportsRouter.get('/admin/draws/:drawId/check-winning', ...admin, async (req, res) => {

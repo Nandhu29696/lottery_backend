@@ -251,7 +251,8 @@ export function HoldTicketsPage() {
         open={editing !== null}
         title={editing ? `Hold ${sectionTitle(editing.section)} · ${editing.position}` : ''}
         okText="Save hold"
-        initialValues={editing ? { count: editing.section.holds[editing.position] ?? 0 } : undefined}
+        // owner 2026-12-11: the box starts empty when there is no hold (no default 0)
+        initialValues={editing ? { count: editing.section.holds[editing.position] ?? undefined } : undefined}
         onClose={() => setEditing(null)}
         onSubmit={(v) =>
           hold.mutateAsync({ position: editing!.position, typeId: editing!.section.typeId, count: v.count })
@@ -352,7 +353,8 @@ function NumberHoldModal(props: {
   const own = picked ? (row?.own[picked.position] ?? null) : null;
   if (picked !== lastPicked) {
     setLastPicked(picked);
-    if (picked) setValue(own ?? picked.section.holds[picked.position] ?? 0);
+    // owner 2026-12-11: empty unless the number already has its own hold (no default 0)
+    if (picked) setValue(own);
   }
   if (!picked) return null;
   const positionHold = picked.section.holds[picked.position] ?? null;

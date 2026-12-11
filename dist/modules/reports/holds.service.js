@@ -265,7 +265,21 @@ export async function digitBidding(drawId, filter) {
 }
 /** Numbers sold beyond the hold, per game and 3D / 4D tier (only numbers with an extra). */
 export async function extraTickets(drawId) {
+    return (await extraReport(drawId)).report;
+}
+/** The extra tickets, and every number sold per game / 3D / 4D tier (for the file). */
+async function extraReport(drawId) {
     const report = await digitBidding(drawId, {});
+    const sold = new Map();
+    for (const line of report.lines) {
+        const game = gameOfNumber(line.number);
+        const tier = game === '3D' || game === '4D' ? line.typeId : null;
+        const key = `${game}|${tier ?? ''}`;
+        const entry = sold.get(key) ?? { game, typeId: tier, typeName: tier ? line.typeName : null, numbers: [] };
+        if (!entry.numbers.includes(line.number))
+            entry.numbers.push(line.number);
+        sold.set(key, entry);
+    }
     const lottery = await db('ticket_category').select('sub_category').where('id', report.draw.subCategoryId).first();
     const sections = new Map();
     for (const line of report.lines) {
@@ -290,15 +304,28 @@ export async function extraTickets(drawId) {
         sections.set(key, section);
     }
     const order = ['1D', '2D', '3D', '4D'];
+    const byGame = (a, b) => order.indexOf(a.game) - order.indexOf(b.game) || (a.typeId ?? 0) - (b.typeId ?? 0);
     return {
-        draw: { ...report.draw, lottery: lottery?.sub_category?.trim() ?? null },
-        holdsEnabled: report.holdsEnabled,
-        sections: [...sections.values()].sort((a, b) => order.indexOf(a.game) - order.indexOf(b.game) || (a.typeId ?? 0) - (b.typeId ?? 0)),
-        totalExtra: report.totalExtra ?? 0,
+        report: {
+            draw: { ...report.draw, lottery: lottery?.sub_category?.trim() ?? null },
+            holdsEnabled: report.holdsEnabled,
+            sections: [...sections.values()].sort(byGame),
+            totalExtra: report.totalExtra ?? 0,
+        },
+        sold: [...sold.values()].sort(byGame),
     };
 }
-/** The extra tickets as the PHP CSV laid them out (opens in Excel; numbers kept as text). */
-export function extraTicketsCsv(report) {
+/** The Extra Tickets file for a draw: { fileName, csv }. */
+export async function extraTicketsFile(drawId) {
+    const { report, sold } = await extraReport(drawId);
+    return { fileName: extraTicketsFileName(report), csv: extraTicketsCsv(report, sold) };
+}
+/**
+ * The extra tickets as the PHP CSV laid them out (opens in Excel; numbers kept as text).
+ * Owner 2026-12-11: on a lottery with holds, 1D lists every number 0-9 and 2D every number
+ * 00-99 (from 0, sold or not), 3D / 4D every number sold; nothing extra = "Nil".
+ */
+function extraTicketsCsv(report, sold) {
     const text = (v) => `\t${v}`;
     const time = (() => {
         const [h = '0', m = '00'] = String(report.draw.drawTime).split(':');
@@ -311,11 +338,22 @@ export function extraTicketsCsv(report) {
         ['Draw Time', text(time)],
         [],
     ];
-    for (const s of report.sections) {
-        out.push([`${s.game} - Extra Ticket Numbers${s.typeName ? ` (${s.typeName})` : ''}`]);
-        out.push(['Number', ...s.positions.map((p) => `${p}-Count`)]);
-        for (const r of s.rows)
-            out.push([text(r.number), ...s.positions.map((p) => text(r.extra[p] ?? 'Nil'))]);
+    const all = (width) => Array.from({ length: 10 ** width }, (_, i) => String(i).padStart(width, '0'));
+    const lists = report.holdsEnabled
+        ? [
+            { game: '1D', typeId: null, typeName: null, numbers: all(1) },
+            { game: '2D', typeId: null, typeName: null, numbers: all(2) },
+            ...sold.filter((l) => l.game === '3D' || l.game === '4D'),
+        ]
+        : [];
+    for (const l of lists) {
+        const section = report.sections.find((x) => x.game === l.game && x.typeId === l.typeId);
+        const positions = POSITIONS_OF[l.game];
+        const byNum = new Map((section?.rows ?? []).map((r) => [r.number, r]));
+        out.push([`${l.game} - Extra Ticket Numbers${l.typeName ? ` (${l.typeName})` : ''}`]);
+        out.push(['Number', ...positions.map((p) => `${p}-Count`)]);
+        for (const n of l.numbers)
+            out.push([text(n), ...positions.map((p) => text(byNum.get(n)?.extra[p] || 'Nil'))]);
         out.push([]);
     }
     const cell = (v) => {
@@ -324,7 +362,7 @@ export function extraTicketsCsv(report) {
     };
     return out.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }
-export function extraTicketsFileName(report) {
+function extraTicketsFileName(report) {
     return `extra_tickets_${report.draw.drawDate}_${String(report.draw.drawTime).replace(/:/g, '-')}.csv`;
 }
 // ---------------------------------------------------------------------------
@@ -658,14 +696,20 @@ export async function holdTicketsCsv(drawId) {
         [],
     ];
     for (const s of view.sections) {
-        // like PHP download_holded_csv: only numbers with tickets held (0 held = "Nil")
-        const rows = s.rows.filter((r) => s.positions.some((p) => (r.held[p] ?? 0) > 0));
-        if (!rows.length)
+        // owner 2026-12-11: 1D lists every number 0-9 and 2D every number 00-99 (from 0, sold or
+        // not); 3D / 4D list the numbers sold. Nothing held = "Nil", as in PHP download_holded_csv.
+        const full = s.game === '1D' || s.game === '2D';
+        const width = s.game === '1D' ? 1 : 2;
+        const byNum = new Map(s.rows.map((r) => [r.number, r]));
+        const numbers = full
+            ? Array.from({ length: 10 ** width }, (_, i) => String(i).padStart(width, '0'))
+            : s.rows.filter((r) => s.positions.some((p) => (r.sold[p] ?? 0) > 0)).map((r) => r.number);
+        if (!numbers.length)
             continue;
         out.push([s.typeName ? `${s.game} - Hold Numbers - ${s.typeName}` : `${s.game} - Hold Numbers`]);
         out.push(['Number', ...s.positions.map((p) => `${p}-Count (Hold - ${s.holds[p] ?? 0})`)]);
-        for (const r of rows)
-            out.push([text(r.number), ...s.positions.map((p) => text(r.held[p] || 'Nil'))]);
+        for (const n of numbers)
+            out.push([text(n), ...s.positions.map((p) => text(byNum.get(n)?.held[p] || 'Nil'))]);
         out.push([]);
     }
     const cell = (v) => {

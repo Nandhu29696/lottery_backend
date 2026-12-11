@@ -8,7 +8,7 @@ import { principalOf } from '../../middleware/auth.js';
 import { agentOnly } from '../admin/admin-common.js';
 import { accessOfRequest, adminArea } from '../access/guard.js';
 import { adminDashboardFor, agentDashboardFor, kuberaBidding, toCsv } from './reports.service.js';
-import { checkWinning, digitBidding, extraTickets, extraTicketsCsv, extraTicketsFileName, HOLD_POSITIONS, holdTicketsCsv, holdTicketsView, setHold, setNumberHold, } from './holds.service.js';
+import { checkWinning, digitBidding, extraTickets, extraTicketsFile, HOLD_POSITIONS, holdTicketsCsv, holdTicketsView, setHold, setNumberHold, } from './holds.service.js';
 /** /api/v1/admin reports and /api/v1/agent dashboard. */
 const drawParam = z.object({ drawId: z.coerce.number().int().positive() });
 const filterQuery = z.object({
@@ -167,12 +167,12 @@ reportsRouter.get('/admin/draws/:drawId/extra-tickets', ...admin, async (req, re
 });
 reportsRouter.get('/admin/draws/:drawId/extra-tickets.csv', ...admin, async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
-    const report = await extraTickets(drawId);
+    const file = await extraTicketsFile(drawId);
     res
         .status(200)
         .type('text/csv; charset=utf-8')
-        .setHeader('Content-Disposition', `attachment; filename="${extraTicketsFileName(report)}"`)
-        .send(extraTicketsCsv(report));
+        .setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`)
+        .send(file.csv);
 });
 reportsRouter.get('/admin/draws/:drawId/check-winning', ...admin, async (req, res) => {
     const { drawId } = validate(drawParam, req.params);

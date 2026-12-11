@@ -249,6 +249,14 @@ describe.skipIf(!database.ok)('holds per number (Kerala / Dear)', () => {
 
     const csv = await get(`/admin/draws/${drawId}/hold-tickets.csv`);
     expect(csv.headers['content-disposition']).toContain('hold_tickets_2020-01-05_13-00-00.csv');
+    // owner 2026-12-11: 1D lists every number 0-9 and 2D 00-99, from 0; nothing held = "Nil"
+    const nilRow = (n: string) => `\t${n},\tNil,\tNil,\tNil`;
+    const oneDRows = Array.from({ length: 10 }, (_, i) => String(i)).map(
+      (n) => (n === '5' ? '\t5,\t15,\tNil,\tNil' : nilRow(n)), // 7 (B, no hold): sold but nothing held = Nil
+    );
+    const twoDRows = Array.from({ length: 100 }, (_, i) => String(i).padStart(2, '0')).map((n) =>
+      n === '12' ? '\t12,\t10,\tNil,\tNil' : nilRow(n),
+    );
     expect(csv.text.split('\r\n')).toEqual([
       'Subcategory,kerala lottery',
       'Draw Date,\t2020-01-05',
@@ -256,11 +264,11 @@ describe.skipIf(!database.ok)('holds per number (Kerala / Dear)', () => {
       '',
       '1D - Hold Numbers',
       'Number,A-Count (Hold - 15),B-Count (Hold - 0),C-Count (Hold - 0)',
-      '\t5,\t15,\tNil,\tNil', // 7 (B, no hold) is left out: nothing held, like PHP download_holded_csv
+      ...oneDRows,
       '',
       '2D - Hold Numbers',
       'Number,AB-Count (Hold - 10),BC-Count (Hold - 0),AC-Count (Hold - 0)',
-      '\t12,\t10,\tNil,\tNil',
+      ...twoDRows,
       '',
       '',
     ]);
@@ -287,10 +295,20 @@ describe.skipIf(!database.ok)('holds per number (Kerala / Dear)', () => {
     expect(res.body.data.totalExtra).toBe(8);
     const csv = await get(`/admin/draws/${drawId}/extra-tickets.csv`);
     expect(csv.headers['content-disposition']).toContain('extra_tickets_2020-01-05_13-00-00.csv');
-    expect(csv.text.split('\r\n').slice(4, 7)).toEqual([
+    // owner 2026-12-11: every 1D number 0-9 and 2D 00-99, from 0; nothing extra = "Nil"
+    const nil = (n: string) => `\t${n},\tNil,\tNil,\tNil`;
+    expect(csv.text.split('\r\n').slice(4)).toEqual([
       '1D - Extra Ticket Numbers',
       'Number,A-Count,B-Count,C-Count',
-      '\t5,\t3,\tNil,\tNil',
+      ...Array.from({ length: 10 }, (_, i) => String(i)).map((n) => (n === '5' ? '\t5,\t3,\tNil,\tNil' : nil(n))),
+      '',
+      '2D - Extra Ticket Numbers',
+      'Number,AB-Count,BC-Count,AC-Count',
+      ...Array.from({ length: 100 }, (_, i) => String(i).padStart(2, '0')).map((n) =>
+        n === '12' ? '\t12,\t5,\tNil,\tNil' : nil(n),
+      ),
+      '',
+      '',
     ]);
   });
 
@@ -362,12 +380,14 @@ describe.skipIf(!database.ok)('holds per number (Kerala / Dear)', () => {
         own: { A: null, B: 1, C: null },
       },
     ]);
-    // the Hold Tickets file, like PHP: held 0 is "Nil" and numbers with nothing held are left out
+    // the Hold Tickets file: every 1D number from 0; held 0 (5, own hold 0) and nothing sold are "Nil"
     const csv = (await get(`/admin/draws/${drawId}/hold-tickets.csv`)).text.split('\r\n');
-    expect(csv.slice(4, 8)).toEqual([
+    expect(csv.slice(4, 17)).toEqual([
       '1D - Hold Numbers',
       'Number,A-Count (Hold - 15),B-Count (Hold - 0),C-Count (Hold - 0)',
+      ...['0', '1', '2', '3', '4', '5', '6'].map((n) => `\t${n},\tNil,\tNil,\tNil`),
       '\t7,\tNil,\t1,\tNil',
+      ...['8', '9'].map((n) => `\t${n},\tNil,\tNil,\tNil`),
       '',
     ]);
     expect(board.numberHolds).toEqual([
@@ -455,6 +475,8 @@ describe.skipIf(!database.ok)('holds per number (Kerala / Dear)', () => {
     expect(bidding.body.data).toMatchObject({ holdsEnabled: false, holds: [], totalExtra: null });
     expect(bidding.body.data.lines[0]).toMatchObject({ count: 20, hold: null, extra: null });
     expect((await get(`/admin/draws/${shurabiDraw}/extra-tickets`)).body.data.sections).toEqual([]);
+    // no holds on the lottery: the file has its title lines only
+    expect((await get(`/admin/draws/${shurabiDraw}/extra-tickets.csv`)).text.split('\r\n')).toHaveLength(5);
     expect((await get(`/admin/hold-tickets?drawId=${shurabiDraw}`)).status).toBe(422);
   });
 });
