@@ -31,6 +31,8 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | GET | `/admin/kubera-draws/:drawId/winners` | results.view | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | GET | `/admin/draws/:drawId/result/preview` | results.view, results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | GET | `/admin/kubera-draws/:drawId/result/preview` | results.view, results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| GET | `/admin/draws/:drawId/result/preview/winners` | results.view | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| GET | `/admin/kubera-draws/:drawId/result/preview/winners` | results.view | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | POST | `/admin/draws/:drawId/result/check` | results.declare, results.correct | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | POST | `/admin/kubera-draws/:drawId/result/check` | results.declare, results.correct | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | POST | `/admin/kubera-draws/:drawId/result` | results.declare | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |

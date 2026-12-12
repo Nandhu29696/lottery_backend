@@ -6,9 +6,10 @@ import { env } from '../../config/env.js';
 import { db } from '../../db/knex.js';
 import { digitResultsRepository, kuberaResultsRepository, } from '../../db/repositories/results.repository.js';
 import { drawSalesSoFar } from '../exposure/exposure.service.js';
-import { previewShopLines } from '../shops/shop-settlement.js';
+import { planShopLines, previewShopLines } from '../shops/shop-settlement.js';
+import { allTickets } from '../reports/all-tickets.service.js';
 import { drawSource, precheckResultSource, valueOf } from './result-source.service.js';
-import { assertCanDeclare, previewResult } from './results.service.js';
+import { assertCanDeclare, previewLineWinnings, previewResult } from './results.service.js';
 /**
  * APPROVALS_RESULTS_NOTIFICATIONS_PLAN.md §4 (R1): a result is published in two steps.
  *
@@ -63,6 +64,116 @@ export async function whatIfResult(kind, drawId, value) {
         },
         payoutPercent: sold.total.gt(0) ? Number(totalPayout.div(sold.total).times(100).toFixed(1)) : null,
         leftAfterPayout: sold.total.minus(totalPayout).toFixed(2),
+    };
+}
+const dayOf = (v) => {
+    if (v instanceof Date) {
+        const p = (n) => String(n).padStart(2, '0');
+        return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`;
+    }
+    return String(v).slice(0, 10);
+};
+/**
+ * Owner 2026-12-12 ("if we are checking preview results — which agents and shops get a chance
+ * to win"): who WOULD win if this number won — every winning ticket line (customer with the
+ * agent, or shop with code, bill and agent), totals per agent and per shop. Read-only, at any
+ * time (before the draw too); the same settlement plans as a declaration. Shop tickets are
+ * included only for staff who may see shops, as in the winners list.
+ */
+export async function whoWouldWin(kind, drawId, value, withShops) {
+    const draw = (await db(kind === 'digits' ? 'lotterygames' : 'kubera_lotterygames')
+        .where('id', drawId)
+        .first('draw_date'));
+    if (!draw)
+        throw notFound('Draw not found');
+    const day = dayOf(draw.draw_date);
+    const stored = valueOf(kind, value);
+    const [customerWins, shopWins, tickets] = await Promise.all([
+        previewLineWinnings(kind, drawId, value),
+        withShops ? planShopLines(db, kind, drawId, kind === 'digits' ? value : stored) : new Map(),
+        allTickets(kind, { from: day, to: day, drawId }, null, withShops),
+    ]);
+    // line ids may come back as text (BIGINT columns): match them as numbers
+    const byId = (m) => new Map([...m].map(([id, v]) => [Number(id), v]));
+    const wins = { customer: byId(customerWins), shop: byId(shopWins) };
+    const rows = [];
+    for (const r of tickets.rows) {
+        const win = wins[r.source].get(Number(r.id));
+        if (win && legacyMoney(win).gt(0))
+            rows.push({ ...r, winnings: legacyMoney(win).toFixed(2), result: 'won' });
+    }
+    rows.sort((a, b) => legacyMoney(b.winnings).comparedTo(legacyMoney(a.winnings)) || a.key.localeCompare(b.key));
+    const agents = new Map();
+    const shops = new Map();
+    for (const r of rows) {
+        const key = r.agentCode ?? r.agentName ?? '';
+        const a = agents.get(key) ?? {
+            key: key || 'none',
+            agentName: r.agentName,
+            agentCode: r.agentCode,
+            customers: 0,
+            shops: 0,
+            lines: 0,
+            tickets: 0,
+            amount: '0.00',
+            people: new Set(),
+            shopSet: new Set(),
+            total: legacyMoney(0),
+        };
+        a.lines += 1;
+        a.tickets += r.count;
+        a.total = a.total.plus(legacyMoney(r.winnings));
+        if (r.source === 'customer')
+            a.people.add(String(r.customerId ?? r.buyerMobile ?? r.key));
+        else
+            a.shopSet.add(String(r.shopCode ?? r.key));
+        agents.set(key, a);
+        if (r.source === 'shop') {
+            const sk = String(r.shopCode ?? r.buyerName ?? r.key);
+            const sh = shops.get(sk) ?? {
+                key: sk,
+                shopCode: r.shopCode,
+                shopName: r.buyerName,
+                agentName: r.agentName,
+                agentCode: r.agentCode,
+                lines: 0,
+                tickets: 0,
+                amount: '0.00',
+                total: legacyMoney(0),
+            };
+            sh.lines += 1;
+            sh.tickets += r.count;
+            sh.total = sh.total.plus(legacyMoney(r.winnings));
+            shops.set(sk, sh);
+        }
+    }
+    const byAmount = (a, b) => b.total.comparedTo(a.total);
+    const byAgent = [...agents.values()].sort(byAmount).map(({ people, shopSet, total, ...a }) => ({
+        ...a,
+        customers: people.size,
+        shops: shopSet.size,
+        amount: total.toFixed(2),
+    }));
+    const byShop = [...shops.values()].sort(byAmount).map(({ total, ...sh }) => ({
+        ...sh,
+        amount: total.toFixed(2),
+    }));
+    const customerRows = rows.filter((r) => r.source === 'customer');
+    const shopRows = rows.filter((r) => r.source === 'shop');
+    const amountOf = (list) => list.reduce((m, r) => m.plus(legacyMoney(r.winnings)), legacyMoney(0)).toFixed(2);
+    return {
+        drawId,
+        value: stored,
+        shopsIncluded: withShops,
+        customers: {
+            lines: customerRows.length,
+            people: new Set(customerRows.map((r) => String(r.customerId ?? r.key))).size,
+            amount: amountOf(customerRows),
+        },
+        shops: { lines: shopRows.length, shops: byShop.length, amount: amountOf(shopRows) },
+        byAgent,
+        byShop,
+        rows,
     };
 }
 export async function checkResult(kind, drawId, value, action, actor, officialReference) {

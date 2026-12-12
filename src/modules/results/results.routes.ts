@@ -25,7 +25,7 @@ import {
   listWinners,
   type DrawKind,
 } from './results.service.js';
-import { checkResult, takeResultCheck, whatIfResult } from './result-check.service.js';
+import { checkResult, takeResultCheck, whatIfResult, whoWouldWin } from './result-check.service.js';
 import { can } from '../access/access.service.js';
 import { allTickets } from '../reports/all-tickets.service.js';
 
@@ -104,6 +104,21 @@ for (const [path, query, label] of [
     summary: `What declaring this ${label} result would pay to customers and shops, at any time, before the draw too (read-only; nothing is changed or recorded)`,
     request: { params: drawParam, query },
     responses: { 200: { description: 'Totals the declaration would pay' }, ...errors },
+  });
+}
+
+for (const [path, query, label] of [
+  ['/api/v1/admin/draws/{drawId}/result/preview/winners', digitPreviewQuery, 'digit'],
+  ['/api/v1/admin/kubera-draws/{drawId}/result/preview/winners', kuberaPreviewQuery, 'Kubera'],
+] as const) {
+  registry.registerPath({
+    method: 'get',
+    path,
+    tags: ['Admin: results'],
+    security: [{ bearerAuth: [] }],
+    summary: `Who would win if this ${label} result were declared: every winning ticket (customer with agent, or shop with code, bill and agent) and totals per agent and per shop (read-only, before the draw too)`,
+    request: { params: drawParam, query },
+    responses: { 200: { description: 'Who would win' }, ...errors },
   });
 }
 
@@ -335,6 +350,23 @@ resultsRouter.get('/admin/kubera-draws/:drawId/result/preview', async (req, res)
   const { numbers } = validate(kuberaPreviewQuery, req.query);
   const map = Object.fromEntries(KUBERA_POSITIONS.map((p, i) => [p, numbers[i]!])) as KuberaNumbers;
   sendOk(res, await whatIfResult('kubera', drawId, map));
+});
+
+// owner 2026-12-12: who would win (names, per agent, per shop) — read-only
+const seesShops = (req: Parameters<typeof accessOfRequest>[0]) => {
+  const access = accessOfRequest(req);
+  return can(access, 'shops.view') || can(access, 'reports.finance');
+};
+resultsRouter.get('/admin/draws/:drawId/result/preview/winners', async (req, res) => {
+  const { drawId } = validate(drawParam, req.params);
+  const { winningNumber } = validate(digitPreviewQuery, req.query);
+  sendOk(res, await whoWouldWin('digits', drawId, winningNumber, seesShops(req)));
+});
+resultsRouter.get('/admin/kubera-draws/:drawId/result/preview/winners', async (req, res) => {
+  const { drawId } = validate(drawParam, req.params);
+  const { numbers } = validate(kuberaPreviewQuery, req.query);
+  const map = Object.fromEntries(KUBERA_POSITIONS.map((p, i) => [p, numbers[i]!])) as KuberaNumbers;
+  sendOk(res, await whoWouldWin('kubera', drawId, map, seesShops(req)));
 });
 
 resultsRouter.get('/admin/kubera-draws/:drawId/result', async (req, res) => {

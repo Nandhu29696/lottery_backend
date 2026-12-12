@@ -448,7 +448,7 @@ describe.skipIf(!database.ok)('purchases', () => {
         expect(over.status).toBe(409);
         expect(over.body.error).toMatchObject({
           code: 'NUMBER_LIMIT_REACHED',
-          message: `1D C 9: only ${leftC} more tickets can be sold for this draw (limit ${limit})`,
+          message: `Cannot be purchased: 1D C 9 has only ${leftC} tickets left for this draw (limit ${limit})`,
         });
         expect(over.body.error.details).toEqual([
           expect.objectContaining({ game: '1D', position: 'C', number: '9', ticketsStillAvailable: leftC }),
@@ -470,7 +470,10 @@ describe.skipIf(!database.ok)('purchases', () => {
           total_amount: '13',
           prizeSelections: { Numbers: { '1D': { C: [{ number: '9', count: 1, amount: 13 }] } } },
         });
-        expect(legacy.body).toEqual({ status: false, message: `1D C 9: sold out for this draw (limit ${limit})` });
+        expect(legacy.body).toEqual({
+          status: false,
+          message: `Cannot be purchased: 1D C 9 is sold out for this draw (limit ${limit})`,
+        });
         expect(await wallet(ids.plain)).toBe(walletBefore); // nothing charged
 
         // 3D: the game types share one limit per number

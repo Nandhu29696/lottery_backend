@@ -54,6 +54,8 @@ export const ADMIN_ROUTE_POLICIES: readonly RoutePolicy[] = [
   p('GET', '/admin/kubera-draws/:drawId/winners', ['results.view']),
   p('GET', '/admin/draws/:drawId/result/preview', ['results.view', 'results.declare']),
   p('GET', '/admin/kubera-draws/:drawId/result/preview', ['results.view', 'results.declare']),
+  p('GET', '/admin/draws/:drawId/result/preview/winners', ['results.view']),
+  p('GET', '/admin/kubera-draws/:drawId/result/preview/winners', ['results.view']),
   // Approvals plan §4: pre-check before publishing (declare or correct)
   p('POST', '/admin/draws/:drawId/result/check', ['results.declare', 'results.correct']),
   p('POST', '/admin/kubera-draws/:drawId/result/check', ['results.declare', 'results.correct']),

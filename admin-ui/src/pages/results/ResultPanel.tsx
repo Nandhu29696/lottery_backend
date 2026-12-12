@@ -6,7 +6,21 @@ import {
   EyeOutlined,
   SafetyCertificateOutlined,
 } from '@ant-design/icons';
-import { Alert, App, Button, Card, Descriptions, Empty, Input, Skeleton, Space, Tag, Typography } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Descriptions,
+  Empty,
+  Input,
+  Segmented,
+  Skeleton,
+  Space,
+  Tag,
+  Typography,
+  type TableColumnsType,
+} from 'antd';
 import { Table } from '../../components/ExcelTable';
 import { useState } from 'react';
 import { ApiError } from '../../api/client';
@@ -266,6 +280,9 @@ function WhatIfCheck({ kind, drawId }: { kind: Kind; drawId: number }) {
   const query = asked ? (kind === 'digits' ? { winningNumber: asked } : { numbers: asked }) : undefined;
   const check = useApi<WhatIf>(asked ? `${base(kind, drawId)}/result/preview` : null, query, { retry: false });
   const w = check.data?.data;
+  // the names of who would win need the results.view permission (like the Winners list)
+  const { identity } = useAuth();
+  const canSeeNames = can(identity, ['results.view']);
   return (
     <div className="what-if" style={{ marginBottom: 20 }}>
       <div className="subsection-title">What if this number wins</div>
@@ -328,7 +345,174 @@ function WhatIfCheck({ kind, drawId }: { kind: Kind; drawId: number }) {
                 : undefined
             }
           />
+          {canSeeNames ? <WhoWouldWin kind={kind} drawId={drawId} asked={asked} /> : null}
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+interface WouldWinAgent {
+  key: string;
+  agentName: string | null;
+  agentCode: string | null;
+  customers: number;
+  shops: number;
+  lines: number;
+  tickets: number;
+  amount: string;
+}
+interface WouldWinShop {
+  key: string;
+  shopCode: string | null;
+  shopName: string | null;
+  agentName: string | null;
+  agentCode: string | null;
+  lines: number;
+  tickets: number;
+  amount: string;
+}
+interface WouldWin {
+  shopsIncluded: boolean;
+  customers: { lines: number; people: number; amount: string };
+  shops: { lines: number; shops: number; amount: string };
+  byAgent: WouldWinAgent[];
+  byShop: WouldWinShop[];
+  rows: WinningTicket[];
+}
+
+const agentCell = (name: string | null, code: string | null, none: string) =>
+  name ? (
+    <div>
+      {name}
+      {code ? (
+        <div className="muted" style={{ fontSize: 12 }}>
+          {code}
+        </div>
+      ) : null}
+    </div>
+  ) : (
+    <span className="muted">{none}</span>
+  );
+
+const listPaging = (total: number) => ({
+  pageSize: 10,
+  showSizeChanger: true,
+  pageSizeOptions: [10, 20, 50, 100],
+  hideOnSinglePage: total <= 10,
+  size: 'small' as const,
+});
+
+/**
+ * Owner 2026-12-12: who WOULD win with the number checked — per agent, per shop and every
+ * winning ticket (names, agent, shop code and bill). Read-only, like the figures above.
+ */
+function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; asked: string }) {
+  const query = kind === 'digits' ? { winningNumber: asked } : { numbers: asked };
+  const list = useApi<WouldWin>(`${base(kind, drawId)}/result/preview/winners`, query, { retry: false });
+  const [view, setView] = useState<'agents' | 'shops' | 'tickets'>('agents');
+  const d = list.data?.data;
+  const shown = view === 'shops' && d && !d.shopsIncluded ? 'agents' : view;
+  return (
+    <div className="who-would-win" style={{ marginTop: 16 }}>
+      <div className="subsection-title">Who would win</div>
+      {list.error ? <ErrorAlert error={list.error} /> : null}
+      {list.isLoading ? <Skeleton active paragraph={{ rows: 3 }} /> : null}
+      {d ? (
+        <>
+          <div className="muted" style={{ marginBottom: 8 }}>
+            {count(d.customers.people)} customer{d.customers.people === 1 ? '' : 's'} · {count(d.customers.lines)}{' '}
+            ticket line{d.customers.lines === 1 ? '' : 's'} · {money(d.customers.amount)}
+            {d.shopsIncluded
+              ? ` — ${count(d.shops.shops)} shop${d.shops.shops === 1 ? '' : 's'} · ${count(d.shops.lines)} ticket line${d.shops.lines === 1 ? '' : 's'} · ${money(d.shops.amount)}`
+              : ' — customers only (shop tickets need the shops permission)'}
+          </div>
+          <Segmented
+            size="small"
+            style={{ marginBottom: 8 }}
+            value={shown}
+            onChange={(v) => setView(v as typeof view)}
+            options={[
+              { label: `By agent · ${count(d.byAgent.length)}`, value: 'agents' },
+              ...(d.shopsIncluded ? [{ label: `By shop · ${count(d.byShop.length)}`, value: 'shops' }] : []),
+              { label: `Tickets · ${count(d.rows.length)}`, value: 'tickets' },
+            ]}
+          />
+          {shown === 'agents' ? (
+            <Table<WouldWinAgent>
+              size="small"
+              rowKey="key"
+              excel={{ name: 'Who would win - by agent' }}
+              dataSource={d.byAgent}
+              scroll={{ x: 'max-content' }}
+              locale={{ emptyText: 'Nobody would win with this number' }}
+              pagination={listPaging(d.byAgent.length)}
+              columns={[
+                {
+                  title: 'Agent',
+                  render: (_, r) => agentCell(r.agentName, r.agentCode, 'Admin (no agent)'),
+                },
+                { title: 'Customers', dataIndex: 'customers', align: 'right', render: (n: number) => count(n) },
+                ...(d.shopsIncluded
+                  ? [{ title: 'Shops', dataIndex: 'shops', align: 'right' as const, render: (n: number) => count(n) }]
+                  : []),
+                { title: 'Ticket lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
+                { title: 'Tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
+                {
+                  title: 'Would win',
+                  dataIndex: 'amount',
+                  align: 'right',
+                  render: (v: string) => <b className="good-text">{money(v)}</b>,
+                },
+              ]}
+            />
+          ) : null}
+          {shown === 'shops' ? (
+            <Table<WouldWinShop>
+              size="small"
+              rowKey="key"
+              excel={{ name: 'Who would win - by shop' }}
+              dataSource={d.byShop}
+              scroll={{ x: 'max-content' }}
+              locale={{ emptyText: 'No shop would win with this number' }}
+              pagination={listPaging(d.byShop.length)}
+              columns={[
+                {
+                  title: 'Shop',
+                  render: (_, r) => (
+                    <div>
+                      <b>{r.shopName ?? '—'}</b>
+                      <div className="muted" style={{ fontSize: 12 }}>
+                        {r.shopCode}
+                      </div>
+                    </div>
+                  ),
+                },
+                { title: 'Agent', render: (_, r) => agentCell(r.agentName, r.agentCode, 'No agent') },
+                { title: 'Ticket lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
+                { title: 'Tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
+                {
+                  title: 'Would win',
+                  dataIndex: 'amount',
+                  align: 'right',
+                  render: (v: string) => <b className="good-text">{money(v)}</b>,
+                },
+              ]}
+            />
+          ) : null}
+          {shown === 'tickets' ? (
+            <Table<WinningTicket>
+              size="small"
+              rowKey="key"
+              excel={{ name: 'Who would win - tickets' }}
+              dataSource={d.rows}
+              scroll={{ x: 'max-content' }}
+              locale={{ emptyText: 'No ticket would win with this number' }}
+              pagination={listPaging(d.rows.length)}
+              columns={winnerColumns('Would win')}
+            />
+          ) : null}
+        </>
       ) : null}
     </div>
   );
@@ -706,6 +890,62 @@ export function ResultPanel({ kind, drawId, drawAt }: { kind: Kind; drawId: numb
   );
 }
 
+/** The columns of a winning-ticket list (the Winners list, and "who would win"). */
+const winnerColumns = (wonTitle: string): TableColumnsType<WinningTicket> => [
+  {
+    title: 'Won by',
+    render: (_, r) => (
+      <div style={{ minWidth: 150 }}>
+        <Tag color={r.source === 'shop' ? 'purple' : 'blue'}>{r.source === 'shop' ? 'Shop' : 'Customer'}</Tag>
+        <b>{r.buyerName ?? (r.customerId ? `#${r.customerId}` : '—')}</b>
+        <div className="muted" style={{ fontSize: 12 }}>
+          {r.source === 'shop'
+            ? [r.shopCode, r.billNo ? `bill ${r.billNo}` : null].filter(Boolean).join(' · ')
+            : [r.buyerMobile, r.customerId ? `#${r.customerId}` : null].filter(Boolean).join(' · ')}
+        </div>
+      </div>
+    ),
+  },
+  {
+    title: 'Agent',
+    render: (_, r) =>
+      r.agentName ? (
+        <div>
+          {r.agentName}
+          {r.agentCode ? (
+            <div className="muted" style={{ fontSize: 12 }}>
+              {r.agentCode}
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <span className="muted">{r.source === 'shop' ? 'No agent' : 'Admin (no agent)'}</span>
+      ),
+  },
+  {
+    title: 'Ticket',
+    render: (_, r) => (
+      <div className="nowrap">
+        {r.gameType ? <Tag>{r.gameType}</Tag> : null}
+        {r.position ? <span className="muted">{r.position} </span> : null}
+        <span className="mono-number">{r.number}</span>
+        {r.tierName ? (
+          <div className="muted" style={{ fontSize: 12 }}>
+            {r.tierName}
+          </div>
+        ) : null}
+      </div>
+    ),
+  },
+  { title: 'Tickets', dataIndex: 'count', align: 'right', render: (n: number) => count(n) },
+  {
+    title: wonTitle,
+    dataIndex: 'winnings',
+    align: 'right',
+    render: (v: string) => <b className="good-text">{money(v)}</b>,
+  },
+];
+
 /** One winning ticket line: a customer's (with the agent) or a shop's (code, bill, agent). */
 interface WinningTicket {
   key: string;
@@ -772,60 +1012,7 @@ function DrawWinners({ kind, drawId }: { kind: Kind; drawId: number }) {
             setLimit(l);
           },
         }}
-        columns={[
-          {
-            title: 'Won by',
-            render: (_, r) => (
-              <div style={{ minWidth: 150 }}>
-                <Tag color={r.source === 'shop' ? 'purple' : 'blue'}>{r.source === 'shop' ? 'Shop' : 'Customer'}</Tag>
-                <b>{r.buyerName ?? (r.customerId ? `#${r.customerId}` : '—')}</b>
-                <div className="muted" style={{ fontSize: 12 }}>
-                  {r.source === 'shop'
-                    ? [r.shopCode, r.billNo ? `bill ${r.billNo}` : null].filter(Boolean).join(' · ')
-                    : [r.buyerMobile, r.customerId ? `#${r.customerId}` : null].filter(Boolean).join(' · ')}
-                </div>
-              </div>
-            ),
-          },
-          {
-            title: 'Agent',
-            render: (_, r) =>
-              r.agentName ? (
-                <div>
-                  {r.agentName}
-                  {r.agentCode ? (
-                    <div className="muted" style={{ fontSize: 12 }}>
-                      {r.agentCode}
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <span className="muted">{r.source === 'shop' ? 'No agent' : 'Admin (no agent)'}</span>
-              ),
-          },
-          {
-            title: 'Ticket',
-            render: (_, r) => (
-              <div className="nowrap">
-                {r.gameType ? <Tag>{r.gameType}</Tag> : null}
-                {r.position ? <span className="muted">{r.position} </span> : null}
-                <span className="mono-number">{r.number}</span>
-                {r.tierName ? (
-                  <div className="muted" style={{ fontSize: 12 }}>
-                    {r.tierName}
-                  </div>
-                ) : null}
-              </div>
-            ),
-          },
-          { title: 'Tickets', dataIndex: 'count', align: 'right', render: (n: number) => count(n) },
-          {
-            title: 'Won',
-            dataIndex: 'winnings',
-            align: 'right',
-            render: (v: string) => <b className="good-text">{money(v)}</b>,
-          },
-        ]}
+        columns={winnerColumns('Won')}
       />
     </>
   );

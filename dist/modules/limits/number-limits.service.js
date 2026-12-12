@@ -136,11 +136,14 @@ export async function assertWithinNumberLimit(trx, draw, lines) {
             limit: p.limit,
             sold: p.already,
             ticketsStillAvailable: left,
-            message: `${p.game} ${p.position} ${p.number}: ${left ? `only ${left} more ticket${left === 1 ? '' : 's'} can be sold for this draw` : 'sold out for this draw'} (limit ${p.limit})`,
+            // owner 2026-12-12: the refusal reads "Cannot be purchased"
+            message: `Cannot be purchased: ${p.game} ${p.position} ${p.number} ${left ? `has only ${left} ticket${left === 1 ? '' : 's'} left for this draw` : 'is sold out for this draw'} (limit ${p.limit})`,
         };
     });
     if (over.length) {
-        throw new AppError(409, 'NUMBER_LIMIT_REACHED', over.length === 1 ? over[0].message : `${over.length} numbers have reached their limit for this draw`, over);
+        throw new AppError(409, 'NUMBER_LIMIT_REACHED', over.length === 1
+            ? over[0].message
+            : `Cannot be purchased: ${over.length} numbers have reached their limit for this draw`, over);
     }
 }
 //# sourceMappingURL=number-limits.service.js.map

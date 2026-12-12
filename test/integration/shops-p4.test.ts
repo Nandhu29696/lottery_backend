@@ -385,7 +385,7 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
         tickets: { '1D': [{ number: '5', position: 'A', count: 1, amount: Number(price.oneD), id_3d_4d: null }] },
       });
       expect(refused.body.status).toBe(0);
-      expect(refused.body.message).toBe('1D A 5: sold out for this draw (limit 2)');
+      expect(refused.body.message).toBe('Cannot be purchased: 1D A 5 is sold out for this draw (limit 2)');
       expect(
         await db('api_shop_bills').where({ game: 'digits', bill_no: bill, status: 'sold' }).first(),
       ).toBeUndefined();

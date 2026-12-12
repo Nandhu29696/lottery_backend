@@ -695,6 +695,28 @@ export async function previewDigitLineWinnings(drawId: number, winningNumber: st
   });
 }
 
+/**
+ * Owner 2026-12-12 ("who would win"): what each customer ticket line of a digit or Kubera
+ * draw would win with this result, by line id — the same settlement plan as a declaration,
+ * read-only (nothing is written).
+ */
+export async function previewLineWinnings(
+  kind: DrawKind,
+  drawId: number,
+  value: string | KuberaNumbers,
+): Promise<Map<number, Money>> {
+  return db.transaction(async (trx) => {
+    if (kind === 'digits') {
+      const draw = await trx<LotterygamesRow>('lotterygames').where('id', drawId).first();
+      if (!draw) throw notFound('Draw not found');
+      return (await planForDigitDraw(trx, draw, value as string)).lineWinnings;
+    }
+    const draw = await trx<KuberaLotterygamesRow>('kubera_lotterygames').where('id', drawId).first();
+    if (!draw) throw notFound('Draw not found');
+    return (await planForKuberaDraw(trx, draw, value as KuberaNumbers)).lineWinnings;
+  });
+}
+
 export function listWinners(kind: DrawKind, drawId: number, offset: number, limit: number) {
   const table = kind === 'digits' ? 'digits_prizeselection as l' : 'kubera_prizeselection as l';
   const drawColumn = kind === 'digits' ? 'l.ticket_id' : 'l.game_id';
