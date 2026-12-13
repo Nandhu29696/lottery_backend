@@ -84,6 +84,7 @@ export async function allTickets(
     agentId: filter.agentId || undefined,
     subCategoryId: filter.subCategoryId,
     drawId: filter.drawId,
+    drawTime: filter.drawTime,
     status,
   };
 

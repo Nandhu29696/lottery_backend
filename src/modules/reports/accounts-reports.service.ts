@@ -27,6 +27,8 @@ export interface ReportFilter {
   subCategoryId?: number;
   drawId?: number;
   userId?: number;
+  /** owner 2026-12-13: only draws at this time (HH:MM:SS). */
+  drawTime?: string;
 }
 
 const SOURCE = {
@@ -92,6 +94,7 @@ function lines(game: Game, filter: ReportFilter, options: { scope?: 'all' | 'per
   if (options.scope !== 'period') {
     if (filter.subCategoryId) query.where('l.sub_category', String(filter.subCategoryId));
     if (filter.drawId) query.where('l.id', filter.drawId);
+    if (filter.drawTime) query.where('l.draw_time', filter.drawTime);
   }
   return query;
 }
@@ -207,6 +210,28 @@ function ticketLines(game: Game, filter: ReportFilter, status?: TicketStatus) {
  * draw, position, number, game type / tier, count, amount, winnings and status.
  * Totals cover all rows of the filter (not only the page).
  */
+/**
+ * Owner 2026-12-13: the draw times of a game in a date range (for the "Draw time" filter of
+ * Reports → Tickets), with the lotteries that draw at each time.
+ */
+export async function drawTimes(game: Game, f: { from: string; to: string; subCategoryId?: number }) {
+  const q = db(`${SOURCE[game].draws} as l`)
+    .leftJoin('ticket_category as c', 'c.id', 'l.sub_category')
+    .whereBetween('l.draw_date', [f.from, f.to])
+    .distinct('l.draw_time', 'c.sub_category as lottery')
+    .orderBy('l.draw_time');
+  if (f.subCategoryId) q.where('l.sub_category', String(f.subCategoryId));
+  const times = new Map<string, Set<string>>();
+  for (const r of (await q) as { draw_time: unknown; lottery: unknown }[]) {
+    const time = String(r.draw_time ?? '').slice(0, 8);
+    if (!/^\d{2}:\d{2}:\d{2}$/.test(time)) continue;
+    const set = times.get(time) ?? new Set<string>();
+    if (r.lottery) set.add(String(r.lottery).trim());
+    times.set(time, set);
+  }
+  return [...times].map(([drawTime, lotteries]) => ({ drawTime, lotteries: [...lotteries].sort() }));
+}
+
 export async function customerTickets(
   game: Game,
   filter: ReportFilter,

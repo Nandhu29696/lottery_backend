@@ -48,6 +48,13 @@ export const timeInput = z
 export const idParam = z.object({ id: z.coerce.number().int().positive() });
 /** Optional id filter in a query string; `0` is a real value (admin rows / customers without agent). */
 export const optionalIdQuery = z.coerce.number().int().min(0).optional();
+/** owner 2026-12-13: a draw time filter ("15:10" or "15:10:00"), kept as HH:MM:SS. */
+export const drawTimeQuery = z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, 'Use HH:MM')
+    .transform((v) => (v.length === 5 ? `${v}:00` : v))
+    .optional()
+    .openapi({ description: 'Draw time (HH:MM, India time): only the draws at this time' });
 // ---------------------------------------------------------------------------
 // Errors, audit, cache
 // ---------------------------------------------------------------------------

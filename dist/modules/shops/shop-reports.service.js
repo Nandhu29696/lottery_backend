@@ -196,6 +196,8 @@ function linesOf(game, f) {
         q.where('l.draw_id', f.drawId);
     if (f.historyDrawId !== undefined)
         q.whereRaw('1 = 0');
+    if (f.drawTime !== undefined)
+        q.where('dr.draw_time', f.drawTime);
     return q;
 }
 /** The old shop system's imported tickets (P4-S0), with the same filters as linesOf. */
@@ -222,6 +224,8 @@ function historyLinesOf(game, f) {
         q.where('dr.id', f.historyDrawId);
     if (f.drawId !== undefined)
         q.whereRaw('1 = 0');
+    if (f.drawTime !== undefined)
+        q.where('dr.draw_time', f.drawTime);
     return q;
 }
 const games = (f) => (f.game === 'all' ? ['digits', 'kubera'] : [f.game]);

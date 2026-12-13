@@ -31,6 +31,8 @@ interface Filters {
   agentId?: number;
   subCategoryId?: number;
   userId?: number | null;
+  /** owner 2026-12-13: Reports → Tickets only: the draws at this time (HH:MM:SS) */
+  drawTime?: string;
 }
 
 function useFilters(initialDays = 30) {
@@ -43,6 +45,7 @@ const toQuery = (f: Filters) => ({
   agentId: f.agentId,
   subCategoryId: f.subCategoryId,
   userId: f.userId ?? undefined,
+  drawTime: f.drawTime,
 });
 
 /** One filter row for every report (game, draw dates ≤ 366 days, agent, lottery, customer). */
@@ -59,7 +62,7 @@ function FilterBar({ value, onChange, extra }: { value: Filters; onChange: (f: F
     <Space wrap style={{ marginBottom: 16 }}>
       <Segmented
         value={value.game}
-        onChange={(g) => onChange({ ...value, game: g as Game, subCategoryId: undefined })}
+        onChange={(g) => onChange({ ...value, game: g as Game, subCategoryId: undefined, drawTime: undefined })}
         options={[
           { label: 'Digit games', value: 'digits' },
           { label: 'Kubera', value: 'kubera' },
@@ -306,6 +309,7 @@ function ticketSource(view: TicketView, f: Filters, status: ResultFilter) {
         from: fromDate(f.range[0]),
         to: fromDate(f.range[1]),
         subCategoryId: f.subCategoryId,
+        drawTime: f.drawTime,
         game: f.game,
         status,
       },
@@ -546,6 +550,33 @@ function Name({ text }: { text: string }) {
   );
 }
 
+/** Owner 2026-12-13: "Draw time" filter — the draw times in the chosen dates, with their lotteries. */
+function DrawTimeSelect({ f, onChange }: { f: Filters; onChange: (drawTime: string | undefined) => void }) {
+  const times = useApi<{ drawTime: string; lotteries: string[] }[]>(
+    `/admin/reports/${gameName(f)}-draw-times`,
+    { from: fromDate(f.range[0]), to: fromDate(f.range[1]), subCategoryId: f.subCategoryId },
+    { staleTime: 60_000 },
+  );
+  return (
+    <Select
+      allowClear
+      showSearch
+      optionFilterProp="label"
+      placeholder="Any draw time"
+      aria-label="Draw time"
+      value={f.drawTime}
+      onChange={(v) => onChange(v)}
+      loading={times.isFetching}
+      style={{ width: 230 }}
+      popupMatchSelectWidth={false}
+      options={(times.data?.data ?? []).map((t) => ({
+        value: t.drawTime,
+        label: `${time(t.drawTime)}${t.lotteries.length ? ` · ${t.lotteries.join(', ')}` : ''}`,
+      }))}
+    />
+  );
+}
+
 export function TicketsReportPage() {
   const { identity } = useAuth();
   const canSeeShops = can(identity, ['shops.view', 'reports.finance']);
@@ -572,11 +603,14 @@ export function TicketsReportPage() {
           value={f}
           onChange={change}
           extra={
-            view === 'numbers' ? (
-              <CsvButton path={path} query={toQuery(f)} name="tickets" />
-            ) : (
-              <CsvButton {...ticketSource(view, f, status)} name={`${view}-tickets`} />
-            )
+            <>
+              <DrawTimeSelect f={f} onChange={(drawTime) => change({ ...f, drawTime })} />
+              {view === 'numbers' ? (
+                <CsvButton path={path} query={toQuery(f)} name="tickets" />
+              ) : (
+                <CsvButton {...ticketSource(view, f, status)} name={`${view}-tickets`} />
+              )}
+            </>
           }
         />
         <Segmented

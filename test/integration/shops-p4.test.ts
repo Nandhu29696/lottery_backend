@@ -577,6 +577,47 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     expect((await api('get', '/admin/draws/999999999/winners')).status).toBe(404);
   });
 
+  it('draw time filter (owner 2026-12-13): tickets of the draws at one time, customers and shops', async () => {
+    const draw = await db('lotterygames').where('id', ids.digits).first('draw_time', 'sub_category');
+    const hhmm = String(draw.draw_time).slice(0, 5);
+    // the choices: every draw time of the day, with its lotteries
+    const times = await api('get', `/admin/reports/digit-draw-times?from=${DAY}&to=${DAY}`);
+    expect(times.status, JSON.stringify(times.body)).toBe(200);
+    const choice = (times.body.data as { drawTime: string; lotteries: string[] }[]).find(
+      (t) => t.drawTime === `${hhmm}:00`,
+    );
+    expect(choice?.lotteries.length).toBeGreaterThan(0);
+    const byLottery = await api(
+      'get',
+      `/admin/reports/digit-draw-times?from=${DAY}&to=${DAY}&subCategoryId=${draw.sub_category}`,
+    );
+    expect(byLottery.body.data.map((t: { drawTime: string }) => t.drawTime)).toContain(`${hhmm}:00`);
+
+    const all = `/admin/reports/digit-all-tickets?from=${DAY}&to=${DAY}&drawId=${ids.digits}&limit=100`;
+    const whole = (await api('get', all)).body;
+    const atTime = await api('get', `${all}&drawTime=${hhmm}`);
+    expect(atTime.status, JSON.stringify(atTime.body)).toBe(200);
+    expect(atTime.body.meta.total).toBe(whole.meta.total);
+    expect(atTime.body.data.parts).toEqual(whole.data.parts);
+    const other = hhmm === '00:01' ? '00:02' : '00:01';
+    const none = (await api('get', `${all}&drawTime=${other}`)).body;
+    expect(none.meta.total).toBe(0);
+    expect(none.data.parts).toMatchObject({ customers: 0, shops: 0 });
+    expect(none.data.totals).toMatchObject({ count: 0 });
+    // per-number totals, the customers' list and the shops' list follow it too
+    const perNumber = (await api('get', `/admin/reports/digit-tickets?from=${DAY}&to=${DAY}&drawTime=${other}`)).body;
+    expect(perNumber.data.totals).toMatchObject({ count: 0 });
+    const shopUrl = `/admin/shop-reports/tickets?from=${DAY}&to=${DAY}&shopId=${ids.shop}&game=digits`;
+    const shopAll = (await api('get', shopUrl)).body.meta.total as number;
+    const shopRows = (await api('get', `${shopUrl}&drawTime=${hhmm}`)).body.data as { drawTime: string }[];
+    expect(shopRows.length).toBeGreaterThan(0);
+    expect(shopRows.length).toBeLessThanOrEqual(shopAll);
+    for (const r of shopRows) expect(String(r.drawTime).slice(0, 5)).toBe(hhmm);
+    expect((await api('get', `${shopUrl}&drawTime=${other}`)).body.meta.total).toBe(0);
+    // a wrong time is refused
+    expect((await api('get', `${all}&drawTime=25:00`)).status).toBe(422);
+  });
+
   it('reports: totals per area and region, a lottery filter and a game type / tier split (PHP Shop Payments / Accounts)', async () => {
     const base = `/admin/shop-reports/summary?from=${DAY}&to=${DAY}&shopId=${ids.shop}`;
     const [shop] = (await api('get', base)).body.data.rows;

@@ -4,8 +4,8 @@ import { z } from 'zod';
 import { paginationQuery } from '../../common/pagination.js';
 import { sendOk } from '../../common/response.js';
 import { validate } from '../../common/validate.js';
-import { adminArea, dateInput, documentRoutes, invalidField, optionalIdQuery } from '../admin/admin-common.js';
-import { accountsReport, agentHistory, gameWiseReport, commissionBalances, customerTickets, paymentsReport, ticketReport, } from './accounts-reports.service.js';
+import { adminArea, dateInput, documentRoutes, drawTimeQuery, invalidField, optionalIdQuery, } from '../admin/admin-common.js';
+import { accountsReport, agentHistory, gameWiseReport, commissionBalances, customerTickets, drawTimes, paymentsReport, ticketReport, } from './accounts-reports.service.js';
 import { can } from '../access/access.service.js';
 import { allTickets } from './all-tickets.service.js';
 import { toCsv } from './reports.service.js';
@@ -22,6 +22,7 @@ const filterShape = {
     subCategoryId: z.coerce.number().int().positive().optional(),
     drawId: z.coerce.number().int().positive().optional(),
     userId: z.coerce.number().int().positive().optional(),
+    drawTime: drawTimeQuery,
     format: z.enum(['json', 'csv']).default('json'),
 };
 const game = z.enum(['digits', 'kubera']);
@@ -48,8 +49,8 @@ function checkedFilter(query) {
     const days = DateTime.fromISO(query.to).diff(DateTime.fromISO(query.from), 'days').days;
     if (days > MAX_RANGE_DAYS)
         throw invalidField('to', `At most ${MAX_RANGE_DAYS} days per report`);
-    const { from, to, agentId, subCategoryId, drawId, userId } = query;
-    return { from, to, agentId, subCategoryId, drawId, userId };
+    const { from, to, agentId, subCategoryId, drawId, userId, drawTime } = query;
+    return { from, to, agentId, subCategoryId, drawId, userId, drawTime };
 }
 /** One ticket line in the ticket CSV files (owner 2026-12-08). */
 const TICKET_CSV_HEADER = [
@@ -104,7 +105,24 @@ const amounts = (r) => amountColumns.map((c) => r[c]);
 function sendCsv(res, name, header, rows) {
     res.status(200).type('text/csv; charset=utf-8').attachment(`${name}.csv`).send(toCsv(header, rows));
 }
+const drawTimesQuery = z.object({
+    from: filterShape.from,
+    to: filterShape.to,
+    subCategoryId: filterShape.subCategoryId,
+});
 documentRoutes('Admin: account reports', [
+    {
+        method: 'get',
+        path: '/api/v1/admin/reports/digit-draw-times',
+        summary: 'Draw times of digit draws in a date range, with the lotteries at each time (for the Draw time filter)',
+        query: drawTimesQuery,
+    },
+    {
+        method: 'get',
+        path: '/api/v1/admin/reports/kubera-draw-times',
+        summary: 'Draw times of Kubera draws in a date range, with the lotteries at each time (for the Draw time filter)',
+        query: drawTimesQuery,
+    },
     {
         method: 'get',
         path: '/api/v1/admin/reports/digit-ticket-lines',
@@ -182,6 +200,13 @@ export const accountsReportsRouter = Router();
 accountsReportsRouter.use(['/admin/reports', '/admin/commission-earned'], ...adminArea);
 for (const kind of ['digits', 'kubera']) {
     const name = kind === 'digits' ? 'digit' : 'kubera';
+    // owner 2026-12-13: the choices of the Draw time filter
+    accountsReportsRouter.get(`/admin/reports/${name}-draw-times`, async (req, res) => {
+        const q = validate(drawTimesQuery, req.query);
+        if (q.to < q.from)
+            throw invalidField('to', 'The end date is before the start date');
+        sendOk(res, await drawTimes(kind, q));
+    });
     accountsReportsRouter.get(`/admin/reports/${name}-tickets`, async (req, res) => {
         const query = validate(ticketQuery, req.query);
         const filter = checkedFilter(query);

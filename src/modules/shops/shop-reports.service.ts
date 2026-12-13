@@ -315,6 +315,8 @@ export interface ShopReportFilter {
   drawId?: number;
   /** A draw of the old shop system's history; excludes this system's lines. */
   historyDrawId?: number;
+  /** owner 2026-12-13: only draws at this time (HH:MM:SS). */
+  drawTime?: string;
 }
 
 function linesOf(game: 'digits' | 'kubera', f: ShopReportFilter) {
@@ -333,6 +335,7 @@ function linesOf(game: 'digits' | 'kubera', f: ShopReportFilter) {
   if (f.subCategoryId !== undefined) q.where('dr.sub_category', String(f.subCategoryId));
   if (f.drawId !== undefined) q.where('l.draw_id', f.drawId);
   if (f.historyDrawId !== undefined) q.whereRaw('1 = 0');
+  if (f.drawTime !== undefined) q.where('dr.draw_time', f.drawTime);
   return q;
 }
 
@@ -353,6 +356,7 @@ function historyLinesOf(game: 'digits' | 'kubera', f: ShopReportFilter) {
   if (f.subCategoryId !== undefined) q.where('dr.sub_category_id', f.subCategoryId);
   if (f.historyDrawId !== undefined) q.where('dr.id', f.historyDrawId);
   if (f.drawId !== undefined) q.whereRaw('1 = 0');
+  if (f.drawTime !== undefined) q.where('dr.draw_time', f.drawTime);
   return q;
 }
 

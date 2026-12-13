@@ -186,6 +186,8 @@ export const ADMIN_ROUTE_POLICIES: readonly RoutePolicy[] = [
   p('GET', '/admin/reports/kubera-ticket-lines', ['reports.accounts']),
   p('GET', '/admin/reports/digit-all-tickets', ['reports.accounts']),
   p('GET', '/admin/reports/kubera-all-tickets', ['reports.accounts']),
+  p('GET', '/admin/reports/digit-draw-times', ['reports.accounts']),
+  p('GET', '/admin/reports/kubera-draw-times', ['reports.accounts']),
   p('GET', '/admin/reports/digit-history', ['reports.accounts']),
   p('GET', '/admin/reports/kubera-history', ['reports.accounts']),
   p('GET', '/admin/reports/payments', ['reports.finance']),

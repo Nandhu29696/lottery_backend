@@ -7,7 +7,7 @@ import { sendCreated, sendOk } from '../../common/response.js';
 import { addDays, today } from '../../common/time.js';
 import { validate } from '../../common/validate.js';
 import { principalOf } from '../../middleware/auth.js';
-import { adminArea, dateInput, documentRoutes, idParam, invalidField } from '../admin/admin-common.js';
+import { adminArea, dateInput, documentRoutes, drawTimeQuery, idParam, invalidField } from '../admin/admin-common.js';
 import { listAgents } from '../admin/agents-admin.service.js';
 import { toCsv } from '../reports/reports.service.js';
 import { assignShopToAgent } from './agent-shop.service.js';
@@ -126,6 +126,7 @@ const ticketsQuery = reportBase.merge(paginationQuery).extend({
   game: z.enum(['digits', 'kubera']).default('digits'),
   billNo: z.string().trim().max(32).optional(),
   drawId: z.coerce.number().int().positive().optional(),
+  drawTime: drawTimeQuery,
   status: z.enum(['won', 'lost', 'waiting']).optional(),
 });
 const billsQuery = reportBase

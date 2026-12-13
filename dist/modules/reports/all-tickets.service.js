@@ -24,6 +24,7 @@ export async function allTickets(game, filter, page, withShops, status) {
         agentId: filter.agentId || undefined,
         subCategoryId: filter.subCategoryId,
         drawId: filter.drawId,
+        drawTime: filter.drawTime,
         status,
     };
     const [customers, shops, shopTotals] = await Promise.all([
