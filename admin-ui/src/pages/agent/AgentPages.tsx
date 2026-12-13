@@ -73,7 +73,7 @@ export function MyCustomersPage() {
             style={{ width: 260 }}
           />
         </Space>
-        <DataTable<Customer>
+        <DataTable<Customer & { joinedAt?: string | null }>
           path="/agent/users"
           rowKey="id"
           query={{ search: search || undefined }}
@@ -91,6 +91,12 @@ export function MyCustomersPage() {
               ),
             },
             { title: 'Mobile', dataIndex: 'mobile' },
+            {
+              // owner 2026-12-13: when the customer joined (recorded from the day join dates started)
+              title: 'Joined',
+              dataIndex: 'joinedAt',
+              render: (v: string | null) => (v ? date(v.slice(0, 10)) : <span className="muted">Earlier</span>),
+            },
             {
               title: 'Wallet',
               dataIndex: 'wallet',

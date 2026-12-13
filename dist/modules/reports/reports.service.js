@@ -1,8 +1,9 @@
 import { notFound } from '../../common/errors.js';
 import { legacyMoney } from '../../common/money.js';
-import { currentDateTime, today } from '../../common/time.js';
+import { addDays, currentDateTime, today } from '../../common/time.js';
 import { env } from '../../config/env.js';
 import { db } from '../../db/knex.js';
+import { agentNewCustomers } from '../admin/customer-joins.service.js';
 import { commissionPayable, dailyTrend, latestPendingApprovals, todaysDraws, todayTotals, TREND_DAYS, } from './dashboard.service.js';
 /** Admin / agent dashboards and the draw risk reports (bidding, holds). */
 const count = async (query) => Number((await query)?.n ?? 0);
@@ -122,18 +123,93 @@ export async function adminDashboardFor(access, days = TREND_DAYS.default) {
  * received and the daily trend of the agent's own customers.
  */
 export async function agentDashboardFor(agentId, days = TREND_DAYS.default) {
-    const [base, paid, trend] = await Promise.all([
+    const [base, paid, trend, newCustomers, commissionByDraw] = await Promise.all([
         agentDashboard(agentId),
         db('agent_payouts').where('agent_id', agentId).sum({ total: 'payout_amount' }).first(),
         dailyTrend(days, { withMoney: true, agentId }),
+        agentNewCustomers(agentId),
+        agentCommissionByDraw(agentId, addDays(today(), -(days - 1)), today()),
     ]);
     return {
         ...base,
+        // owner 2026-12-13: customers who joined this week / this month, and commission per draw
+        newCustomers,
+        commissionByDraw,
         // commission_earned holds the unpaid balance (settlement adds, payouts subtract)
         commissionBalance: base.commissionEarned,
         paidOut: legacyMoney(paid?.total).toFixed(2),
         trend,
     };
+}
+/**
+ * Owner 2026-12-13: the agent's commission per draw (digit and Kubera) for the dashboard period,
+ * newest draw first: tickets and sales of the agent's customers, ticket commission, win commission
+ * (count × per-ticket win commission, as in the commission report) and the total.
+ */
+export async function agentCommissionByDraw(agentId, from, to) {
+    const rows = (await db('agent_commission_earned')
+        .where('agent_id', agentId)
+        .whereIn('category', [1, 3])
+        .where('date', '>=', from)
+        .where('date', '<=', to)
+        .select('category', 'ticket_id', db.raw('SUM(count) AS tickets, SUM(ticket_commission) AS ticket_commission, SUM(count * win_commission) AS win_commission'))
+        .groupBy('category', 'ticket_id'));
+    const idsOf = (category) => rows.filter((r) => Number(r.category) === category).map((r) => Number(r.ticket_id));
+    const drawsOf = (table, ids) => ids.length
+        ? db(`${table} as g`)
+            .leftJoin('ticket_category as c', 'c.id', 'g.sub_category')
+            .whereIn('g.id', ids)
+            .select('g.id', 'g.draw_date', 'g.draw_time', 'c.sub_category as lottery')
+        : Promise.resolve([]);
+    // sales: what the customers this commission was earned on paid for their tickets in that draw
+    const salesOf = (table, category, ids) => ids.length
+        ? db(`${table} as l`)
+            .join(db('agent_commission_earned')
+            .where({ agent_id: agentId, category })
+            .whereIn('ticket_id', ids)
+            .distinct('user_id', 'ticket_id')
+            .as('a'), function () {
+            this.on('a.user_id', 'l.user_id').andOn('a.ticket_id', 'l.ticket_id');
+        })
+            .whereIn('l.ticket_id', ids)
+            .groupBy('l.ticket_id')
+            .select('l.ticket_id', db.raw('SUM(l.amount) AS sales'))
+        : Promise.resolve([]);
+    const [digitDraws, kuberaDraws, digitSales, kuberaSales] = await Promise.all([
+        drawsOf('lotterygames', idsOf(1)),
+        drawsOf('kubera_lotterygames', idsOf(3)),
+        salesOf('digits_prizeselection', 1, idsOf(1)),
+        salesOf('kubera_prizeselection', 3, idsOf(3)),
+    ]);
+    const draws = new Map([
+        ...digitDraws.map((d) => [`1|${d.id}`, d]),
+        ...kuberaDraws.map((d) => [`3|${d.id}`, d]),
+    ]);
+    const sales = new Map([
+        ...digitSales.map((r) => [`1|${r.ticket_id}`, r.sales]),
+        ...kuberaSales.map((r) => [`3|${r.ticket_id}`, r.sales]),
+    ]);
+    return rows
+        .map((r) => {
+        const key = `${Number(r.category)}|${Number(r.ticket_id)}`;
+        const draw = draws.get(key);
+        const ticket = legacyMoney(r.ticket_commission);
+        const win = legacyMoney(r.win_commission);
+        return {
+            kind: Number(r.category) === 1 ? 'digits' : 'kubera',
+            drawId: Number(r.ticket_id),
+            drawDate: draw?.draw_date ?? null,
+            drawTime: draw?.draw_time ?? null,
+            lottery: draw?.lottery ? String(draw.lottery).trim() : null,
+            tickets: Number(r.tickets),
+            sales: legacyMoney(sales.get(key)).toFixed(2),
+            ticketCommission: ticket.toFixed(2),
+            winCommission: win.toFixed(2),
+            commission: ticket.plus(win).toFixed(2),
+        };
+    })
+        .sort((a, b) => `${b.drawDate ?? ''} ${b.drawTime ?? ''}`.localeCompare(`${a.drawDate ?? ''} ${a.drawTime ?? ''}`) ||
+        b.drawId - a.drawId);
 }
 /** PHP Agent::dashboard(): own customers, draws, results and commission earned. */
 export async function agentDashboard(agentId) {

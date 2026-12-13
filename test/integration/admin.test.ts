@@ -225,7 +225,7 @@ describe.skipIf(!database.ok)('Phase 9 management API', () => {
   });
 
   // owner 2026-12-11: the most tickets one number may sell in a draw, per digit lottery and game
-  it('ticket limits per number: listed per digit lottery and game; set, removed, validated', async () => {
+  it('ticket limits per number: listed per digit lottery, game and tier; set, removed, validated', async () => {
     const where = { sub_category_id: 7, game: '2D' };
     const saved = await db('api_number_limits').where(where).first();
     try {
@@ -235,7 +235,11 @@ describe.skipIf(!database.ok)('Phase 9 management API', () => {
       expect(list.body.data.lotteries).toContainEqual(
         expect.objectContaining({
           subCategoryId: 7,
-          limits: expect.objectContaining({ '1D': expect.anything(), '4D': expect.anything() }),
+          limits: expect.objectContaining({ '1D': expect.anything(), '2D': expect.anything() }),
+          tiers: expect.arrayContaining([
+            expect.objectContaining({ game: '3D' }),
+            expect.objectContaining({ game: '4D' }),
+          ]),
         }),
       );
       const set = await api('put', '/admin/number-limits').send({ subCategoryId: 7, game: '2D', maxTickets: 500 });
@@ -249,11 +253,46 @@ describe.skipIf(!database.ok)('Phase 9 management API', () => {
       expect(removed.body.data).toMatchObject({ maxTickets: null, before: 500 });
       expect(await db('api_number_limits').where(where).first()).toBeUndefined();
 
+      // owner 2026-12-13: each 3D / 4D tier has its own limit
+      const tier3 = await db('3d_4d_types').where({ category_id: 7, game_type: 2 }).orderBy('id').first();
+      const tier4 = await db('3d_4d_types').where('category_id', 7).whereNot('game_type', 2).orderBy('id').first();
+      const tierWhere = { sub_category_id: 7, game: '3D', type_id: tier3.id };
+      const savedTier = await db('api_number_limits').where(tierWhere).first();
+      try {
+        expect(row.tiers).toContainEqual({
+          typeId: tier3.id,
+          game: '3D',
+          name: String(tier3.type_name).trim(),
+          maxTickets: savedTier ? Number(savedTier.max_tickets) : null,
+        });
+        const setTier = await api('put', '/admin/number-limits').send({
+          subCategoryId: 7,
+          game: '3D',
+          typeId: tier3.id,
+          maxTickets: 15,
+        });
+        expect(setTier.status).toBe(200);
+        expect(setTier.body.data).toMatchObject({ game: '3D', typeId: tier3.id, maxTickets: 15 });
+        const after = (await api('get', '/admin/number-limits')).body.data.lotteries.find(
+          (l: { subCategoryId: number }) => l.subCategoryId === 7,
+        );
+        expect(after.tiers.find((t: { typeId: number }) => t.typeId === tier3.id).maxTickets).toBe(15);
+      } finally {
+        await db('api_number_limits').where(tierWhere).delete();
+        if (savedTier) await db('api_number_limits').insert(savedTier);
+      }
+
       const kubera = await db('ticket_category').where('category', '3').first();
+      const otherLotteryTier = await db('3d_4d_types').whereNot('category_id', 7).where('game_type', 2).first();
       for (const body of [
         { subCategoryId: 7, game: '5D', maxTickets: 1 },
         { subCategoryId: 7, game: '1D', maxTickets: 0 },
         { subCategoryId: kubera.id, game: '1D', maxTickets: 10 },
+        // 3D / 4D: the tier is needed, must be of this lottery and of that game; 1D / 2D take none
+        { subCategoryId: 7, game: '3D', maxTickets: 10 },
+        { subCategoryId: 7, game: '3D', typeId: tier4.id, maxTickets: 10 },
+        { subCategoryId: 7, game: '3D', typeId: otherLotteryTier.id, maxTickets: 10 },
+        { subCategoryId: 7, game: '1D', typeId: tier3.id, maxTickets: 10 },
       ])
         expect((await api('put', '/admin/number-limits').send(body)).status).toBe(422);
       expect((await api('get', '/admin/number-limits', tokens.admin)).status).toBe(403);

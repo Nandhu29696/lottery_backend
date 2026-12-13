@@ -16,6 +16,7 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | GET | `/admin/draws/:drawId/bidding.csv` | reports.bidding | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/kubera-draws/:drawId/bidding` | reports.bidding | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/draws/:drawId/holds` | holds.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
+| PUT | `/admin/draws/:drawId/holds/all` | holds.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/draws/:drawId/number-holds` | holds.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | GET | `/admin/draws/:drawId/extra-tickets` | reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/draws/:drawId/extra-tickets.csv` | reports.bidding, holds.manage | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |

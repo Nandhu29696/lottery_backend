@@ -10,6 +10,7 @@ import { RECHARGE_STATUS, withdrawalTotalsRepository } from '../../db/repositori
 import { withTransaction } from '../../db/transaction.js';
 import { uploadUrl } from '../content/content.service.js';
 import { toCsv } from '../reports/reports.service.js';
+import { recordAgentLink } from './customer-joins.service.js';
 import { audit, duplicate, inUse, invalidField } from './admin-common.js';
 function userQuery(filter) {
     const query = db('users as u').leftJoin('agents as a', 'a.id', 'u.agent_id');
@@ -104,7 +105,7 @@ export async function getUser(id) {
 export async function updateUser(id, input, actor) {
     if (input.wallet !== undefined && !input.reason)
         throw invalidField('reason', 'A reason is required to change the wallet');
-    await withTransaction(async (trx) => {
+    const agentChange = await withTransaction(async (trx) => {
         const before = await trx('users').where('id', id).forUpdate().first();
         if (!before)
             throw notFound('Customer not found');
@@ -126,7 +127,7 @@ export async function updateUser(id, input, actor) {
         if (input.wallet !== undefined)
             changes.wallet = input.wallet;
         if (!Object.keys(changes).length)
-            return;
+            return null;
         changes.updated_at = currentDateTime();
         await trx('users').where('id', id).update(changes);
         const pick = (row) => ({
@@ -136,7 +137,12 @@ export async function updateUser(id, input, actor) {
             wallet: row.wallet,
         });
         await audit(actor, input.wallet !== undefined ? 'admin.user.wallet_adjust' : 'admin.user.update', { type: 'users', id }, { before: pick(before), after: { ...pick({ ...before, ...changes }), reason: input.reason } }, trx);
+        const changed = changes.agent_id !== undefined && (changes.agent_id || null) !== (before.agent_id || null);
+        return changed ? { agentId: changes.agent_id || null } : null;
     });
+    // owner 2026-12-13: when the customer was linked to their agent (agent dashboard: new customers)
+    if (agentChange)
+        await recordAgentLink(id, agentChange.agentId);
     return getUser(id);
 }
 /** Current wallet of a customer (for a wallet-change approval request). */

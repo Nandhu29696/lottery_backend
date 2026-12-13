@@ -4,6 +4,7 @@ import { currentDateTime } from '../../common/time.js';
 import { staffUsersRepository } from '../../db/repositories/access.repository.js';
 import { adminRepository, agentsRepository, usersRepository } from '../../db/repositories/identity.repository.js';
 import { accessOf, type RoleRef } from '../access/access.service.js';
+import { recordSignup } from '../admin/customer-joins.service.js';
 import { withTransaction } from '../../db/transaction.js';
 import { logActivity } from '../../logging/activity.js';
 import { issueOtp, verifyOtp, type IssuedOtp } from './otp.service.js';
@@ -29,7 +30,7 @@ export interface SignupInput {
  * code is ignored, as in PHP) and sends a signup OTP.
  */
 export async function signupCustomer(input: SignupInput): Promise<{ userId: number; otp: IssuedOtp }> {
-  const userId = await withTransaction(
+  const created = await withTransaction(
     async (trx) => {
       if (await usersRepository.findByMobile(input.mobile, trx)) {
         throw conflict('MOBILE_EXISTS', 'Mobile number already exists');
@@ -40,10 +41,13 @@ export async function signupCustomer(input: SignupInput): Promise<{ userId: numb
         { user_name: input.name.trim(), mobileNo: input.mobile, agent_id: agent?.id ?? null },
         trx,
       );
-      return id;
+      return { id, agentId: agent?.id ?? null };
     },
     { label: 'auth.signup' },
   );
+  // owner 2026-12-13: the sign-up date (and agent link) for the agent dashboard
+  await recordSignup(created.id, created.agentId);
+  const userId = created.id;
 
   logActivity({
     action: 'auth.signup',

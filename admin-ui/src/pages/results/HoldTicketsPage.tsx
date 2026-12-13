@@ -111,6 +111,7 @@ export function HoldTicketsPage() {
   const [view, setView] = useState<View>('held');
   const [editing, setEditing] = useState<{ position: string; section: HoldSection } | null>(null);
   const [picked, setPicked] = useState<Pick | null>(null);
+  const [holdingAll, setHoldingAll] = useState(false);
   const data = useApi<HoldTickets>(
     '/admin/hold-tickets',
     { subCategoryId: lottery, drawId },
@@ -120,6 +121,14 @@ export function HoldTicketsPage() {
     (v: { position: string; typeId: number | null; count: number }) => put(`/admin/draws/${draw!.id}/holds`, v),
     { refresh: ['/admin/hold-tickets', '/admin/draws/'], done: (r) => (r.status === 200 ? 'Hold saved' : 'Saved') },
   );
+  // owner 2026-12-13: one hold for every position and tier of the draw
+  const holdAll = useApiMutation((v: { count: number }) => put(`/admin/draws/${draw!.id}/holds/all`, v), {
+    refresh: ['/admin/hold-tickets', '/admin/draws/'],
+    done: (r) => {
+      const n = (r.data as { count?: number } | undefined)?.count ?? 0;
+      return n === 0 ? 'All position holds removed' : `Hold ${n} set on every position`;
+    },
+  });
   const numberHold = useApiMutation(
     (v: { position: string; typeId: number | null; number: string; count: number | null }) =>
       put(`/admin/draws/${draw!.id}/number-holds`, v),
@@ -191,6 +200,11 @@ export function HoldTicketsPage() {
             >
               Extra Tickets
             </Button>
+            {canHold ? (
+              <Button disabled={!draw || !sections.length} onClick={() => setHoldingAll(true)}>
+                Hold all
+              </Button>
+            ) : null}
           </Space>
         </Space>
       </Card>
@@ -263,6 +277,25 @@ export function HoldTicketsPage() {
             name="count"
             label="Tickets kept per number"
             extra="0 removes the hold (nothing on this column is extra)."
+            rules={[{ required: true }]}
+          >
+            <InputNumber min={0} style={{ width: 200 }} autoFocus />
+          </Form.Item>
+        )}
+      </FormModal>
+
+      <FormModal<{ count: number }>
+        open={holdingAll}
+        title="Hold all positions"
+        okText="Save for all"
+        onClose={() => setHoldingAll(false)}
+        onSubmit={(v) => holdAll.mutateAsync({ count: v.count })}
+      >
+        {() => (
+          <Form.Item
+            name="count"
+            label="Tickets kept per number"
+            extra="Sets this hold on every position of this draw: 1D A, B, C · 2D AB, BC, AC · every 3D and 4D tier. Numbers with their own hold keep it. 0 removes all position holds."
             rules={[{ required: true }]}
           >
             <InputNumber min={0} style={{ width: 200 }} autoFocus />

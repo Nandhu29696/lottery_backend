@@ -32,6 +32,12 @@ async function cleanup() {
     .whereIn('mobile', [...TEST_MOBILES, EXISTING.mobile])
     .delete();
   await db('api_refresh_tokens').where('subject_type', 'customer').whereIn('subject_id', customerIds).delete();
+  await db('api_customer_joins')
+    .whereIn(
+      'user_id',
+      users.map((u: { id: number }) => u.id),
+    )
+    .delete();
   await db('users').whereIn('mobileNo', TEST_MOBILES).delete();
   if (created.admin) {
     await db('api_refresh_tokens')
@@ -135,6 +141,11 @@ describe.skipIf(!database.ok)('authentication', () => {
       expect(res.body).toMatchObject({ status: '1', message: 'Successfully Registered' });
       const user = await db('users').where('id', Number(res.body.user_id)).first();
       expect(user).toMatchObject({ user_name: 'Legacy Test', mobileNo: TEST_MOBILES[0], agent_id: 8 });
+      // owner 2026-12-13: the sign-up date and the agent link are recorded
+      const join = await db('api_customer_joins').where('user_id', user.id).first();
+      expect(join).toMatchObject({ agent_id: 8 });
+      expect(join.signed_up_at).toBeTruthy();
+      expect(join.agent_linked_at).toEqual(join.signed_up_at);
     });
   });
 

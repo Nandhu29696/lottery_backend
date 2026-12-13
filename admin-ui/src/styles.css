@@ -1775,3 +1775,10 @@ body {
   justify-content: flex-end;
   margin-bottom: 8px;
 }
+
+/* owner 2026-12-13: Ticket limits, one line per 3D / 4D type */
+.limit-tiers {
+  display: grid;
+  gap: 2px;
+  justify-items: end;
+}

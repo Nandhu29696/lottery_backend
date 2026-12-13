@@ -214,7 +214,14 @@ export async function sellDigitBill(input) {
             priceId4d: l.priceId4d,
         })));
         // owner 2026-12-11: the most tickets one number may sell in a draw (NUMBER_LIMIT_MODE=enforce)
-        await assertWithinNumberLimit(trx, draw, priced.map((l) => ({ game: l.game, position: l.position, number: l.number, count: l.count })));
+        await assertWithinNumberLimit(trx, draw, priced.map((l) => ({
+            game: l.game,
+            position: l.position,
+            number: l.number,
+            count: l.count,
+            priceId3d: l.priceId3d,
+            priceId4d: l.priceId4d,
+        })));
         const soldAt = currentDateTime();
         for (let i = 0; i < priced.length; i += 500) {
             await trx('api_shop_digit_lines').insert(priced.slice(i, i + 500).map((l) => ({

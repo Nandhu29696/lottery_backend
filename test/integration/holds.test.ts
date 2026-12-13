@@ -462,6 +462,84 @@ describe.skipIf(!database.ok)('holds per number (Kerala / Dear)', () => {
     }
   });
 
+  // owner 2026-12-13: "3D Diamond hold 2, 3 tickets sold: 2 go in one file (Hold Tickets), 1 in the
+  // other (Extra Tickets)"
+  it('a 3D tier hold splits the tickets between the Hold and Extra Tickets files', async () => {
+    const tier = await db('3d_4d_types').where({ category_id: KERALA, game_type: 2 }).orderBy('id').first();
+    const price = await db('3d_price_selections').where('type_id', tier.id).orderBy('id').first();
+    const [lineId] = await db('digits_prizeselection').insert({
+      user_id: userId,
+      ticket_id: drawId,
+      draw_no: '',
+      game_type: '3D',
+      selected_position: 'ABC',
+      number: '789',
+      count: 3,
+      amount: '39',
+      winning_amount: 0,
+      '3d_id': price.id,
+      '4d_id': null,
+      created_at: '2020-01-05 10:09:00',
+    });
+    try {
+      expect((await put(`/admin/draws/${drawId}/holds`, { position: 'ABC', typeId: tier.id, count: 2 })).status).toBe(
+        200,
+      );
+      const rowOf = (csv: string, title: string) => {
+        const lines = csv.split('\r\n');
+        const start = lines.indexOf(title);
+        expect(start).toBeGreaterThan(-1);
+        return lines.slice(start).find((l) => l.startsWith('\t789,'));
+      };
+      const hold = (await get(`/admin/draws/${drawId}/hold-tickets.csv`)).text;
+      const extra = (await get(`/admin/draws/${drawId}/extra-tickets.csv`)).text;
+      expect(rowOf(hold, `3D - Hold Numbers - ${tier.type_name}`)).toBe('\t789,\t2');
+      expect(hold.split('\r\n')).toContain('Number,ABC-Count (Hold - 2)');
+      expect(rowOf(extra, `3D - Extra Ticket Numbers (${tier.type_name})`)).toBe('\t789,\t1');
+    } finally {
+      await put(`/admin/draws/${drawId}/holds`, { position: 'ABC', typeId: tier.id, count: 0 });
+      await db('digits_prizeselection').where('id', lineId).delete();
+    }
+  });
+
+  // owner 2026-12-13: "if I put 15 it should apply for all places (1D, 2D, 3D, 4D)"
+  it('hold all sets one hold on every position and tier; number holds are kept; 0 removes them', async () => {
+    const before = await db('hold_bids').where('ticket_id', drawId).select('position', 'type_id', 'count');
+    const board = async () => (await get(`/admin/hold-tickets?drawId=${drawId}`)).body.data;
+    const tiers = await db('3d_4d_types').where('category_id', KERALA);
+    await put(`/admin/draws/${drawId}/number-holds`, { position: 'A', typeId: null, number: '7', count: 1 });
+    try {
+      const res = await put(`/admin/draws/${drawId}/holds/all`, { count: 15 });
+      expect(res.status).toBe(200);
+      expect(res.body.data.positions).toHaveLength(6 + tiers.length);
+      const sections = (await board()).sections as { positions: string[]; holds: Record<string, number | null> }[];
+      expect(sections).toHaveLength(2 + tiers.length);
+      for (const s of sections) for (const p of s.positions) expect(s.holds[p]).toBe(15);
+      expect((await board()).numberHolds).toEqual([expect.objectContaining({ position: 'A', number: '7', count: 1 })]);
+
+      expect((await put(`/admin/draws/${drawId}/holds/all`, { count: -1 })).status).toBe(422);
+      expect((await put(`/admin/draws/${shurabiDraw}/holds/all`, { count: 15 })).body.error.code).toBe(
+        'HOLDS_NOT_ENABLED',
+      );
+
+      expect((await put(`/admin/draws/${drawId}/holds/all`, { count: 0 })).status).toBe(200);
+      expect(await db('hold_bids').where('ticket_id', drawId)).toEqual([]);
+      expect((await board()).numberHolds).toHaveLength(1);
+    } finally {
+      await put(`/admin/draws/${drawId}/number-holds`, { position: 'A', typeId: null, number: '7', count: null });
+      await db('hold_bids').where('ticket_id', drawId).delete();
+      if (before.length)
+        await db('hold_bids').insert(
+          before.map((h: { position: string; type_id: string; count: number }) => ({
+            ...h,
+            subcategory_id: KERALA,
+            draw_datetime: '2020-01-05 13:00:00',
+            ticket_id: drawId,
+          })),
+        );
+    }
+  });
+
   it('0 removes a hold: that position has no extra again', async () => {
     expect((await put(`/admin/draws/${drawId}/holds`, { position: 'A', count: 0 })).body.data.action).toBe('removed');
     expect(await lineOf('A')).toMatchObject({ hold: null, extra: null });

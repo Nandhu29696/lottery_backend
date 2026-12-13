@@ -27,9 +27,12 @@ async function cleanup() {
     .where({ draw_date: today(), sub_category: '7', draw_time: '23:58:00' })
     .pluck('id')) as number[];
   if (draws.length) {
+    await db('agent_commission_earned').where('category', 1).whereIn('ticket_id', draws).delete();
     await db('digits_prizeselection').whereIn('ticket_id', draws).delete();
     await db('lotterygames').whereIn('id', draws).delete();
   }
+  const customers = (await db('users').where('mobileNo', MOBILE).pluck('id')) as number[];
+  if (customers.length) await db('api_customer_joins').whereIn('user_id', customers).delete();
   await db('users').where('mobileNo', MOBILE).delete();
   const staff = (await db('api_staff_users').where('username', STAFF).pluck('id')) as number[];
   if (staff.length) {
@@ -160,5 +163,63 @@ describe.skipIf(!database.ok)('Phase A4: role dashboards', () => {
     const other = (await issueTokens({ type: 'agent', id: 13, role: 'agent' })).accessToken;
     const otherToday = (await api('/agent/dashboard?days=7', other)).body.data.trend.points.at(-1);
     expect(otherToday.digitsTickets).toBeLessThan(todayPoint.digitsTickets);
+  });
+
+  // owner 2026-12-13: new customers this week / month, join dates, commission per draw
+  it('agent: new customers this week / month, join date on My customers, commission per draw', async () => {
+    const before = (await api('/agent/dashboard?days=7', t.agent)).body.data;
+    expect(before.newCustomers).toMatchObject({ since: expect.any(String) }); // recorded from the migration day
+
+    // the admin links the customer to agent 12 again: recorded as joined now
+    const patch = (agentId: number | null) =>
+      request(app)
+        .patch(`/api/v1/admin/users/${ids.customer}`)
+        .set('Authorization', `Bearer ${t.superAdmin}`)
+        .send({ agentId });
+    expect((await patch(13)).status).toBe(200);
+    expect(await db('api_customer_joins').where('user_id', ids.customer).first()).toMatchObject({ agent_id: 13 });
+    expect((await patch(12)).status).toBe(200);
+    const join = await db('api_customer_joins').where('user_id', ids.customer).first();
+    expect(join).toMatchObject({ agent_id: 12, signed_up_at: null });
+
+    await db('agent_commission_earned').insert({
+      agent_id: 12,
+      user_id: ids.customer,
+      ticket_id: ids.draw,
+      category: 1,
+      sub_category: 7,
+      game_type: '1D',
+      selected_position: 'A',
+      number: 3,
+      count: 5,
+      amount: '0.00',
+      '3d_id': '',
+      '4d_id': '',
+      ticket_commission: '2.50',
+      win_commission: '0.40',
+      date: today(),
+    });
+    const data = (await api('/agent/dashboard?days=7', t.agent)).body.data;
+    expect(data.newCustomers.week).toBe(before.newCustomers.week + 1);
+    expect(data.newCustomers.month).toBe(before.newCustomers.month + 1);
+    expect(data.commissionByDraw).toContainEqual({
+      kind: 'digits',
+      drawId: ids.draw,
+      drawDate: today(),
+      drawTime: '23:58:00',
+      lottery: expect.any(String),
+      tickets: 5,
+      sales: '50.00',
+      ticketCommission: '2.50',
+      winCommission: '2.00', // 5 × 0.40
+      commission: '4.50',
+    });
+    // another agent does not see it
+    const other = (await issueTokens({ type: 'agent', id: 13, role: 'agent' })).accessToken;
+    const otherData = (await api('/agent/dashboard?days=7', other)).body.data;
+    expect(otherData.commissionByDraw.find((r: { drawId: number }) => r.drawId === ids.draw)).toBeUndefined();
+
+    const mine = (await api(`/agent/users?search=${MOBILE}`, t.agent)).body.data;
+    expect(mine).toEqual([expect.objectContaining({ id: ids.customer, joinedAt: join.agent_linked_at })]);
   });
 });

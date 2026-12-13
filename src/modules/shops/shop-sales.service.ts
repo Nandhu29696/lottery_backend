@@ -342,7 +342,14 @@ export async function sellDigitBill(input: {
         await assertWithinNumberLimit(
           trx,
           draw,
-          priced.map((l) => ({ game: l.game, position: l.position, number: l.number, count: l.count })),
+          priced.map((l) => ({
+            game: l.game,
+            position: l.position,
+            number: l.number,
+            count: l.count,
+            priceId3d: l.priceId3d,
+            priceId4d: l.priceId4d,
+          })),
         );
         const soldAt = currentDateTime();
         for (let i = 0; i < priced.length; i += 500) {

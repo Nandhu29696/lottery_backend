@@ -12,6 +12,7 @@ import { withTransaction } from '../../db/transaction.js';
 import type { Principal } from '../auth/tokens.service.js';
 import { uploadUrl } from '../content/content.service.js';
 import { toCsv } from '../reports/reports.service.js';
+import { recordAgentLink } from './customer-joins.service.js';
 import { audit, duplicate, inUse, invalidField } from './admin-common.js';
 
 /**
@@ -134,7 +135,7 @@ export interface UserUpdate {
 export async function updateUser(id: number, input: UserUpdate, actor: Principal) {
   if (input.wallet !== undefined && !input.reason)
     throw invalidField('reason', 'A reason is required to change the wallet');
-  await withTransaction(async (trx) => {
+  const agentChange = await withTransaction(async (trx) => {
     const before = await trx<UsersRow>('users').where('id', id).forUpdate().first();
     if (!before) throw notFound('Customer not found');
 
@@ -152,7 +153,7 @@ export async function updateUser(id: number, input: UserUpdate, actor: Principal
       changes.agent_id = input.agentId || null;
     }
     if (input.wallet !== undefined) changes.wallet = input.wallet;
-    if (!Object.keys(changes).length) return;
+    if (!Object.keys(changes).length) return null;
     changes.updated_at = currentDateTime();
 
     await trx('users').where('id', id).update(changes);
@@ -169,7 +170,11 @@ export async function updateUser(id: number, input: UserUpdate, actor: Principal
       { before: pick(before), after: { ...pick({ ...before, ...changes }), reason: input.reason } },
       trx,
     );
+    const changed = changes.agent_id !== undefined && (changes.agent_id || null) !== (before.agent_id || null);
+    return changed ? { agentId: changes.agent_id || null } : null;
   });
+  // owner 2026-12-13: when the customer was linked to their agent (agent dashboard: new customers)
+  if (agentChange) await recordAgentLink(id, agentChange.agentId);
   return getUser(id);
 }
 

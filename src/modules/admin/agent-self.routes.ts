@@ -1,3 +1,4 @@
+import { joinDates } from './customer-joins.service.js';
 import { Router, type Response } from 'express';
 import { DateTime } from 'luxon';
 import { z } from 'zod';
@@ -229,7 +230,13 @@ agentSelfRouter.get('/agent/support-requests', async (req, res) => {
 agentSelfRouter.get('/agent/users', async (req, res) => {
   const query = validate(userQuery, req.query);
   const { users, meta } = await listUsers({ agentId: principalOf(req).id, search: query.search }, query);
-  sendOk(res, users, meta);
+  // owner 2026-12-13: when each customer joined (recorded from the day join dates started)
+  const joins = await joinDates(users.map((u) => u.id));
+  sendOk(
+    res,
+    users.map((u) => ({ ...u, joinedAt: joins.get(u.id)?.agentLinkedAt ?? joins.get(u.id)?.signedUpAt ?? null })),
+    meta,
+  );
 });
 agentSelfRouter.get('/agent/price-tables', async (req, res) => {
   sendOk(res, await listPriceTables(principalOf(req).id));

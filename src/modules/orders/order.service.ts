@@ -112,7 +112,14 @@ async function placeDigitOrderUnmetered(input: {
       await assertWithinNumberLimit(
         trx,
         draw,
-        lines.map((l) => ({ game: l.type, position: l.position, number: l.number, count: l.count })),
+        lines.map((l) => ({
+          game: l.type,
+          position: l.position,
+          number: l.number,
+          count: l.count,
+          priceId3d: l.priceId3d,
+          priceId4d: l.priceId4d,
+        })),
       );
       const wallet = await debitWallet(trx, userId, charge);
       if (input.requiredAgentId !== undefined && wallet.agentId !== input.requiredAgentId) {

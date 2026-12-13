@@ -1,3 +1,4 @@
+import type { Knex } from 'knex';
 import { AppError, notFound } from '../../common/errors.js';
 import { money, ZERO, type Money } from '../../common/money.js';
 import { addDays, currentDateTime } from '../../common/time.js';
@@ -604,6 +605,91 @@ export async function checkWinning(drawId: number, winningNumber: string) {
 
 const notEnabled = () => new AppError(422, 'HOLDS_NOT_ENABLED', 'Holds are not used for this lottery');
 
+/** Writes one position / tier hold of a draw inside a transaction (0 removes it). */
+async function writeHold(
+  trx: Knex.Transaction,
+  draw: LotterygamesRow,
+  position: string,
+  typeId: number | null,
+  holdCount: number,
+): Promise<{ action: 'created' | 'updated' | 'removed' | 'none'; count: number }> {
+  const drawId = draw.id;
+  const drawDatetime = `${draw.draw_date} ${draw.draw_time}`;
+  const match = trx<HoldBidsRow>('hold_bids').where({ position, ticket_id: drawId });
+  if (typeId !== null) match.where('type_id', String(typeId));
+  else match.where((q) => q.whereNull('type_id').orWhere('type_id', ''));
+  const existing = await match.forUpdate().orderBy('id');
+
+  if (holdCount === 0) {
+    if (existing.length)
+      await trx('hold_bids')
+        .whereIn(
+          'id',
+          existing.map((h) => h.id),
+        )
+        .delete();
+    return { action: existing.length ? 'removed' : 'none', count: 0 };
+  }
+  if (existing.length) {
+    const [first, ...rest] = existing;
+    await trx('hold_bids').where('id', first!.id).update({ count: holdCount });
+    if (rest.length)
+      await trx('hold_bids')
+        .whereIn(
+          'id',
+          rest.map((h) => h.id),
+        )
+        .delete();
+    return { action: 'updated', count: holdCount };
+  }
+  await trx('hold_bids').insert({
+    position,
+    count: holdCount,
+    subcategory_id: Number(draw.sub_category),
+    draw_datetime: drawDatetime,
+    ticket_id: drawId,
+    // NOT NULL column: 1D/2D holds store '' like the existing rows
+    type_id: typeId === null ? '' : String(typeId),
+  });
+  return { action: 'created', count: holdCount };
+}
+
+/**
+ * Owner 2026-12-13 ("if I put 15 it should apply for all places: 1D, 2D, 3D, 4D"): sets the same
+ * hold on every position of the draw - 1D A/B/C, 2D AB/BC/AC and every 3D / 4D tier - in one
+ * save; 0 removes them all. Number holds (own holds) are not touched.
+ */
+export async function setAllHolds(drawId: number, holdCount: number, actor: Principal) {
+  const draw = await findDraw(drawId);
+  if (!(await usesHolds(Number(draw.sub_category)))) throw notEnabled();
+  const tiers = (await db('3d_4d_types')
+    .select('id', 'game_type')
+    .where('category_id', Number(draw.sub_category))
+    .orderBy('id')) as { id: number; game_type: number }[];
+  const targets: { position: string; typeId: number | null }[] = [
+    ...POSITIONS_OF['1D'].map((position) => ({ position, typeId: null })),
+    ...POSITIONS_OF['2D'].map((position) => ({ position, typeId: null })),
+    // 3d_4d_types.game_type: 2 = 3D, otherwise 4D (as the board reads it)
+    ...tiers.map((t) => ({ position: Number(t.game_type) === 2 ? 'ABC' : 'ABCD', typeId: Number(t.id) })),
+  ];
+  const positions = await withTransaction(async (trx) => {
+    const done = [];
+    for (const t of targets) done.push({ ...t, ...(await writeHold(trx, draw, t.position, t.typeId, holdCount)) });
+    return done;
+  });
+  const details = { count: holdCount, positions: positions.length };
+  await auditRepository.record({
+    actorType: actor.type,
+    actorId: actor.id,
+    action: 'risk.hold_all',
+    entityType: 'lotterygames',
+    entityId: drawId,
+    after: { ...details, changed: positions.filter((p) => p.action !== 'none') },
+  });
+  logActivity({ action: 'risk.hold_all', entity: { type: 'lotterygames', id: drawId }, details });
+  return { count: holdCount, positions };
+}
+
 /**
  * Sets this draw's hold for a position (and 3D / 4D tier); 0 removes it (no extra on that
  * position any more). No "max = sold" limit (H2): a hold may be set before sales.
@@ -624,47 +710,7 @@ export async function setHold(
         { path: 'typeId', message: 'Unknown 3D/4D type' },
       ]);
   }
-  const drawDatetime = `${draw.draw_date} ${draw.draw_time}`;
-
-  const result = await withTransaction(async (trx) => {
-    const match = trx<HoldBidsRow>('hold_bids').where({ position, ticket_id: drawId });
-    if (typeId !== null) match.where('type_id', String(typeId));
-    else match.where((q) => q.whereNull('type_id').orWhere('type_id', ''));
-    const existing = await match.forUpdate().orderBy('id');
-
-    if (holdCount === 0) {
-      if (existing.length)
-        await trx('hold_bids')
-          .whereIn(
-            'id',
-            existing.map((h) => h.id),
-          )
-          .delete();
-      return { action: existing.length ? 'removed' : 'none', count: 0 };
-    }
-    if (existing.length) {
-      const [first, ...rest] = existing;
-      await trx('hold_bids').where('id', first!.id).update({ count: holdCount });
-      if (rest.length)
-        await trx('hold_bids')
-          .whereIn(
-            'id',
-            rest.map((h) => h.id),
-          )
-          .delete();
-      return { action: 'updated', count: holdCount };
-    }
-    await trx('hold_bids').insert({
-      position,
-      count: holdCount,
-      subcategory_id: Number(draw.sub_category),
-      draw_datetime: drawDatetime,
-      ticket_id: drawId,
-      // NOT NULL column: 1D/2D holds store '' like the existing rows
-      type_id: typeId === null ? '' : String(typeId),
-    });
-    return { action: 'created', count: holdCount };
-  });
+  const result = await withTransaction((trx) => writeHold(trx, draw, position, typeId, holdCount));
 
   await auditRepository.record({
     actorType: actor.type,

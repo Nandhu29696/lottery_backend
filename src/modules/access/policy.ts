@@ -37,6 +37,7 @@ export const ADMIN_ROUTE_POLICIES: readonly RoutePolicy[] = [
   p('GET', '/admin/draws/:drawId/bidding.csv', ['reports.bidding']),
   p('GET', '/admin/kubera-draws/:drawId/bidding', ['reports.bidding']),
   p('PUT', '/admin/draws/:drawId/holds', ['holds.manage']),
+  p('PUT', '/admin/draws/:drawId/holds/all', ['holds.manage']),
   p('PUT', '/admin/draws/:drawId/number-holds', ['holds.manage']),
   p('GET', '/admin/draws/:drawId/extra-tickets', ['reports.bidding', 'holds.manage']),
   p('GET', '/admin/draws/:drawId/extra-tickets.csv', ['reports.bidding', 'holds.manage']),

@@ -48,7 +48,14 @@ async function placeDigitOrderUnmetered(input) {
             priceId4d: l.priceId4d,
         })));
         // owner 2026-12-11: the most tickets one number may sell in a draw (NUMBER_LIMIT_MODE=enforce)
-        await assertWithinNumberLimit(trx, draw, lines.map((l) => ({ game: l.type, position: l.position, number: l.number, count: l.count })));
+        await assertWithinNumberLimit(trx, draw, lines.map((l) => ({
+            game: l.type,
+            position: l.position,
+            number: l.number,
+            count: l.count,
+            priceId3d: l.priceId3d,
+            priceId4d: l.priceId4d,
+        })));
         const wallet = await debitWallet(trx, userId, charge);
         if (input.requiredAgentId !== undefined && wallet.agentId !== input.requiredAgentId) {
             throw notFound('Customer not found');

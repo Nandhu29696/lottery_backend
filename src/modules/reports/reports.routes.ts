@@ -16,6 +16,7 @@ import {
   HOLD_POSITIONS,
   holdTicketsCsv,
   holdTicketsView,
+  setAllHolds,
   setHold,
   setNumberHold,
 } from './holds.service.js';
@@ -34,6 +35,8 @@ const holdBody = z
     count: z.number().int().min(0),
   })
   .openapi('HoldRequest');
+/** Owner 2026-12-13: the same hold on every position and tier of the draw (0 removes them all). */
+const allHoldsBody = z.object({ count: z.number().int().min(0) }).openapi('AllHoldsRequest');
 /** Owner 2026-12-11: one number's own hold (replaces the position hold); null removes it. */
 const numberHoldBody = z
   .object({
@@ -67,7 +70,7 @@ for (const [method, path, summary, request] of [
   [
     'get',
     '/api/v1/agent/dashboard',
-    'Agent dashboard: own customers, commission balance, payouts and daily trend',
+    'Agent dashboard: own customers (and new this week / month), commission balance, payouts, commission per draw and daily trend',
     { query: dashboardQuery },
   ],
   [
@@ -87,6 +90,12 @@ for (const [method, path, summary, request] of [
     '/api/v1/admin/draws/{drawId}/holds',
     'Set this draw’s hold per number for a position/tier (0 removes it; no limit, can be set before sales)',
     { params: drawParam, body: { content: { 'application/json': { schema: holdBody } } } },
+  ],
+  [
+    'put',
+    '/api/v1/admin/draws/{drawId}/holds/all',
+    'Set the same hold on every position of this draw: 1D A/B/C, 2D AB/BC/AC and every 3D / 4D tier (0 removes them all; number holds are kept)',
+    { params: drawParam, body: { content: { 'application/json': { schema: allHoldsBody } } } },
   ],
   [
     'put',
@@ -179,6 +188,11 @@ reportsRouter.put('/admin/draws/:drawId/holds', ...admin, async (req, res) => {
   const { drawId } = validate(drawParam, req.params);
   const body = validate(holdBody, req.body);
   sendOk(res, await setHold(drawId, body.position, body.typeId, body.count, principalOf(req)));
+});
+
+reportsRouter.put('/admin/draws/:drawId/holds/all', ...admin, async (req, res) => {
+  const { drawId } = validate(drawParam, req.params);
+  sendOk(res, await setAllHolds(drawId, validate(allHoldsBody, req.body).count, principalOf(req)));
 });
 
 reportsRouter.put('/admin/draws/:drawId/number-holds', ...admin, async (req, res) => {

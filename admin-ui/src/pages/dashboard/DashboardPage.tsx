@@ -18,10 +18,10 @@ import { api } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { can, roleLabel, type Identity } from '../../auth/identity';
 import { ErrorAlert } from '../../components/ErrorAlert';
-import { count, dateTime, money, moneyCompact, time } from '../../lib/format';
+import { count, date, dateTime, money, moneyCompact, time } from '../../lib/format';
 import { VIZ } from '../../theme';
 import { CardLink, DrawStatusBadge, StatTile, TrendCard, type TrendMeasure } from './parts';
-import type { AdminDashboard, AgentDashboard, TodayDraw } from './types';
+import type { AdminDashboard, AgentDashboard, AgentDrawCommission, TodayDraw } from './types';
 
 const PERIODS = [
   { label: '7 days', value: 7 },
@@ -450,6 +450,7 @@ function AgentDashboardView({ identity }: { identity: Identity }) {
                 <span>
                   My customers <b>{count(data.customers)}</b>
                 </span>
+                <NewCustomers data={data.newCustomers} />
                 {data.referralCode ? (
                   <span className="agent-referral">
                     My referral code{' '}
@@ -467,7 +468,7 @@ function AgentDashboardView({ identity }: { identity: Identity }) {
             <StatTile
               label="My customers"
               value={count(data.customers)}
-              sub="Joined with my referral code"
+              sub={`${count(data.newCustomers.week)} new this week · ${count(data.newCustomers.month)} this month`}
               icon={<TeamOutlined />}
               to="/agent/customers"
             />
@@ -504,9 +505,90 @@ function AgentDashboardView({ identity }: { identity: Identity }) {
             measure={measure}
             title={`My customers: ${TREND_TITLE[measure].toLowerCase()}`}
           />
+          <CommissionByDraw rows={data.commissionByDraw} days={days} />
         </>
       ) : null}
     </div>
+  );
+}
+
+/** Owner 2026-12-13: customers who joined this week / this month (recorded from `since`). */
+function NewCustomers({ data }: { data: AgentDashboard['newCustomers'] }) {
+  return (
+    <Tooltip
+      title={
+        data.since
+          ? `Customers who joined with your code or were linked to you since ${date(data.weekFrom)} (this week) and ${date(data.monthFrom)} (this month). Join dates are recorded from ${date(data.since)}.`
+          : 'Join dates are not recorded on this server yet.'
+      }
+    >
+      <span>
+        New this week <b>{count(data.week)}</b> · this month <b>{count(data.month)}</b>
+      </span>
+    </Tooltip>
+  );
+}
+
+/** Owner 2026-12-13: the agent's commission per draw in the dashboard period. */
+function CommissionByDraw({ rows, days }: { rows: AgentDrawCommission[]; days: number }) {
+  const total = (pick: (r: AgentDrawCommission) => string) =>
+    rows.reduce((paise, r) => paise + Math.round(Number(pick(r)) * 100), 0) / 100;
+  return (
+    <Card
+      className="panel-card"
+      variant="borderless"
+      // a grid item: never wider than the page (the table scrolls inside)
+      style={{ minWidth: 0 }}
+      title={`Commission per draw · last ${days} days`}
+      extra={
+        <span className="muted">
+          {count(rows.length)} draws · commission <b>{money(total((r) => r.commission))}</b>
+        </span>
+      }
+    >
+      <Table<AgentDrawCommission>
+        rowKey={(r) => `${r.kind}-${r.drawId}`}
+        size="small"
+        dataSource={rows}
+        pagination={rows.length > 10 ? { pageSize: 10, showSizeChanger: false } : false}
+        scroll={{ x: 'max-content' }}
+        locale={{ emptyText: <Empty description="No commission in this period" /> }}
+        excel={{ name: `commission_per_draw_${days}_days` }}
+        columns={[
+          {
+            title: 'Draw',
+            render: (_, r) => (
+              <span className="nowrap">
+                {r.drawDate ? date(r.drawDate) : `#${r.drawId}`} {r.drawTime ? time(r.drawTime) : ''}
+              </span>
+            ),
+          },
+          {
+            title: 'Lottery',
+            render: (_, r) => (
+              <>
+                {r.lottery ?? '–'} {r.kind === 'kubera' ? <Tag>Kubera</Tag> : null}
+              </>
+            ),
+          },
+          { title: 'Tickets', dataIndex: 'tickets', align: 'right', render: (v: number) => count(v) },
+          { title: 'Sales', dataIndex: 'sales', align: 'right', render: (v: string) => money(v) },
+          {
+            title: 'Ticket commission',
+            dataIndex: 'ticketCommission',
+            align: 'right',
+            render: (v: string) => money(v),
+          },
+          { title: 'Win commission', dataIndex: 'winCommission', align: 'right', render: (v: string) => money(v) },
+          {
+            title: 'Commission',
+            dataIndex: 'commission',
+            align: 'right',
+            render: (v: string) => <b>{money(v)}</b>,
+          },
+        ]}
+      />
+    </Card>
   );
 }
 

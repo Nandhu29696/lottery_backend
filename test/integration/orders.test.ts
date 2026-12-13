@@ -476,12 +476,62 @@ describe.skipIf(!database.ok)('purchases', () => {
         });
         expect(await wallet(ids.plain)).toBe(walletBefore); // nothing charged
 
-        // 3D: the game types share one limit per number
+        // owner 2026-12-13: each 3D tier has its own limit (123 in Diamond and in Platinum apart)
+        const tierOf = async (priceId: number) =>
+          db('3d_4d_types')
+            .where('id', (await db('3d_price_selections').where('id', priceId).first()).type_id)
+            .first();
+        const [tierA, tierB] = [await tierOf(10), await tierOf(9)];
+        expect(tierA.id).not.toBe(tierB.id);
+        const soldOnTier = async (typeId: number) =>
+          Number(
+            (
+              await db('digits_prizeselection as d')
+                .join('3d_price_selections as p', 'p.id', 'd.3d_id')
+                .where({ 'd.ticket_id': 1722, 'd.selected_position': 'ABC', 'd.number': '987', 'p.type_id': typeId })
+                .sum({ n: 'd.count' })
+                .first()
+            )?.n ?? 0,
+          ) +
+          Number(
+            (
+              await db('api_shop_digit_lines as l')
+                .join('3d_price_selections as p', 'p.id', 'l.price_id_3d')
+                .where({ 'l.draw_id': 1722, 'l.position': 'ABC', 'l.number': '987', 'p.type_id': typeId })
+                .sum({ n: 'l.count' })
+                .first()
+            )?.n ?? 0,
+          );
+        await db('api_number_limits').where({ sub_category_id: 7, game: '3D' }).delete();
+        const limitA = (await soldOnTier(tierA.id)) + 2;
+        await db('api_number_limits').insert([
+          { sub_category_id: 7, game: '3D', type_id: tierA.id, max_tickets: limitA, updated_at: '2026-10-30 11:00:00' },
+          {
+            sub_category_id: 7,
+            game: '3D',
+            type_id: tierB.id,
+            max_tickets: (await soldOnTier(tierB.id)) + 5,
+            updated_at: '2026-10-30 11:00:00',
+          },
+        ]);
+        expect((await buy([{ type: '3D', position: 'ABC', number: '987', count: 1, priceId: 10 }])).status).toBe(201);
+        const sameTier = await buy([{ type: '3D', position: 'ABC', number: '987', count: 2, priceId: 10 }]);
+        expect(sameTier.status).toBe(409);
+        const name = String(tierA.type_name).trim();
+        expect(sameTier.body.error.message).toBe(
+          `Cannot be purchased: ${name.toUpperCase().startsWith('3D') ? name : `3D ${name}`} ABC 987 has only 1 ticket left for this draw (limit ${limitA})`,
+        );
+        expect(sameTier.body.error.details[0]).toMatchObject({ typeId: tierA.id, ticketsStillAvailable: 1 });
+        // the other tier has its own limit: still open
+        expect((await buy([{ type: '3D', position: 'ABC', number: '987', count: 2, priceId: 9 }])).status).toBe(201);
+
+        // a shared 3D limit (type 0, a lottery without tiers) still counts every tier together
+        await db('api_number_limits').where({ sub_category_id: 7, game: '3D' }).delete();
         await setLimit('3D', (await soldOn('ABC', '987')) + 2);
         expect((await buy([{ type: '3D', position: 'ABC', number: '987', count: 1, priceId: 10 }])).status).toBe(201);
         const otherTier = await buy([{ type: '3D', position: 'ABC', number: '987', count: 2, priceId: 9 }]);
         expect(otherTier.status).toBe(409);
-        expect(otherTier.body.error.details[0]).toMatchObject({ ticketsStillAvailable: 1 });
+        expect(otherTier.body.error.details[0]).toMatchObject({ typeId: null, ticketsStillAvailable: 1 });
       } finally {
         env.NUMBER_LIMIT_MODE = 'off';
         await db('api_number_limits').where({ sub_category_id: 7 }).whereIn('game', ['1D', '3D']).delete();

@@ -35,6 +35,8 @@ const numberLimitBody = z
   .object({
     subCategoryId: z.number().int().positive(),
     game: z.enum(LIMIT_GAMES),
+    // owner 2026-12-13: 3D / 4D limits are per tier (3d_4d_types.id); 1D / 2D take none
+    typeId: z.number().int().positive().nullable().default(null),
     maxTickets: z.number().int().min(1).max(1_000_000).nullable(),
   })
   .openapi('NumberLimitUpdate');
@@ -180,12 +182,12 @@ documentRoutes('Admin: catalogue', [
   {
     method: 'get',
     path: '/api/v1/admin/number-limits',
-    summary: 'Ticket limit per number of every digit lottery and game (and whether it is checked)',
+    summary: 'Ticket limit per number of every digit lottery: 1D, 2D and each 3D / 4D tier (and whether it is checked)',
   },
   {
     method: 'put',
     path: '/api/v1/admin/number-limits',
-    summary: 'Set (or with maxTickets null remove) the ticket limit per number of a lottery and game',
+    summary: 'Set (or with maxTickets null remove) the ticket limit per number of a lottery and game; 3D / 4D take the tier (typeId)',
     body: numberLimitBody,
   },
 ]);

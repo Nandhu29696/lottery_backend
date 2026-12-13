@@ -10,17 +10,25 @@ import { count } from '../../lib/format';
 /**
  * Ticket limit per number (owner 2026-12-11, client: "any number, we can take only 1000; from the
  * 1001st, don't accept it"). The most tickets one number may sell in one draw, per lottery and game:
- * per position (1D A-5 and B-5 apart), the 3D / 4D types together, customer and shop tickets
- * together. Empty = no limit. The server checks it only when NUMBER_LIMIT_MODE=enforce.
+ * per position (1D A-5 and B-5 apart), customer and shop tickets together. Owner 2026-12-13: each
+ * 3D / 4D tier (Diamond, Platinum, Silver…) has its own limit. Empty = no limit. The server checks it
+ * only when NUMBER_LIMIT_MODE=enforce.
  */
 
 const GAMES = ['1D', '2D', '3D', '4D'] as const;
 type Game = (typeof GAMES)[number];
 
+interface LimitTier {
+  typeId: number;
+  game: '3D' | '4D';
+  name: string;
+  maxTickets: number | null;
+}
 interface LimitLottery {
   subCategoryId: number;
   lottery: string;
   limits: Record<Game, number | null>;
+  tiers: LimitTier[];
 }
 interface NumberLimits {
   mode: 'off' | 'enforce';
@@ -29,13 +37,15 @@ interface NumberLimits {
 interface Editing {
   lottery: LimitLottery;
   game: Game;
+  tier: LimitTier | null;
 }
 
 export function TicketLimitsPage() {
   const data = useApi<NumberLimits>('/admin/number-limits');
   const [editing, setEditing] = useState<Editing | null>(null);
   const save = useApiMutation(
-    (v: { subCategoryId: number; game: Game; maxTickets: number | null }) => put('/admin/number-limits', v),
+    (v: { subCategoryId: number; game: Game; typeId: number | null; maxTickets: number | null }) =>
+      put('/admin/number-limits', v),
     {
       refresh: ['/admin/number-limits'],
       done: (r) =>
@@ -46,13 +56,16 @@ export function TicketLimitsPage() {
   const result = data.data?.data;
   // a stable object: the dialog resets its form when this changes
   const initialValues = useMemo(
-    () => (editing ? { maxTickets: editing.lottery.limits[editing.game] } : undefined),
+    () =>
+      editing
+        ? { maxTickets: editing.tier ? editing.tier.maxTickets : editing.lottery.limits[editing.game] }
+        : undefined,
     [editing],
   );
 
   return (
     <>
-      <PageHeader description="The most tickets one number may sell in one draw. Each position counts on its own (1D A-5 and B-5 apart); the 3D / 4D game types share one limit; customer and shop tickets count together. A purchase that would go past the limit is refused and the buyer sees how many tickets are left. Empty = no limit." />
+      <PageHeader description="The most tickets one number may sell in one draw. Each position counts on its own (1D A-5 and B-5 apart); each 3D / 4D type (Diamond, Platinum, Silver…) has its own limit; customer and shop tickets count together. A purchase that would go past the limit is refused and the buyer sees how many tickets are left. Empty = no limit." />
       {data.error ? <ErrorAlert error={data.error} /> : null}
       {result ? (
         <Alert
@@ -72,6 +85,7 @@ export function TicketLimitsPage() {
           loading={data.isLoading}
           dataSource={result?.lotteries ?? []}
           pagination={false}
+          scroll={{ x: 'max-content' }}
           locale={{ emptyText: 'No digit lotteries' }}
           columns={[
             { title: 'Lottery', dataIndex: 'lottery' },
@@ -80,20 +94,29 @@ export function TicketLimitsPage() {
               key: game,
               align: 'right' as const,
               render: (_: unknown, row: LimitLottery) => {
-                const limit = row.limits[game];
+                const tiers = row.tiers.filter((t) => t.game === game);
+                // 1D / 2D, or a lottery without 3D / 4D types: one limit for the game
+                if (!tiers.length)
+                  return (
+                    <LimitCell
+                      limit={row.limits[game]}
+                      label={`${row.lottery} ${game}`}
+                      onEdit={() => setEditing({ lottery: row, game, tier: null })}
+                    />
+                  );
                 return (
-                  <span className="nowrap">
-                    {limit === null ? <span className="muted">No limit</span> : count(limit)}{' '}
-                    <Tooltip title={`Change the ${game} limit of ${row.lottery}`}>
-                      <Button
-                        type="text"
-                        size="small"
-                        icon={<EditOutlined />}
-                        aria-label={`Change ${row.lottery} ${game} limit`}
-                        onClick={() => setEditing({ lottery: row, game })}
-                      />
-                    </Tooltip>
-                  </span>
+                  <div className="limit-tiers">
+                    {tiers.map((t) => (
+                      <div key={t.typeId}>
+                        <span className="muted">{tierLabel(t)}</span>{' '}
+                        <LimitCell
+                          limit={t.maxTickets}
+                          label={`${row.lottery} ${tierLabel(t)}`}
+                          onEdit={() => setEditing({ lottery: row, game, tier: t })}
+                        />
+                      </div>
+                    ))}
+                  </div>
                 );
               },
             })),
@@ -102,7 +125,9 @@ export function TicketLimitsPage() {
       </Card>
       <FormModal<{ maxTickets?: number | null }>
         open={editing !== null}
-        title={editing ? `${editing.lottery.lottery} · ${editing.game} limit` : ''}
+        title={
+          editing ? `${editing.lottery.lottery} · ${editing.tier ? tierLabel(editing.tier) : editing.game} limit` : ''
+        }
         okText="Save limit"
         initialValues={initialValues}
         onClose={() => setEditing(null)}
@@ -110,6 +135,7 @@ export function TicketLimitsPage() {
           save.mutateAsync({
             subCategoryId: editing!.lottery.subCategoryId,
             game: editing!.game,
+            typeId: editing!.tier?.typeId ?? null,
             maxTickets: v.maxTickets ?? null,
           })
         }
@@ -125,5 +151,27 @@ export function TicketLimitsPage() {
         )}
       </FormModal>
     </>
+  );
+}
+
+/** "3D Diamond" (a type name that does not start with its game gets it in front). */
+function tierLabel(t: LimitTier) {
+  return t.name.toUpperCase().startsWith(t.game) ? t.name : `${t.game} ${t.name}`;
+}
+
+function LimitCell(props: { limit: number | null; label: string; onEdit: () => void }) {
+  return (
+    <span className="nowrap">
+      {props.limit === null ? <span className="muted">No limit</span> : count(props.limit)}{' '}
+      <Tooltip title={`Change the ${props.label} limit`}>
+        <Button
+          type="text"
+          size="small"
+          icon={<EditOutlined />}
+          aria-label={`Change ${props.label} limit`}
+          onClick={props.onEdit}
+        />
+      </Tooltip>
+    </span>
   );
 }

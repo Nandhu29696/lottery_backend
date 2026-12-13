@@ -73,4 +73,21 @@ export interface AgentDashboard {
   totalSales: string;
   paidOut: string;
   trend: Trend;
+  /** owner 2026-12-13: customers linked to the agent this week / month (recorded from `since`) */
+  newCustomers: { week: number; month: number; weekFrom: string; monthFrom: string; since: string | null };
+  /** owner 2026-12-13: commission per draw in the dashboard period, newest first */
+  commissionByDraw: AgentDrawCommission[];
+}
+
+export interface AgentDrawCommission {
+  kind: 'digits' | 'kubera';
+  drawId: number;
+  drawDate: string | null;
+  drawTime: string | null;
+  lottery: string | null;
+  tickets: number;
+  sales: string;
+  ticketCommission: string;
+  winCommission: string;
+  commission: string;
 }
