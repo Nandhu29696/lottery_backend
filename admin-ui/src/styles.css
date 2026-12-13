@@ -896,6 +896,11 @@ body {
   }
 }
 
+/* owner 2026-12-13: the draw detail never grows wider than its column (wide tables scroll inside) */
+.results-layout > .dash-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .draw-picker {
   position: sticky;
   top: 80px;

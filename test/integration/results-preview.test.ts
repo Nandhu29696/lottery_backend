@@ -270,6 +270,14 @@ describe.skipIf(!database.ok)('Phase A5: result payout preview', () => {
     expect(d.byShop).toEqual([
       expect.objectContaining({ shopName: 'A5 Preview Shop', lines: 1, tickets: 4, amount: d.shops.amount }),
     ]);
+    // owner 2026-12-13: what was paid for the winning tickets (shop line: 4 × Rs 10)
+    expect(d.shops.purchased).toBe('40.00');
+    expect(d.byShop[0].purchased).toBe('40.00');
+    const paid = (rows: { lineTotal: string }[]) => rows.reduce((m, r) => m + Number(r.lineTotal), 0).toFixed(2);
+    expect(d.customers.purchased).toBe(paid(d.rows.filter((r: { source: string }) => r.source === 'customer')));
+    expect(Number(d.customers.purchased)).toBeGreaterThan(0);
+    const agentsPaid = d.byAgent.reduce((m: number, a: { purchased: string }) => m + Number(a.purchased), 0);
+    expect(agentsPaid.toFixed(2)).toBe((Number(d.customers.purchased) + Number(d.shops.purchased)).toFixed(2));
     // the same money as the payout figures
     const figures = (await api(`/admin/draws/${ids.digit}/result/preview?winningNumber=1123`)).body.data;
     expect(d.customers.amount).toBe(figures.totalWinnings);

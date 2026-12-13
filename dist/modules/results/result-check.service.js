@@ -115,14 +115,17 @@ export async function whoWouldWin(kind, drawId, value, withShops) {
             shops: 0,
             lines: 0,
             tickets: 0,
+            purchased: '0.00',
             amount: '0.00',
             people: new Set(),
             shopSet: new Set(),
             total: legacyMoney(0),
+            paid: legacyMoney(0),
         };
         a.lines += 1;
         a.tickets += r.count;
         a.total = a.total.plus(legacyMoney(r.winnings));
+        a.paid = a.paid.plus(legacyMoney(r.lineTotal));
         if (r.source === 'customer')
             a.people.add(String(r.customerId ?? r.buyerMobile ?? r.key));
         else
@@ -138,29 +141,37 @@ export async function whoWouldWin(kind, drawId, value, withShops) {
                 agentCode: r.agentCode,
                 lines: 0,
                 tickets: 0,
+                purchased: '0.00',
                 amount: '0.00',
                 total: legacyMoney(0),
+                paid: legacyMoney(0),
             };
             sh.lines += 1;
             sh.tickets += r.count;
             sh.total = sh.total.plus(legacyMoney(r.winnings));
+            sh.paid = sh.paid.plus(legacyMoney(r.lineTotal));
             shops.set(sk, sh);
         }
     }
     const byAmount = (a, b) => b.total.comparedTo(a.total);
-    const byAgent = [...agents.values()].sort(byAmount).map(({ people, shopSet, total, ...a }) => ({
+    const byAgent = [...agents.values()]
+        .sort(byAmount)
+        .map(({ people, shopSet, total, paid, ...a }) => ({
         ...a,
         customers: people.size,
         shops: shopSet.size,
+        purchased: paid.toFixed(2),
         amount: total.toFixed(2),
     }));
-    const byShop = [...shops.values()].sort(byAmount).map(({ total, ...sh }) => ({
+    const byShop = [...shops.values()].sort(byAmount).map(({ total, paid, ...sh }) => ({
         ...sh,
+        purchased: paid.toFixed(2),
         amount: total.toFixed(2),
     }));
     const customerRows = rows.filter((r) => r.source === 'customer');
     const shopRows = rows.filter((r) => r.source === 'shop');
     const amountOf = (list) => list.reduce((m, r) => m.plus(legacyMoney(r.winnings)), legacyMoney(0)).toFixed(2);
+    const paidOf = (list) => list.reduce((m, r) => m.plus(legacyMoney(r.lineTotal)), legacyMoney(0)).toFixed(2);
     return {
         drawId,
         value: stored,
@@ -168,9 +179,10 @@ export async function whoWouldWin(kind, drawId, value, withShops) {
         customers: {
             lines: customerRows.length,
             people: new Set(customerRows.map((r) => String(r.customerId ?? r.key))).size,
+            purchased: paidOf(customerRows),
             amount: amountOf(customerRows),
         },
-        shops: { lines: shopRows.length, shops: byShop.length, amount: amountOf(shopRows) },
+        shops: { lines: shopRows.length, shops: byShop.length, purchased: paidOf(shopRows), amount: amountOf(shopRows) },
         byAgent,
         byShop,
         rows,

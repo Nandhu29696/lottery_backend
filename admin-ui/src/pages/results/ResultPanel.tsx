@@ -360,6 +360,7 @@ interface WouldWinAgent {
   shops: number;
   lines: number;
   tickets: number;
+  purchased: string;
   amount: string;
 }
 interface WouldWinShop {
@@ -370,12 +371,13 @@ interface WouldWinShop {
   agentCode: string | null;
   lines: number;
   tickets: number;
+  purchased: string;
   amount: string;
 }
 interface WouldWin {
   shopsIncluded: boolean;
-  customers: { lines: number; people: number; amount: string };
-  shops: { lines: number; shops: number; amount: string };
+  customers: { lines: number; people: number; purchased: string; amount: string };
+  shops: { lines: number; shops: number; purchased: string; amount: string };
   byAgent: WouldWinAgent[];
   byShop: WouldWinShop[];
   rows: WinningTicket[];
@@ -402,12 +404,13 @@ interface DirectCustomer {
   mobile: string | null;
   lines: number;
   tickets: number;
+  purchased: string;
   amount: string;
 }
 
 /** Customers without an agent among the winning tickets, biggest win first. */
 function directCustomers(rows: WinningTicket[]): DirectCustomer[] {
-  const map = new Map<string, DirectCustomer & { paise: number }>();
+  const map = new Map<string, DirectCustomer & { paise: number; paidPaise: number }>();
   for (const r of rows) {
     if (r.source !== 'customer' || r.agentName) continue;
     const key = String(r.customerId ?? r.buyerMobile ?? r.key);
@@ -418,17 +421,24 @@ function directCustomers(rows: WinningTicket[]): DirectCustomer[] {
       mobile: r.buyerMobile,
       lines: 0,
       tickets: 0,
+      purchased: '0.00',
       amount: '0.00',
       paise: 0,
+      paidPaise: 0,
     };
     c.lines += 1;
     c.tickets += r.count;
     c.paise += Math.round(Number(r.winnings) * 100);
+    c.paidPaise += Math.round(Number(r.lineTotal ?? 0) * 100);
     map.set(key, c);
   }
   return [...map.values()]
     .sort((a, b) => b.paise - a.paise)
-    .map(({ paise, ...c }) => ({ ...c, amount: (paise / 100).toFixed(2) }));
+    .map(({ paise, paidPaise, ...c }) => ({
+      ...c,
+      purchased: (paidPaise / 100).toFixed(2),
+      amount: (paise / 100).toFixed(2),
+    }));
 }
 
 const listPaging = (total: number) => ({
@@ -460,9 +470,10 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
         <>
           <div className="muted" style={{ marginBottom: 8 }}>
             {count(d.customers.people)} customer{d.customers.people === 1 ? '' : 's'} · {count(d.customers.lines)}{' '}
-            ticket line{d.customers.lines === 1 ? '' : 's'} · {money(d.customers.amount)}
+            ticket line{d.customers.lines === 1 ? '' : 's'} · purchased {money(d.customers.purchased)} · would win{' '}
+            {money(d.customers.amount)}
             {d.shopsIncluded
-              ? ` — ${count(d.shops.shops)} shop${d.shops.shops === 1 ? '' : 's'} · ${count(d.shops.lines)} ticket line${d.shops.lines === 1 ? '' : 's'} · ${money(d.shops.amount)}`
+              ? ` — ${count(d.shops.shops)} shop${d.shops.shops === 1 ? '' : 's'} · ${count(d.shops.lines)} ticket line${d.shops.lines === 1 ? '' : 's'} · purchased ${money(d.shops.purchased)} · would win ${money(d.shops.amount)}`
               : ' — customers only (shop tickets need the shops permission)'}
           </div>
           <Segmented
@@ -498,6 +509,12 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
                 { title: 'Ticket lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
                 { title: 'Tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
                 {
+                  title: 'Purchased',
+                  dataIndex: 'purchased',
+                  align: 'right',
+                  render: (v: string) => money(v),
+                },
+                {
                   title: 'Would win',
                   dataIndex: 'amount',
                   align: 'right',
@@ -531,6 +548,12 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
                 { title: 'Ticket lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
                 { title: 'Tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
                 {
+                  title: 'Purchased',
+                  dataIndex: 'purchased',
+                  align: 'right',
+                  render: (v: string) => money(v),
+                },
+                {
                   title: 'Would win',
                   dataIndex: 'amount',
                   align: 'right',
@@ -563,6 +586,12 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
                 { title: 'Ticket lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
                 { title: 'Tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
                 {
+                  title: 'Purchased',
+                  dataIndex: 'purchased',
+                  align: 'right',
+                  render: (v: string) => money(v),
+                },
+                {
                   title: 'Would win',
                   dataIndex: 'amount',
                   align: 'right',
@@ -580,7 +609,7 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
               scroll={{ x: 'max-content' }}
               locale={{ emptyText: 'No ticket would win with this number' }}
               pagination={listPaging(d.rows.length)}
-              columns={winnerColumns('Would win')}
+              columns={winnerColumns('Would win', true)}
             />
           ) : null}
         </>
@@ -962,7 +991,7 @@ export function ResultPanel({ kind, drawId, drawAt }: { kind: Kind; drawId: numb
 }
 
 /** The columns of a winning-ticket list (the Winners list, and "who would win"). */
-const winnerColumns = (wonTitle: string): TableColumnsType<WinningTicket> => [
+const winnerColumns = (wonTitle: string, withPurchased = false): TableColumnsType<WinningTicket> => [
   {
     title: 'Won by',
     render: (_, r) => (
@@ -1009,6 +1038,17 @@ const winnerColumns = (wonTitle: string): TableColumnsType<WinningTicket> => [
     ),
   },
   { title: 'Tickets', dataIndex: 'count', align: 'right', render: (n: number) => count(n) },
+  // owner 2026-12-13: what was paid for the ticket line (who would win only)
+  ...(withPurchased
+    ? [
+        {
+          title: 'Purchased',
+          dataIndex: 'lineTotal',
+          align: 'right' as const,
+          render: (v: string | undefined) => (v === undefined ? '—' : money(v)),
+        },
+      ]
+    : []),
   {
     title: wonTitle,
     dataIndex: 'winnings',

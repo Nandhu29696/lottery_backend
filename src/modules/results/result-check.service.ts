@@ -87,6 +87,8 @@ export interface WouldWinAgent {
   shops: number;
   lines: number;
   tickets: number;
+  /** owner 2026-12-13: what was paid for these winning tickets */
+  purchased: string;
   amount: string;
 }
 
@@ -99,6 +101,8 @@ export interface WouldWinShop {
   agentCode: string | null;
   lines: number;
   tickets: number;
+  /** owner 2026-12-13: what was paid for these winning tickets */
+  purchased: string;
   amount: string;
 }
 
@@ -139,8 +143,11 @@ export async function whoWouldWin(kind: DrawKind, drawId: number, value: string 
   }
   rows.sort((a, b) => legacyMoney(b.winnings).comparedTo(legacyMoney(a.winnings)) || a.key.localeCompare(b.key));
 
-  const agents = new Map<string, WouldWinAgent & { people: Set<string>; shopSet: Set<string>; total: Money }>();
-  const shops = new Map<string, WouldWinShop & { total: Money }>();
+  const agents = new Map<
+    string,
+    WouldWinAgent & { people: Set<string>; shopSet: Set<string>; total: Money; paid: Money }
+  >();
+  const shops = new Map<string, WouldWinShop & { total: Money; paid: Money }>();
   for (const r of rows) {
     const key = r.agentCode ?? r.agentName ?? '';
     const a = agents.get(key) ?? {
@@ -151,14 +158,17 @@ export async function whoWouldWin(kind: DrawKind, drawId: number, value: string 
       shops: 0,
       lines: 0,
       tickets: 0,
+      purchased: '0.00',
       amount: '0.00',
       people: new Set<string>(),
       shopSet: new Set<string>(),
       total: legacyMoney(0),
+      paid: legacyMoney(0),
     };
     a.lines += 1;
     a.tickets += r.count;
     a.total = a.total.plus(legacyMoney(r.winnings));
+    a.paid = a.paid.plus(legacyMoney(r.lineTotal));
     if (r.source === 'customer') a.people.add(String(r.customerId ?? r.buyerMobile ?? r.key));
     else a.shopSet.add(String(r.shopCode ?? r.key));
     agents.set(key, a);
@@ -172,30 +182,39 @@ export async function whoWouldWin(kind: DrawKind, drawId: number, value: string 
         agentCode: r.agentCode,
         lines: 0,
         tickets: 0,
+        purchased: '0.00',
         amount: '0.00',
         total: legacyMoney(0),
+        paid: legacyMoney(0),
       };
       sh.lines += 1;
       sh.tickets += r.count;
       sh.total = sh.total.plus(legacyMoney(r.winnings));
+      sh.paid = sh.paid.plus(legacyMoney(r.lineTotal));
       shops.set(sk, sh);
     }
   }
   const byAmount = (a: { total: Money }, b: { total: Money }) => b.total.comparedTo(a.total);
-  const byAgent: WouldWinAgent[] = [...agents.values()].sort(byAmount).map(({ people, shopSet, total, ...a }) => ({
-    ...a,
-    customers: people.size,
-    shops: shopSet.size,
-    amount: total.toFixed(2),
-  }));
-  const byShop: WouldWinShop[] = [...shops.values()].sort(byAmount).map(({ total, ...sh }) => ({
+  const byAgent: WouldWinAgent[] = [...agents.values()]
+    .sort(byAmount)
+    .map(({ people, shopSet, total, paid, ...a }) => ({
+      ...a,
+      customers: people.size,
+      shops: shopSet.size,
+      purchased: paid.toFixed(2),
+      amount: total.toFixed(2),
+    }));
+  const byShop: WouldWinShop[] = [...shops.values()].sort(byAmount).map(({ total, paid, ...sh }) => ({
     ...sh,
+    purchased: paid.toFixed(2),
     amount: total.toFixed(2),
   }));
   const customerRows = rows.filter((r) => r.source === 'customer');
   const shopRows = rows.filter((r) => r.source === 'shop');
   const amountOf = (list: AllTicketRow[]) =>
     list.reduce((m, r) => m.plus(legacyMoney(r.winnings)), legacyMoney(0)).toFixed(2);
+  const paidOf = (list: AllTicketRow[]) =>
+    list.reduce((m, r) => m.plus(legacyMoney(r.lineTotal)), legacyMoney(0)).toFixed(2);
   return {
     drawId,
     value: stored,
@@ -203,9 +222,10 @@ export async function whoWouldWin(kind: DrawKind, drawId: number, value: string 
     customers: {
       lines: customerRows.length,
       people: new Set(customerRows.map((r) => String(r.customerId ?? r.key))).size,
+      purchased: paidOf(customerRows),
       amount: amountOf(customerRows),
     },
-    shops: { lines: shopRows.length, shops: byShop.length, amount: amountOf(shopRows) },
+    shops: { lines: shopRows.length, shops: byShop.length, purchased: paidOf(shopRows), amount: amountOf(shopRows) },
     byAgent,
     byShop,
     rows,
