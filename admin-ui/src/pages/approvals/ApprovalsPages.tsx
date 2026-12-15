@@ -756,6 +756,8 @@ interface HistoryEvent {
   account: string | null;
   decidedBy: string | null;
   decidedAt: string | null;
+  /** owner 2026-12-14: payment note of a withdrawal (method and reference) */
+  note?: string | null;
 }
 
 /** Approvals plan §3 (W3): everything that happened to the account, newest first, with who decided. */
@@ -781,6 +783,7 @@ export function CustomerHistory({ id }: { id: number }) {
               <span>
                 {e.title} <Tag>{e.status}</Tag>
                 {e.account ? <div className="muted text-xs">{e.account}</div> : null}
+                {e.note ? <div className="text-xs">Payment note: {e.note}</div> : null}
               </span>
             ),
           },

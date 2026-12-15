@@ -1,5 +1,6 @@
 import { DeleteOutlined, EditOutlined, PlusOutlined, QrcodeOutlined, UploadOutlined } from '@ant-design/icons';
 import {
+  Alert,
   Button,
   Card,
   Empty,
@@ -24,7 +25,7 @@ import { del, patch, useApi, useApiMutation } from '../../api/hooks';
 import { FormModal, PageHeader } from '../../components/common';
 import { useConfirm } from '../../components/useConfirm';
 import { useAuth } from '../../auth/AuthProvider';
-import { money } from '../../lib/format';
+import { dateTime, money } from '../../lib/format';
 
 /** Deposits waiting for approval on this account, and whether approving them all would pass the limit. */
 function PendingLine({ a }: { a: UpiAccount }) {
@@ -60,6 +61,34 @@ interface UpiAccount {
   /** deposits waiting for approval (owner 2026-12-08); not counted until approved */
   pendingCount: number;
   pendingAmount: string;
+  /** what new deposits may still add (limit less approved and waiting) */
+  availableForNew: string;
+  /** whether customers are sent to this account, and why not */
+  status: 'receiving' | 'disabled' | 'limit_reached' | 'limit_reserved';
+  statusReason: string;
+  disabledBy: string | null;
+  disabledAt: string | null;
+}
+
+const STATUS_TAG: Record<UpiAccount['status'], { color: string; label: string }> = {
+  receiving: { color: 'success', label: 'Receiving' },
+  disabled: { color: 'default', label: 'Disabled' },
+  limit_reached: { color: 'error', label: 'Daily limit reached' },
+  limit_reserved: { color: 'warning', label: 'Full with waiting deposits' },
+};
+
+/** Status tag of an account, with the reason it is not given to customers. */
+function StatusTag({ a }: { a: UpiAccount }) {
+  const tag = STATUS_TAG[a.status] ?? STATUS_TAG.disabled;
+  const who =
+    a.status === 'disabled' && a.disabledAt
+      ? ` Switched off${a.disabledBy ? ` by ${a.disabledBy}` : ''} on ${dateTime(a.disabledAt)}.`
+      : '';
+  return (
+    <Tooltip title={`${a.statusReason}${who}`}>
+      <Tag color={tag.color}>{tag.label}</Tag>
+    </Tooltip>
+  );
 }
 
 /** The time slots of the API (PHP values): a customer is shown the account of the current slot. */
@@ -134,11 +163,14 @@ export function UpiAccountsPage() {
   const rows = [...(accounts.data?.data ?? [])].sort((a, b) => SLOTS.indexOf(a.timeSlot) - SLOTS.indexOf(b.timeSlot));
   const covered = new Set(rows.map((r) => r.timeSlot));
   const missing = SLOTS.filter((s) => !covered.has(s));
+  const receivingSlots = new Set(rows.filter((r) => r.status === 'receiving').map((r) => r.timeSlot));
+  const blocked = SLOTS.filter((s) => covered.has(s) && !receivingSlots.has(s));
+  const noneReceiving = rows.length > 0 && receivingSlots.size === 0;
 
   return (
     <>
       <PageHeader
-        description="Customers see an enabled account for the current time slot. Each account accepts approved deposits up to its daily limit (₹1,00,000 unless changed with Edit); raise the limit or enable another account when it is reached."
+        description="Customers see an enabled account for the current time slot. Each account takes deposits up to its daily limit (₹1,00,000 unless changed with Edit). When approved and waiting deposits fill an account, new customers are sent to another enabled account automatically, of the same slot first; the waiting deposits can still be approved."
         actions={
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>
             New UPI account
@@ -152,6 +184,30 @@ export function UpiAccountsPage() {
             <Tag key={s}>{s}</Tag>
           ))}
         </Card>
+      ) : null}
+      {noneReceiving ? (
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 16 }}
+          title="No account can take new deposits right now"
+          description="Every account is switched off or full for today, so customers cannot add money. Enable an account or raise a daily limit."
+        />
+      ) : blocked.length ? (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          title="Some slots have no account taking deposits"
+          description={
+            <>
+              Customers in these slots are sent to an account of another slot until one is enabled or a limit is raised:{' '}
+              {blocked.map((s) => (
+                <Tag key={s}>{s}</Tag>
+              ))}
+            </>
+          }
+        />
       ) : null}
       {accounts.isLoading ? (
         <Card className="panel-card" variant="borderless">
@@ -181,11 +237,7 @@ export function UpiAccountsPage() {
                     Today <b className="tabular">{money(a.acceptedToday)}</b> of{' '}
                     <span className="tabular">{money(a.dailyLimit)}</span>
                   </span>
-                  {a.limitReached ? (
-                    <Tag color="error">Daily limit reached</Tag>
-                  ) : (
-                    <Tag color={a.enabled ? 'success' : 'default'}>{a.enabled ? 'Enabled' : 'Disabled'}</Tag>
-                  )}
+                  <StatusTag a={a} />
                 </div>
                 <Progress
                   percent={Math.min(
@@ -202,6 +254,18 @@ export function UpiAccountsPage() {
                   aria-label="Share of the daily limit used today, and what waiting deposits would add"
                 />
                 <PendingLine a={a} />
+                {a.status === 'receiving' ? (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    New deposits may add <span className="tabular">{money(a.availableForNew)}</span> more today
+                  </Typography.Text>
+                ) : (
+                  <Typography.Text type={a.status === 'disabled' ? 'secondary' : 'warning'} style={{ fontSize: 12 }}>
+                    {a.statusReason}
+                    {a.status === 'disabled' && a.disabledAt
+                      ? ` Switched off${a.disabledBy ? ` by ${a.disabledBy}` : ''} on ${dateTime(a.disabledAt)}.`
+                      : ''}
+                  </Typography.Text>
+                )}
               </div>
               <div className="upi-actions">
                 {isSuperAdmin ? (

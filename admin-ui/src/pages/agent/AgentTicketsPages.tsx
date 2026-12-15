@@ -9,7 +9,7 @@ import { useApi } from '../../api/hooks';
 import { BrandSelect, fromDate, PageHeader } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { messageOf } from '../../lib/errors';
-import { count, date, dateTime, money, time } from '../../lib/format';
+import { count, date, dateTime, money, time, todayRange } from '../../lib/format';
 import type { Customer } from '../customers/CustomersPage';
 import { PAGE_SIZE, PAGE_SIZE_OPTIONS, clientPaging } from '../../components/paging';
 
@@ -119,7 +119,7 @@ export function MyTicketsPage() {
   const [params] = useSearchParams();
   const initialUser = Number(params.get('userId')) || undefined;
   const [game, setGame] = useState<Game>('digits');
-  const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(29, 'day'), dayjs()]);
+  const [range, setRange] = useState<[Dayjs, Dayjs]>(todayRange);
   const [userId, setUserId] = useState<number | undefined>(initialUser);
   const [subCategoryId, setSub] = useState<number | undefined>();
   const [status, setStatus] = useState<Status | undefined>();
@@ -292,7 +292,7 @@ export function MyTicketsPage() {
 export function MyBuyersPage() {
   const navigate = useNavigate();
   const [game, setGame] = useState<Game | 'all'>('all');
-  const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(29, 'day'), dayjs()]);
+  const [range, setRange] = useState<[Dayjs, Dayjs]>(todayRange);
   const filter = { game, from: fromDate(range[0]), to: fromDate(range[1]) };
   const report = useApi<{
     rows: BuyerRow[];

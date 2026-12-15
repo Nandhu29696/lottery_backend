@@ -5,6 +5,7 @@ import { jobRunsRepository } from '../db/repositories/system.repository.js';
 import { logActivity } from '../logging/activity.js';
 import { loggers } from '../logging/logger.js';
 import { metrics } from '../observability/metrics.js';
+import { autoDeclareDue, type AutoDeclareReport } from '../modules/results/auto-results.service.js';
 import { JOBS, JOB_NAMES, type JobDefinition, type JobMode, type JobName } from './definitions.js';
 
 /**
@@ -16,6 +17,7 @@ import { JOBS, JOB_NAMES, type JobDefinition, type JobMode, type JobName } from 
  * worker that was down at the scheduled minute catches up when it comes back.
  * A failed run is retried every RETRY_MINUTES while inside the grace window; a run
  * left "running" by a crashed process is taken over after STALE_MINUTES.
+ * Every tick also declares the due draws of lotteries with automatic results on.
  */
 
 const log = loggers.job;
@@ -137,7 +139,26 @@ export class Scheduler {
         log.error({ err: error, job: job.name }, 'could not claim job run');
       }
     }
+    await this.autoResults();
     return reports;
+  }
+
+  /**
+   * Owner 2026-12-14: results of the lotteries with automatic results on, once
+   * sales have closed and the draw time has passed (opt-in per lottery by a super
+   * admin, server-drawn lotteries only; see auto-results.service.ts).
+   */
+  async autoResults(): Promise<AutoDeclareReport[]> {
+    try {
+      const reports = await autoDeclareDue();
+      for (const r of reports) {
+        log[r.status === 'declared' ? 'info' : 'warn']({ ...r }, `automatic result ${r.status}`);
+      }
+      return reports;
+    } catch (error) {
+      log.error({ err: error }, 'automatic results check failed');
+      return [];
+    }
   }
 
   /** Stops ticking and waits for a running job to finish. */

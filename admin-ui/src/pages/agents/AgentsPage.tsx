@@ -32,7 +32,7 @@ import { ErrorAlert } from '../../components/ErrorAlert';
 import { useConfirm } from '../../components/useConfirm';
 import { count, date, money } from '../../lib/format';
 import type { Customer } from '../customers/CustomersPage';
-import { AmountInput, type PriceTable } from '../games/PriceTablesPage';
+import { AmountInput, PriceComparison, type PriceTable } from '../games/PriceTablesPage';
 import { clientPaging } from '../../components/paging';
 
 interface Agent {
@@ -94,6 +94,12 @@ function DigitRuleModal(props: {
     subCategoryId: subCategoryId ?? undefined,
   });
   const table = tables.data?.data[0];
+  // owner 2026-12-14: the admin price next to the agent's customer price, so the two are not confused
+  const adminTables = useApi<PriceTable[]>(subCategoryId ? '/admin/price-tables' : null, {
+    agentId: 0,
+    subCategoryId: subCategoryId ?? undefined,
+  });
+  const adminTable = adminTables.data?.data[0];
   const save = useApiMutation(
     (body: Record<string, unknown>) =>
       api(`/admin/agents/${props.agentId}/commissions/digits/${subCategoryId}`, { method: 'PUT', body }),
@@ -201,8 +207,18 @@ function DigitRuleModal(props: {
           ) : null}
           <Typography.Paragraph type="secondary">
             Ticket commission is paid on every ticket sold; win commission is taken from a winning ticket’s prize (as in
-            PHP).
+            PHP). These are the agent’s earnings, not prices: what customers pay is set under Ticket prices.
           </Typography.Paragraph>
+          {table ? (
+            <div style={{ marginBottom: 16 }}>
+              <Typography.Text strong>Prices of this lottery</Typography.Text>
+              <PriceComparison customer={table} admin={adminTable} />
+            </div>
+          ) : subCategoryId && !tables.isLoading ? (
+            <Typography.Paragraph type="warning">
+              This agent has no customer prices of their own for this lottery: their customers pay the admin prices.
+            </Typography.Paragraph>
+          ) : null}
           <Row gutter={12}>
             {(
               [

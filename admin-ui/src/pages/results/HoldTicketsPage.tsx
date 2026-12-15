@@ -81,6 +81,16 @@ interface HoldTickets {
 
 type View = 'held' | 'extra' | 'sold';
 
+/** Owner 2026-12-14: holds and held tickets are kept apart per game group. */
+type HoldGroup = '1D' | '2D' | '3D4D';
+const GROUP_LABEL: Record<HoldGroup, string> = { '1D': '1D', '2D': '2D', '3D4D': '3D / 4D' };
+const groupOf = (game: HoldSection['game']): HoldGroup => (game === '3D' || game === '4D' ? '3D4D' : game);
+const GROUP_POSITIONS: Record<HoldGroup, string> = {
+  '1D': 'A, B and C',
+  '2D': 'AB, BC and AC',
+  '3D4D': 'every 3D (ABC) and 4D (ABCD) tier',
+};
+
 /**
  * Height for the board card so it reaches the bottom of the screen (the grids stretch to fill
  * it). Narrow screens (1100 px or less) keep the normal page height and stack the boxes.
@@ -112,6 +122,8 @@ export function HoldTicketsPage() {
   const [editing, setEditing] = useState<{ position: string; section: HoldSection } | null>(null);
   const [picked, setPicked] = useState<Pick | null>(null);
   const [holdingAll, setHoldingAll] = useState(false);
+  // owner 2026-12-14: show and hold one game group at a time (or all, to look only)
+  const [game, setGame] = useState<HoldGroup | 'all'>('all');
   const data = useApi<HoldTickets>(
     '/admin/hold-tickets',
     { subCategoryId: lottery, drawId },
@@ -121,14 +133,20 @@ export function HoldTicketsPage() {
     (v: { position: string; typeId: number | null; count: number }) => put(`/admin/draws/${draw!.id}/holds`, v),
     { refresh: ['/admin/hold-tickets', '/admin/draws/'], done: (r) => (r.status === 200 ? 'Hold saved' : 'Saved') },
   );
-  // owner 2026-12-13: one hold for every position and tier of the draw
-  const holdAll = useApiMutation((v: { count: number }) => put(`/admin/draws/${draw!.id}/holds/all`, v), {
-    refresh: ['/admin/hold-tickets', '/admin/draws/'],
-    done: (r) => {
-      const n = (r.data as { count?: number } | undefined)?.count ?? 0;
-      return n === 0 ? 'All position holds removed' : `Hold ${n} set on every position`;
+  // one hold for every position of ONE game group of the draw (owner 2026-12-14: never across groups)
+  const holdAll = useApiMutation(
+    (v: { count: number; game: HoldGroup }) => put(`/admin/draws/${draw!.id}/holds/all`, v),
+    {
+      refresh: ['/admin/hold-tickets', '/admin/draws/'],
+      done: (r) => {
+        const d = r.data as { count?: number; group?: HoldGroup } | undefined;
+        const label = d?.group ? GROUP_LABEL[d.group] : '';
+        return (d?.count ?? 0) === 0
+          ? `${label} position holds removed`
+          : `Hold ${d?.count} set on every ${label} position`;
+      },
     },
-  });
+  );
   const numberHold = useApiMutation(
     (v: { position: string; typeId: number | null; number: string; count: number | null }) =>
       put(`/admin/draws/${draw!.id}/number-holds`, v),
@@ -146,7 +164,18 @@ export function HoldTicketsPage() {
     download(`/admin/draws/${draw!.id}/${file}.csv`, undefined, fallback).catch((e: unknown) =>
       message.error(messageOf(e)),
     );
-  const sections = result?.sections ?? [];
+  const allSections = result?.sections ?? [];
+  const sections = game === 'all' ? allSections : allSections.filter((x) => groupOf(x.game) === game);
+  const groupTotals = sections.reduce(
+    (t, x) => {
+      const n = sectionTotals(x);
+      return { sold: t.sold + n.sold, extra: t.extra + n.extra };
+    },
+    { sold: 0, extra: 0 },
+  );
+  const numberHolds = (result?.numberHolds ?? []).filter(
+    (h) => game === 'all' || sections.some((x) => x.positions.includes(h.position) && x.typeId === h.typeId),
+  );
   const [boardRef, boardHeight] = useFillHeight();
 
   return (
@@ -161,6 +190,17 @@ export function HoldTicketsPage() {
                 { value: 'held', label: 'Held' },
                 { value: 'extra', label: 'Extra' },
                 { value: 'sold', label: 'Sold' },
+              ]}
+            />
+            <Segmented
+              aria-label="Game"
+              value={game}
+              onChange={(v) => setGame(v as HoldGroup | 'all')}
+              options={[
+                { value: 'all', label: 'All games' },
+                { value: '1D', label: '1D' },
+                { value: '2D', label: '2D' },
+                { value: '3D4D', label: '3D / 4D' },
               ]}
             />
             <Select
@@ -201,8 +241,8 @@ export function HoldTicketsPage() {
               Extra Tickets
             </Button>
             {canHold ? (
-              <Button disabled={!draw || !sections.length} onClick={() => setHoldingAll(true)}>
-                Hold all
+              <Button disabled={!draw || !allSections.length} onClick={() => setHoldingAll(true)}>
+                {game === 'all' ? 'Hold all…' : `Hold all ${GROUP_LABEL[game]}`}
               </Button>
             ) : null}
           </Space>
@@ -216,6 +256,11 @@ export function HoldTicketsPage() {
         </Card>
       ) : null}
 
+      {draw && allSections.length && !sections.length ? (
+        <Card className="panel-card" variant="borderless">
+          <Empty description={`No ${game === 'all' ? '' : GROUP_LABEL[game]} positions in this lottery`} />
+        </Card>
+      ) : null}
       {draw && sections.length ? (
         <Card
           ref={boardRef}
@@ -237,7 +282,7 @@ export function HoldTicketsPage() {
             </span>
             <span className="hold-summary">
               <NumberHoldList
-                holds={result?.numberHolds ?? []}
+                holds={numberHolds}
                 canHold={canHold}
                 small
                 onOpen={(h) => {
@@ -248,7 +293,9 @@ export function HoldTicketsPage() {
                   void numberHold.mutateAsync({ position: h.position, typeId: h.typeId, number: h.number, count: null })
                 }
               />
-              <b>{count(result?.totalTickets ?? 0)}</b> tickets sold · <b>{count(result?.totalExtra ?? 0)}</b> extra
+              {game === 'all' ? null : <Tag>{GROUP_LABEL[game]}</Tag>}
+              <b>{count(game === 'all' ? (result?.totalTickets ?? 0) : groupTotals.sold)}</b> tickets sold ·{' '}
+              <b>{count(game === 'all' ? (result?.totalExtra ?? 0) : groupTotals.extra)}</b> extra
             </span>
           </div>
           <HoldBoard
@@ -284,22 +331,51 @@ export function HoldTicketsPage() {
         )}
       </FormModal>
 
-      <FormModal<{ count: number }>
+      <FormModal<{ game: HoldGroup; count: number }>
         open={holdingAll}
-        title="Hold all positions"
-        okText="Save for all"
+        title="Hold all positions of one game"
+        okText="Save hold"
+        initialValues={game === 'all' ? undefined : { game }}
         onClose={() => setHoldingAll(false)}
-        onSubmit={(v) => holdAll.mutateAsync({ count: v.count })}
+        onSubmit={async (v) => {
+          const r = await holdAll.mutateAsync({ count: v.count, game: v.game });
+          setGame(v.game);
+          return r;
+        }}
       >
-        {() => (
-          <Form.Item
-            name="count"
-            label="Tickets kept per number"
-            extra="Sets this hold on every position of this draw: 1D A, B, C · 2D AB, BC, AC · every 3D and 4D tier. Numbers with their own hold keep it. 0 removes all position holds."
-            rules={[{ required: true }]}
-          >
-            <InputNumber min={0} style={{ width: 200 }} autoFocus />
-          </Form.Item>
+        {(form) => (
+          <>
+            <Form.Item
+              name="game"
+              label="Game"
+              rules={[{ required: true, message: 'Choose the game to hold' }]}
+              extra="Only this game changes; the holds of the other games are kept."
+            >
+              <Segmented
+                block
+                options={(['1D', '2D', '3D4D'] as HoldGroup[]).map((g) => ({ value: g, label: GROUP_LABEL[g] }))}
+              />
+            </Form.Item>
+            <Form.Item noStyle shouldUpdate={(a, b) => a.game !== b.game}>
+              {() => {
+                const g = form.getFieldValue('game') as HoldGroup | undefined;
+                return (
+                  <Form.Item
+                    name="count"
+                    label="Tickets kept per number"
+                    extra={
+                      g
+                        ? `Sets this hold on ${GROUP_POSITIONS[g]} of this draw. Numbers with their own hold keep it. 0 removes the ${GROUP_LABEL[g]} position holds.`
+                        : 'Choose the game first.'
+                    }
+                    rules={[{ required: true }]}
+                  >
+                    <InputNumber min={0} style={{ width: 200 }} disabled={!g} />
+                  </Form.Item>
+                );
+              }}
+            </Form.Item>
+          </>
         )}
       </FormModal>
 

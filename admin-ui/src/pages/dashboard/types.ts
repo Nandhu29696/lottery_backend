@@ -30,6 +30,8 @@ export interface TodayDraw {
 }
 
 export interface AdminDashboard {
+  /** India date the "today" figures are for (YYYY-MM-DD) */
+  date?: string;
   operations?: {
     customers: number;
     digitDraws: { today: number; awaitingResult: number };
@@ -62,6 +64,20 @@ export interface AdminDashboard {
     }[];
   };
   trend?: Trend;
+  /** owner 2026-12-14: customers with no activity for more than `days` days */
+  inactiveCustomers?: {
+    days: number;
+    count: number;
+    latest: {
+      id: number;
+      name: string;
+      mobile: string;
+      agentName: string | null;
+      lastActivityAt: string | null;
+      lastActivity: string | null;
+      daysInactive: number | null;
+    }[];
+  };
 }
 
 export interface AgentDashboard {

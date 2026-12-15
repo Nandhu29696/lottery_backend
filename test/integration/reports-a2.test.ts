@@ -131,9 +131,10 @@ describe.skipIf(!database.ok)('Phase A2: account reports, agent transactions, au
       created_at: '2001-02-01 09:00:00',
     });
     await db('digits_prizeselection').insert([
-      digitLine(ids.a, '1D', 'A', '5', 2, '20.00', '0'), // no agent (NULL)
+      // `amount` is the price of ONE ticket, as orders store it; sales = count × amount
+      digitLine(ids.a, '1D', 'A', '5', 2, '10.00', '0'), // no agent (NULL)
       digitLine(ids.b, '1D', 'A', '5', 1, '10.00', '100.00'), // no agent (0) — same group as A
-      digitLine(ids.c, '2D', 'AB', '12', 3, '30.00', '0'), // agent 12
+      digitLine(ids.c, '2D', 'AB', '12', 3, '10.00', '0'), // agent 12
     ]);
     await db('kubera_prizeselection').insert({
       user_id: ids.c,
@@ -316,6 +317,13 @@ describe.skipIf(!database.ok)('Phase A2: account reports, agent transactions, au
     const pay = await api(`/admin/reports/payments?${range}&game=digits&view=customer`);
     const c = pay.body.data.rows.find((r: { userId: number }) => r.userId === ids.c);
     expect(c).toMatchObject({ customerName: 'A2 Agent Twelve', sales: '30.00', allGamesSales: '70.00' }); // 30 digits + 40 Kubera
+    // owner 2026-12-14: each customer row names the customer's agent (users.agent_id), or none
+    const agent12 = await db('agents').where('id', 12).first();
+    expect(c).toMatchObject({ agentId: agent12 ? 12 : null, agentName: agent12?.name ?? null });
+    const noAgent = pay.body.data.rows.find((r: { userId: number }) => r.userId === ids.a);
+    expect(noAgent).toMatchObject({ agentId: null, agentName: null });
+    const payCsv = await api(`/admin/reports/payments?${range}&game=digits&view=customer&format=csv`);
+    expect(payCsv.text).toContain('A2 Agent Twelve'); // the customer, not the agent, names the CSV row
 
     const accounts = await api(`/admin/reports/accounts?${range}&game=digits&view=agent`);
     const admin = accounts.body.data.rows.find((r: { agentId: number }) => r.agentId === 0);
@@ -346,7 +354,34 @@ describe.skipIf(!database.ok)('Phase A2: account reports, agent transactions, au
     const csv = await api(`/admin/reports/digit-history?${range}&format=csv`);
     expect(csv.status).toBe(200);
     expect(csv.headers['content-type']).toContain('text/csv');
-    expect(csv.text.split('\r\n')[0]).toBe('Agent id,Agent,Count,Sales,Winnings,Balance');
+    // owner 2026-12-14: the PHP export layout (title line, PHP headings, S. No first)
+    expect(csv.text.split('\r\n').slice(0, 2)).toEqual([
+      `Digit_History_All_${DATE} to ${DATE}`,
+      'S. No,Agent Name,Total Count,Total Sales Amount,Total Winning Amount',
+    ]);
+    expect(csv.headers['content-disposition']).toContain(`Digit_History_All_${DATE} to ${DATE}.csv`);
+
+    const tickets = (await api(`/admin/reports/digit-tickets?${range}&format=csv`)).text.split('\r\n');
+    expect(tickets[0]).toBe(`Digits_Tickets_All_${DATE} to ${DATE}`);
+    expect(tickets[1]).toBe(
+      'S. No,Sub Category,Draw Date,Game ID,Start Time,End Time,Draw Time,Selected Position,Type Name,Number,Count,Price,Amount,Winning Amount',
+    );
+    // dates DD-MM-YYYY and times hh:mm AM/PM, as PHP
+    if (tickets[2]) expect(tickets[2]).toMatch(/^1,[^,]*,\d{2}-\d{2}-\d{4},\d+,\d{2}:\d{2} [AP]M,/);
+
+    const accounts = (await api(`/admin/reports/accounts?${range}&game=digits&format=csv`)).text.split('\r\n');
+    expect(accounts.slice(0, 2)).toEqual([
+      `Accounts_${DATE}_to_${DATE}`,
+      'S. No,Agent Name,Type Name,Count,Sales Amount,Winning Amount,Balance',
+    ]);
+    expect(accounts.at(-2)).toMatch(/^,GRAND TOTAL,,\d+,/);
+
+    const payments = (await api(`/admin/reports/payments?${range}&game=digits&format=csv`)).text.split('\r\n');
+    expect(payments[1]).toBe('S. No,Agent/User Name,Total Sales,Count,Sales Amount,Winning Amount,Balance');
+
+    const gameWise = (await api(`/admin/reports/game-wise?${range}&game=digits&breakdown=true&format=csv`)).text;
+    expect(gameWise.split('\r\n')[0]).toBe(`Game_wise_accounts_All_${DATE}_to_${DATE}`);
+    expect(gameWise).toContain('GRAND TOTAL');
 
     expect((await api(`/admin/reports/digit-tickets?from=2001-02-02&to=2001-02-01`)).status).toBe(422);
     expect((await api(`/admin/reports/digit-tickets?from=2001-01-01&to=2002-06-01`)).status).toBe(422);

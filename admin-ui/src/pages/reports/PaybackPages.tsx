@@ -6,7 +6,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/hooks';
 import { fromDate, PageHeader } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
-import { count, date, money } from '../../lib/format';
+import { count, date, money, todayRange } from '../../lib/format';
 import { paybackPercent, type PaybackGame, type PaybackStatus } from '../../lib/payback';
 import { PaybackSettingCard } from '../approvals/ApprovalsPages';
 import { STATUS } from '../../theme';
@@ -85,7 +85,7 @@ const GROUP_TITLE: Record<Group, string> = { day: 'Draw date', game: 'Game', lot
 
 /** R4: what the draws actually paid back, and the profit after agent commission. */
 export function PaybackPage() {
-  const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(29, 'day'), dayjs()]);
+  const [range, setRange] = useState<[Dayjs, Dayjs]>(todayRange);
   const [group, setGroup] = useState<Group>('game');
   const report = useApi<Actual>(
     '/admin/payback/actual',
@@ -108,6 +108,7 @@ export function PaybackPage() {
             allowClear={false}
             onChange={(v) => v && v[0] && v[1] && setRange([v[0], v[1]])}
             presets={[
+              { label: 'Today', value: todayRange() },
               { label: 'Last 7 days', value: [dayjs().subtract(6, 'day'), dayjs()] },
               { label: 'Last 30 days', value: [dayjs().subtract(29, 'day'), dayjs()] },
               { label: 'Last 90 days', value: [dayjs().subtract(89, 'day'), dayjs()] },

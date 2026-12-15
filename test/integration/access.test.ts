@@ -507,6 +507,22 @@ describe.skipIf(!database.ok)('Phase A1: roles, permissions and approvals', () =
       .send({ refreshToken: relogin.body.data.refreshToken });
     expect(refresh.status).toBe(401);
 
+    // owner 2026-12-14: an admin may type the new password; it is never echoed back, weak ones are refused
+    const weak = await api('post', `/admin/staff/${ids.both}/reset-password`).send({ password: 'short1' });
+    expect(weak.status).toBe(422);
+    const manual = await api('post', `/admin/staff/${ids.both}/reset-password`).send({ password: 'Chosen12345x' });
+    expect(manual.status).toBe(200);
+    expect(manual.body.data.generatedPassword).toBeUndefined();
+    expect(JSON.stringify(manual.body)).not.toContain('Chosen12345x');
+    const manualLogin = await login(`${PREFIX}both`, 'Chosen12345x');
+    expect(manualLogin.status).toBe(200);
+    expect(manualLogin.body.data.staff.mustChangePassword).toBe(true);
+    // a manager without staff.manage cannot set passwords
+    expect(
+      (await api('post', `/admin/staff/${ids.both}/reset-password`, t.manager).send({ password: 'Chosen12345x' }))
+        .status,
+    ).toBe(403);
+
     expect(
       (await api('post', '/auth/staff/password', t.customer).send({ currentPassword: 'x', newPassword: 'Another123x' }))
         .status,

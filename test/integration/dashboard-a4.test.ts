@@ -79,7 +79,7 @@ describe.skipIf(!database.ok)('Phase A4: role dashboards', () => {
       selected_position: 'A',
       number: '3',
       count: 5,
-      amount: '50.00',
+      amount: '10.00', // price of one ticket; sales = 5 × 10
       winning_amount: '0',
       '3d_id': null,
       '4d_id': null,
@@ -112,6 +112,7 @@ describe.skipIf(!database.ok)('Phase A4: role dashboards', () => {
     const res = await api('/admin/dashboard?days=7');
     expect(res.status).toBe(200);
     const data = res.body.data;
+    expect(data.date).toBe(today()); // owner 2026-12-14: the India date the "today" figures are for
     const draw = data.operations.drawsToday.find((d: { drawId: number }) => d.drawId === ids.draw);
     expect(draw).toMatchObject({ kind: 'digits', drawTime: '23:58:00', tickets: 5, sales: '50.00' });
     expect(['upcoming', 'open', 'closed', 'awaiting_result']).toContain(draw.status);

@@ -85,6 +85,7 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | PATCH | `/admin/kubera-draws/:id` | schedule.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | DELETE | `/admin/kubera-draws/:id` | schedule.manage | ✅ | ✅ | — | ✅ | — | 🔒 | — | — |
 | GET | `/admin/users` | customers.view | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/inactive-customers` | customers.view | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/users.csv` | customers.view | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | GET | `/admin/users/:id` | customers.view | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
 | PATCH | `/admin/users/:id` | customers.edit, customers.wallet | ✅ | ✅ | ✅ | ✅ | — | 🔒 | — | — |
@@ -164,6 +165,7 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | POST | `/admin/shops/:id/restore` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | POST | `/admin/shops/:id/reset-device` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/shop-price-overrides` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
+| GET | `/admin/shop-price-targets` | shops.view, shops.manage, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |
 | PUT | `/admin/shop-price-overrides` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | DELETE | `/admin/shop-price-overrides/:id` | shops.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/shop-reports/summary` | shops.view, reports.finance | ✅ | — | ✅ | ✅ | — | 🔒 | — | — |

@@ -10,7 +10,7 @@ import { PageHeader } from '../../components/common';
 import { count, date, time } from '../../lib/format';
 import type { DrawRow } from '../draws/DrawsPage';
 import { DigitBiddingCard, KuberaBiddingCard } from './Bidding';
-import { DrawPicker, drawState } from './DrawPicker';
+import { DrawPicker, drawState, nowIst } from './DrawPicker';
 import { ResultPanel } from './ResultPanel';
 import { ExposureCard } from './ExposureCard';
 
@@ -21,6 +21,23 @@ type Kind = 'digits' | 'kubera';
  * and a draw, see what was played, hold tickets, then declare — with a payout
  * preview and, for managers, super admin approval.
  */
+/**
+ * Owner 2026-12-14: where a draw stands, so it is clear when a result may be declared:
+ * sales open → sales closed (waiting for the draw time) → result due → declared.
+ */
+type Stage = 'open' | 'closed' | 'due' | 'declared';
+function stageOf(d: DrawRow, now = nowIst()): Stage {
+  if (d.resultDeclared) return 'declared';
+  if (`${d.drawDate} ${d.endTime}` > now) return 'open';
+  return drawState(d, now) === 'due' ? 'due' : 'closed';
+}
+const STAGE: Record<Stage, { color: string; label: (d: DrawRow) => string }> = {
+  open: { color: 'processing', label: (d) => `Sales open until ${time(d.endTime)}` },
+  closed: { color: 'warning', label: (d) => `Sales closed · result after ${time(d.drawTime)}` },
+  due: { color: 'error', label: () => 'Result due' },
+  declared: { color: 'success', label: () => 'Result declared' },
+};
+
 export function ResultsPage({ kind }: { kind: Kind }) {
   const { identity } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -96,12 +113,8 @@ export function ResultsPage({ kind }: { kind: Kind }) {
                     Sales {time(draw.startTime)} – {time(draw.endTime)} · {count(draw.ticketsSold)} tickets
                   </div>
                 </div>
-                <Tag
-                  icon={<TrophyOutlined />}
-                  color={draw.resultDeclared ? 'success' : drawState(draw) === 'due' ? 'error' : 'default'}
-                  className="draw-banner-tag"
-                >
-                  {draw.resultDeclared ? 'Result declared' : drawState(draw) === 'due' ? 'Result due' : 'Not drawn yet'}
+                <Tag icon={<TrophyOutlined />} color={STAGE[stageOf(draw)].color} className="draw-banner-tag">
+                  {STAGE[stageOf(draw)].label(draw)}
                 </Tag>
               </section>
               <ResultPanel kind={kind} drawId={draw.id} drawAt={`${draw.drawDate} ${draw.drawTime}`} />

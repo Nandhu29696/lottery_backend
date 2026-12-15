@@ -27,6 +27,15 @@ import {
 import { can } from '../access/access.service.js';
 import { allTickets } from './all-tickets.service.js';
 import { toCsv } from './reports.service.js';
+import {
+  accountsCsv,
+  filterLabel,
+  gameWiseCsv,
+  historyCsv,
+  paymentsCsv,
+  ticketsCsv,
+  type CsvFile,
+} from './report-csv.js';
 
 /**
  * /api/v1/admin/reports — the PHP "Accounts" menu (phase A2). Filters as in PHP:
@@ -144,11 +153,13 @@ const ticketCsvRow = (r: TicketCsvLine) => [
   r.at,
 ];
 
-const amountColumns = ['count', 'sales', 'winnings', 'balance'] as const;
-const amounts = (r: Record<string, unknown>) => amountColumns.map((c) => r[c] as string | number);
-
 function sendCsv(res: Response, name: string, header: string[], rows: (string | number | null)[][]) {
-  res.status(200).type('text/csv; charset=utf-8').attachment(`${name}.csv`).send(toCsv(header, rows));
+  sendFile(res, { fileName: `${name}.csv`, csv: toCsv(header, rows) });
+}
+
+/** A report CSV in the PHP export layout (report-csv.ts). */
+function sendFile(res: Response, file: CsvFile) {
+  res.status(200).type('text/csv; charset=utf-8').attachment(file.fileName).send(file.csv);
 }
 
 const drawTimesQuery = z.object({
@@ -268,35 +279,7 @@ for (const kind of ['digits', 'kubera'] as const) {
     const filter = checkedFilter(query);
     if (query.format === 'csv') {
       const { rows } = await ticketReport(kind, filter, null);
-      return sendCsv(
-        res,
-        `${name}_tickets_${filter.from}_${filter.to}`,
-        [
-          'Draw',
-          'Lottery',
-          'Draw date',
-          'Draw time',
-          'Position',
-          'Number',
-          ...(kind === 'digits' ? ['Type', 'Tier'] : []),
-          'Count',
-          'Sales',
-          'Winnings',
-          'Balance',
-        ],
-        rows.map((r) => [
-          r.drawId,
-          r.category,
-          r.drawDate,
-          r.drawTime,
-          r.position,
-          r.number,
-          ...(kind === 'digits'
-            ? [(r as { gameType?: string }).gameType ?? '', (r as { tierName?: string | null }).tierName ?? '']
-            : []),
-          ...amounts(r),
-        ]),
-      );
+      return sendFile(res, ticketsCsv(kind, await filterLabel(filter), filter, rows));
     }
     const { rows, totals, meta } = await ticketReport(kind, filter, query);
     sendOk(res, { rows, totals }, meta);
@@ -387,86 +370,43 @@ for (const kind of ['digits', 'kubera'] as const) {
 
   accountsReportsRouter.get(`/admin/reports/${name}-history`, async (req, res) => {
     const query = validate(filterQuery, req.query);
-    const report = await agentHistory(kind, checkedFilter(query));
+    const filter = checkedFilter(query);
+    const report = await agentHistory(kind, filter);
     if (query.format === 'csv') {
-      return sendCsv(
-        res,
-        `${name}_history_${query.from}_${query.to}`,
-        ['Agent id', 'Agent', 'Count', 'Sales', 'Winnings', 'Balance'],
-        report.rows.map((r) => [r.agentId, r.agentName, ...amounts(r)]),
-      );
+      return sendFile(res, historyCsv(kind, await filterLabel(filter), filter, report.rows));
     }
     sendOk(res, report);
   });
 }
 
-const groupColumns = (view: 'agent' | 'customer') =>
-  view === 'agent' ? ['Agent id', 'Agent'] : ['Customer id', 'Customer', 'Mobile'];
-const groupCells = (r: Record<string, unknown>, view: 'agent' | 'customer') =>
-  (view === 'agent' ? [r.agentId, r.agentName] : [r.userId, r.customerName, r.customerMobile]) as (
-    string | number | null
-  )[];
-
 accountsReportsRouter.get('/admin/reports/payments', async (req, res) => {
   const query = validate(groupedQuery, req.query);
-  const report = await paymentsReport(query.game as Game, checkedFilter(query), query.view);
+  const filter = checkedFilter(query);
+  const report = await paymentsReport(query.game as Game, filter, query.view);
   if (query.format === 'csv') {
-    return sendCsv(
-      res,
-      `${query.game}_payments_${query.view}_${query.from}_${query.to}`,
-      [...groupColumns(query.view), 'Count', 'Sales', 'Winnings', 'Balance', 'Sales of all games'],
-      report.rows.map((r) => [...groupCells(r, query.view), ...amounts(r), r.allGamesSales]),
-    );
+    return sendFile(res, paymentsCsv(await filterLabel(filter), filter, report.rows));
   }
   sendOk(res, report);
 });
 
 accountsReportsRouter.get('/admin/reports/accounts', async (req, res) => {
   const query = validate(groupedQuery, req.query);
-  const report = await accountsReport(query.game as Game, checkedFilter(query), query.view);
+  const filter = checkedFilter(query);
+  const report = await accountsReport(query.game as Game, filter, query.view);
   if (query.format === 'csv') {
-    // one line per group and breakdown part (the group's own figures on its first line)
-    const lines: (string | number | null)[][] = [];
-    for (const r of report.rows) {
-      for (const part of r.breakdown.length ? r.breakdown : [null]) {
-        lines.push([
-          ...groupCells(r, query.view),
-          ...amounts(r),
-          part ? ((part.position ?? part.tierName ?? part.gameType) as string) : '',
-          ...(part ? amounts(part) : ['', '', '', '']),
-        ]);
-      }
-    }
-    return sendCsv(
-      res,
-      `${query.game}_accounts_${query.view}_${query.from}_${query.to}`,
-      [
-        ...groupColumns(query.view),
-        'Count',
-        'Sales',
-        'Winnings',
-        'Balance',
-        query.game === 'digits' ? 'Type / tier' : 'Position',
-        'Part count',
-        'Part sales',
-        'Part winnings',
-        'Part balance',
-      ],
-      lines,
-    );
+    return sendFile(res, accountsCsv(query.game as Game, query.view, filter, report.rows));
   }
   sendOk(res, report);
 });
 
 accountsReportsRouter.get('/admin/reports/game-wise', async (req, res) => {
   const query = validate(gameWiseQuery, req.query);
-  const report = await gameWiseReport(query.game as Game, checkedFilter(query), query.breakdown);
+  const filter = checkedFilter(query);
+  const report = await gameWiseReport(query.game as Game, filter, query.breakdown);
   if (query.format === 'csv') {
-    return sendCsv(
+    return sendFile(
       res,
-      `${query.game}_game_wise_${query.from}_${query.to}`,
-      ['Lottery id', 'Lottery', 'Draw time', 'Count', 'Sales', 'Winnings', 'Balance'],
-      report.rows.map((r) => [r.subCategoryId, r.category, r.drawTime, ...amounts(r)]),
+      gameWiseCsv(query.game as Game, await filterLabel(filter), filter, report.rows, query.breakdown),
     );
   }
   sendOk(res, report);

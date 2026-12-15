@@ -146,11 +146,9 @@ describe.skipIf(!database.ok)('Plan P3: result sources', () => {
         .first(),
     ).toSatisfy((row: { n: number | string }) => Number(row.n) === 1);
 
-    // switch the digit test lottery to random: drawing before the draw time is refused
+    // switch the digit test lottery to random: drawing before sales close (and the draw time) is refused
     await api('put', '/admin/result-sources/digits/7').send({ source: 'random' });
-    expect((await api('post', `/admin/draws/${ids.future}/result/random-draw`)).body.error.code).toBe(
-      'DRAW_NOT_FINISHED',
-    );
+    expect((await api('post', `/admin/draws/${ids.future}/result/random-draw`)).body.error.code).toBe('SALES_OPEN');
     const digitDraw = await api('post', `/admin/draws/${ids.digits}/result/random-draw`);
     expect(digitDraw.body.data.value).toMatch(/^\d{4}$/);
     await api('put', '/admin/result-sources/digits/7').send({ source: 'official' });

@@ -77,6 +77,57 @@ export async function resolveShopTicketPrice(
   return rows ? money(String(rows.ticket_price)) : basePrice;
 }
 
+/**
+ * Owner 2026-12-14: what a location price can be set for in one lottery — the admin default
+ * ticket price of 1D, 2D (digit lotteries) or Kubera, and each 3D / 4D tier of the admin price
+ * table with its name and price — so the admin picks a tier instead of typing its id.
+ */
+export async function listShopPriceTargets(subCategoryId: number) {
+  const category = await db('ticket_category').select('category').where('id', subCategoryId).first();
+  if (!category) throw invalidField('subCategoryId', 'Unknown lottery');
+  if (String(category.category) === '3') {
+    const kubera = await db('kubera_tickets')
+      .where({ category: String(subCategoryId), agent_id: 0 })
+      .orderBy('id')
+      .first();
+    return {
+      kind: 'kubera' as const,
+      games: [{ gameType: 'KUBERA', priceId: 0, name: 'Kubera', defaultPrice: kubera?.price_amount ?? null }],
+    };
+  }
+  const table = await db('3d_lottery')
+    .where({ category: String(subCategoryId), agent_id: 0 })
+    .first();
+  if (!table) return { kind: 'digits' as const, games: [] };
+  const [three, four] = await Promise.all([
+    db('3d_price_selections as p')
+      .leftJoin('3d_4d_types as t', 't.id', 'p.type_id')
+      .where({ 'p.lottery_id': String(table.id), 'p.agent_id': 0 })
+      .orderBy('p.id')
+      .select('p.id', 'p.ticket_price', db.raw("COALESCE(NULLIF(t.type_name, ''), p.type_name) AS name")),
+    db('4d_price_selections as p')
+      .leftJoin('3d_4d_types as t', 't.id', 'p.type_id')
+      .where({ 'p.lottery_id': table.id, 'p.agent_id': 0 })
+      .orderBy('p.id')
+      .select('p.id', 'p.ticket_price', db.raw("COALESCE(NULLIF(t.type_name, ''), p.type_name) AS name")),
+  ]);
+  const tier = (gameType: '3D' | '4D') => (r: { id: number; ticket_price: string; name: string | null }) => ({
+    gameType,
+    priceId: Number(r.id),
+    name: r.name?.trim() || `${gameType} tier #${r.id}`,
+    defaultPrice: r.ticket_price,
+  });
+  return {
+    kind: 'digits' as const,
+    games: [
+      { gameType: '1D', priceId: 0, name: '1D', defaultPrice: table['1D_price'] ?? null },
+      { gameType: '2D', priceId: 0, name: '2D', defaultPrice: table['2D_price'] ?? null },
+      ...(three as { id: number; ticket_price: string; name: string | null }[]).map(tier('3D')),
+      ...(four as { id: number; ticket_price: string; name: string | null }[]).map(tier('4D')),
+    ],
+  };
+}
+
 export async function listShopPriceOverrides() {
   const rows = (await db('api_shop_price_overrides as p')
     .leftJoin('ticket_category as c', 'c.id', 'p.sub_category_id')
@@ -91,6 +142,10 @@ export async function listShopPriceOverrides() {
       'c.sub_category as subCategoryName',
       'p.game_type as gameType',
       'p.price_id as priceId',
+      // owner 2026-12-14: the tier's name, not only its id
+      db.raw(
+        "CASE p.game_type WHEN '3D' THEN (SELECT COALESCE(NULLIF(t.type_name, ''), s3.type_name) FROM 3d_price_selections s3 LEFT JOIN 3d_4d_types t ON t.id = s3.type_id WHERE s3.id = p.price_id) WHEN '4D' THEN (SELECT COALESCE(NULLIF(t.type_name, ''), s4.type_name) FROM 4d_price_selections s4 LEFT JOIN 3d_4d_types t ON t.id = s4.type_id WHERE s4.id = p.price_id) ELSE NULL END AS tierName",
+      ),
       'p.ticket_price as ticketPrice',
       'p.updated_at as updatedAt',
     )
@@ -98,11 +153,25 @@ export async function listShopPriceOverrides() {
     string,
     unknown
   >[];
-  return rows.map((r) => ({ ...r, id: Number(r.id), scopeId: Number(r.scopeId), priceId: Number(r.priceId) }));
+  const regionOfArea = new Map(
+    ((await db('api_shop_areas').select('id', 'region_id')) as { id: number; region_id: number }[]).map((a) => [
+      Number(a.id),
+      Number(a.region_id),
+    ]),
+  );
+  return rows.map((r) => ({
+    ...r,
+    id: Number(r.id),
+    scopeId: Number(r.scopeId),
+    priceId: Number(r.priceId),
+    tierName: typeof r.tierName === 'string' ? r.tierName.trim() || null : null,
+    // the region of an area price, so the edit form can show it
+    regionId: r.scopeType === 'area' ? (regionOfArea.get(Number(r.scopeId)) ?? null) : null,
+  }));
 }
 
 export async function saveShopPriceOverride(input: ShopPriceOverrideInput, actor: Principal) {
-  await withTransaction(async (trx) => {
+  return withTransaction(async (trx) => {
     await validateScope(input, trx);
     const key = {
       scope_type: input.scopeType,
@@ -115,15 +184,24 @@ export async function saveShopPriceOverride(input: ShopPriceOverrideInput, actor
     const after = { ...key, ticket_price: input.ticketPrice, updated_at: currentDateTime() };
     if (before) await trx('api_shop_price_overrides').where('id', before.id).update(after);
     else await trx('api_shop_price_overrides').insert({ ...after, created_at: currentDateTime() });
+    let id = before?.id as number | undefined;
+    if (!id) id = Number((await trx('api_shop_price_overrides').where(key).first('id'))?.id);
     await audit(
       actor,
       before ? 'shop.price_override.update' : 'shop.price_override.create',
-      { type: 'api_shop_price_overrides', id: before?.id },
+      { type: 'api_shop_price_overrides', id },
       { before, after },
       trx,
     );
+    // owner 2026-12-14: the saved row, read back, so the screen shows what was stored
+    const saved = await trx('api_shop_price_overrides').where('id', id).first();
+    return {
+      saved: true,
+      id: Number(id),
+      created: !before,
+      ticketPrice: saved ? money(String(saved.ticket_price)).toFixed(2) : input.ticketPrice,
+    };
   });
-  return { saved: true };
 }
 
 export async function deleteShopPriceOverride(id: number, actor: Principal) {

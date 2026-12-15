@@ -54,6 +54,8 @@ it('writes safe CSV', () => {
       ],
     ),
   ).toBe('a,b\r\n"x,y",\'=SUM(1)\r\n,"q""q"\r\n');
+  // a negative amount and a lone "-" are not formulas; "-1+2" and "-A1" still are
+  expect(toCsv(['n'], [['-120.00'], ['-'], ['-1+2'], ['-A1']])).toBe("n\r\n-120.00\r\n-\r\n'-1+2\r\n'-A1\r\n");
 });
 
 describe.skipIf(!database.ok)('history, results and reports', () => {

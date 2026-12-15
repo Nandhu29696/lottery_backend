@@ -8,6 +8,7 @@ import {
   SafetyCertificateOutlined,
   TeamOutlined,
   TrophyOutlined,
+  UserDeleteOutlined,
   WalletOutlined,
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -18,7 +19,7 @@ import { api } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { can, roleLabel, type Identity } from '../../auth/identity';
 import { ErrorAlert } from '../../components/ErrorAlert';
-import { count, date, dateTime, money, moneyCompact, time } from '../../lib/format';
+import { count, date, dateTime, money, moneyCompact, time, todayIst } from '../../lib/format';
 import { VIZ } from '../../theme';
 import { CardLink, DrawStatusBadge, StatTile, TrendCard, type TrendMeasure } from './parts';
 import type { AdminDashboard, AgentDashboard, AgentDrawCommission, TodayDraw } from './types';
@@ -242,15 +243,68 @@ function ApprovalQueue({ data }: { data: NonNullable<AdminDashboard['approvals']
   );
 }
 
+/** Owner 2026-12-14: customers with no activity for more than 15 days. */
+function InactiveCustomers({ data }: { data: NonNullable<AdminDashboard['inactiveCustomers']> }) {
+  return (
+    <Card
+      className="panel-card"
+      variant="borderless"
+      title={
+        <span>
+          Customers inactive {data.days}+ days{' '}
+          {data.count ? (
+            <Tag color="orange" style={{ marginInlineStart: 8 }}>
+              {count(data.count)}
+            </Tag>
+          ) : null}
+        </span>
+      }
+      extra={data.count ? <CardLink to="/customers?view=inactive">See all</CardLink> : null}
+    >
+      {data.latest.length === 0 ? (
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description={`Every customer was active in the last ${data.days} days`}
+        />
+      ) : (
+        <List
+          dataSource={data.latest}
+          renderItem={(c) => (
+            <List.Item>
+              <List.Item.Meta
+                avatar={
+                  <span className="stat-tile-icon tone-gold">
+                    <UserDeleteOutlined />
+                  </span>
+                }
+                title={`${c.name} · ${c.mobile}`}
+                description={
+                  c.lastActivityAt
+                    ? `Last ${c.lastActivity?.toLowerCase() ?? 'activity'} ${dateTime(c.lastActivityAt)} · ${c.daysInactive} days ago${c.agentName ? ` · agent ${c.agentName}` : ''}`
+                    : `No activity recorded${c.agentName ? ` · agent ${c.agentName}` : ''}`
+                }
+              />
+            </List.Item>
+          )}
+        />
+      )}
+    </Card>
+  );
+}
+
 function AdminDashboardView({ identity }: { identity: Identity }) {
   const [days, setDays] = useState(14);
   const withMoney = can(identity, ['dashboard.finance']);
   const [measure, setMeasure] = useState<TrendMeasure>(withMoney ? 'sales' : 'tickets');
+  // the India date is part of the key: after midnight the figures load again for the new day,
+  // and figures of another day are never kept on screen as "today" (owner 2026-12-14)
+  const day = todayIst();
   const query = useQuery({
-    queryKey: ['dashboard', 'admin', days],
+    queryKey: ['dashboard', 'admin', days, day],
     queryFn: () => api<AdminDashboard>('/admin/dashboard', { query: { days } }),
     refetchInterval: 60_000,
-    placeholderData: (previous) => previous,
+    refetchOnWindowFocus: true,
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[3] === day ? previous : undefined),
   });
 
   if (query.error) return <ErrorAlert error={query.error} />;
@@ -269,7 +323,7 @@ function AdminDashboardView({ identity }: { identity: Identity }) {
             <Skeleton active paragraph={{ rows: 1 }} title={false} />
           ) : withMoney && fin ? (
             <>
-              <div className="hero-label">Ticket sales for today’s draws</div>
+              <div className="hero-label">Ticket sales for today’s draws · {date(data.date ?? day)}</div>
               <div className="hero-figure">
                 {money((Number(fin.today.sales.digits) + Number(fin.today.sales.kubera)).toFixed(2))}
               </div>
@@ -289,7 +343,7 @@ function AdminDashboardView({ identity }: { identity: Identity }) {
             </>
           ) : (
             <>
-              <div className="hero-label">Tickets sold for today’s draws</div>
+              <div className="hero-label">Tickets sold for today’s draws · {date(data.date ?? day)}</div>
               <div className="hero-figure">{count((ticketsToday?.digits ?? 0) + (ticketsToday?.kubera ?? 0))}</div>
               <div className="hero-split">
                 <span>
@@ -411,6 +465,7 @@ function AdminDashboardView({ identity }: { identity: Identity }) {
             />
             <div className="dash-grid" style={{ alignContent: 'start' }}>
               {data.approvals ? <ApprovalQueue data={data.approvals} /> : null}
+              {data.inactiveCustomers ? <InactiveCustomers data={data.inactiveCustomers} /> : null}
               {ops ? <DrawQueue draws={ops.drawsToday} withMoney={withMoney} identity={identity} /> : null}
             </div>
           </div>

@@ -1,5 +1,5 @@
 import { BankOutlined, CheckOutlined, CloseOutlined, CopyOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Descriptions, Drawer, Segmented, Skeleton, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Descriptions, Drawer, Input, Segmented, Skeleton, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { put, useApi, useApiMutation } from '../../api/hooks';
 import { PageHeader } from '../../components/common';
@@ -23,7 +23,10 @@ interface Withdrawal {
     decision?: string;
     decidedAt?: string;
     decidedBy?: { type: string; id: string; name: string | null };
+    /** set for decisions taken in the old panel */
     note?: string;
+    /** owner 2026-12-14: how it was paid (method and reference), or why it failed */
+    comment?: string | null;
   } | null;
 }
 
@@ -49,6 +52,10 @@ const STATUS_TAG: Record<Withdrawal['status'], { color: string; label: string }>
   Failed: { color: 'error', label: 'Failed' },
 };
 
+/** Quick picks for the payment note; the reference is typed after them. */
+const PAYMENT_METHODS = ['UPI', 'IMPS', 'NEFT', 'Bank transfer', 'Cash'];
+const NOTE_MAX = 200;
+
 const Copy = ({ text }: { text: string }) => (
   <Typography.Text copyable={{ text, icon: <CopyOutlined /> }} className="mono-number" style={{ fontWeight: 500 }}>
     {text}
@@ -59,8 +66,13 @@ const Copy = ({ text }: { text: string }) => (
 function ReviewDrawer({ withdrawal, onClose }: { withdrawal: Withdrawal | null; onClose: () => void }) {
   const customer = useApi<Customer>(withdrawal ? `/admin/users/${withdrawal.userId}` : null);
   const confirm = useConfirm();
+  // owner 2026-12-14: how the money was sent (method and reference); required to mark paid
+  const [note, setNote] = useState('');
+  const noteText = note.trim();
+  const noteMissing = noteText.length < 3;
   const decide = useApiMutation(
-    (v: { id: number; decision: 'complete' | 'fail' }) => put(`/admin/withdrawals/${v.id}`, { decision: v.decision }),
+    (v: { id: number; decision: 'complete' | 'fail'; note?: string }) =>
+      put(`/admin/withdrawals/${v.id}`, { decision: v.decision, note: v.note || undefined }),
     { refresh: ['/admin/withdrawals', '/admin/dashboard', '/admin/transactions', '/admin/users'], quiet: true },
   );
   const c = customer.data?.data;
@@ -87,7 +99,7 @@ function ReviewDrawer({ withdrawal, onClose }: { withdrawal: Withdrawal | null; 
                   danger: true,
                   done: 'Withdrawal marked failed',
                   action: async () => {
-                    const r = await decide.mutateAsync({ id: withdrawal.id, decision: 'fail' });
+                    const r = await decide.mutateAsync({ id: withdrawal.id, decision: 'fail', note: noteText });
                     onClose();
                     return r;
                   },
@@ -99,16 +111,24 @@ function ReviewDrawer({ withdrawal, onClose }: { withdrawal: Withdrawal | null; 
             <Button
               type="primary"
               icon={<CheckOutlined />}
-              disabled={!c?.bankAccount}
+              disabled={!c?.bankAccount || noteMissing}
+              title={noteMissing ? 'Write how it was paid first' : undefined}
               onClick={() =>
                 confirm({
                   title: `Mark ${money(withdrawal.amount)} as paid?`,
-                  content:
-                    'Confirm only after the bank transfer is done. The amount is deducted from the customer’s winnings first, then from the wallet.',
+                  content: (
+                    <>
+                      Confirm only after the transfer is done. The amount is deducted from the customer’s winnings
+                      first, then from the wallet.
+                      <div style={{ marginTop: 8 }}>
+                        Payment note: <b>{noteText}</b>
+                      </div>
+                    </>
+                  ),
                   okText: 'Mark paid',
                   done: 'Withdrawal completed',
                   action: async () => {
-                    const r = await decide.mutateAsync({ id: withdrawal.id, decision: 'complete' });
+                    const r = await decide.mutateAsync({ id: withdrawal.id, decision: 'complete', note: noteText });
                     onClose();
                     return r;
                   },
@@ -175,6 +195,55 @@ function ReviewDrawer({ withdrawal, onClose }: { withdrawal: Withdrawal | null; 
           ) : (
             <Alert type="warning" showIcon title="This customer has no bank account on file — it cannot be paid." />
           )}
+          <div style={{ height: 20 }} />
+          {pending ? (
+            <div>
+              <Typography.Title level={5} style={{ marginTop: 0 }}>
+                Payment note
+              </Typography.Title>
+              <Space size={4} wrap style={{ marginBottom: 8 }}>
+                {PAYMENT_METHODS.map((m) => (
+                  <Tag.CheckableTag
+                    key={m}
+                    checked={noteText.startsWith(m)}
+                    onChange={() =>
+                      setNote((n) => `${m} · ${n.replace(/^[^·]*·\s*/, '').trimStart()}`.slice(0, NOTE_MAX))
+                    }
+                  >
+                    {m}
+                  </Tag.CheckableTag>
+                ))}
+              </Space>
+              <Input.TextArea
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                maxLength={NOTE_MAX}
+                showCount
+                autoSize={{ minRows: 2, maxRows: 4 }}
+                placeholder="How it was paid and the reference, e.g. UPI · ref 412345678901 from the HDFC account"
+                status={note && noteMissing ? 'error' : undefined}
+              />
+              <Typography.Text type="secondary" className="text-xs">
+                Required to mark it paid. When marking failed, write the reason here (optional).
+              </Typography.Text>
+            </div>
+          ) : withdrawal ? (
+            <Descriptions title="Decision" size="small" column={1} bordered>
+              <Descriptions.Item label="Status">
+                <Tag color={STATUS_TAG[withdrawal.status].color}>{STATUS_TAG[withdrawal.status].label}</Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label="Decided by">
+                {withdrawal.decision?.decidedBy
+                  ? `${withdrawal.decision.decidedBy.name ?? `${withdrawal.decision.decidedBy.type} ${withdrawal.decision.decidedBy.id}`}${
+                      withdrawal.decision.decidedAt ? ` · ${dateTime(withdrawal.decision.decidedAt)}` : ''
+                    }`
+                  : (withdrawal.decision?.note ?? '—')}
+              </Descriptions.Item>
+              <Descriptions.Item label={withdrawal.status === 'Failed' ? 'Reason' : 'Payment note'}>
+                {withdrawal.decision?.comment ?? <span className="muted">No note recorded</span>}
+              </Descriptions.Item>
+            </Descriptions>
+          ) : null}
         </>
       )}
     </Drawer>
@@ -264,6 +333,15 @@ export function WithdrawalsPage() {
                 ),
             },
             {
+              title: 'Payment note',
+              render: (_: unknown, r: Withdrawal) =>
+                r.decision?.comment ? (
+                  <span className="text-xs">{r.decision.comment}</span>
+                ) : r.status === 'Pending' ? null : (
+                  <span className="muted">—</span>
+                ),
+            },
+            {
               title: '',
               className: 'nowrap',
               align: 'right',
@@ -276,7 +354,7 @@ export function WithdrawalsPage() {
           ]}
         />
       </Card>
-      <ReviewDrawer withdrawal={open} onClose={() => setOpen(null)} />
+      <ReviewDrawer key={open?.id ?? 0} withdrawal={open} onClose={() => setOpen(null)} />
     </>
   );
 }

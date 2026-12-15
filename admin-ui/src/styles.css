@@ -1132,6 +1132,45 @@ body {
   color: var(--ink-3);
 }
 
+/* Kubera result entry: the A–J labels and the ten boxes on one grid, evenly spaced and
+   shrinking together on narrow screens */
+.kubera-entry {
+  max-width: 520px;
+}
+
+.kubera-entry .otp-labels,
+.kubera-entry .ant-otp {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  column-gap: 8px;
+  width: 100%;
+}
+
+.kubera-entry .otp-labels span {
+  width: auto;
+  font-size: 12px;
+}
+
+.kubera-entry .ant-otp .ant-otp-input {
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  padding: 0;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .kubera-entry .otp-labels,
+  .kubera-entry .ant-otp {
+    column-gap: 4px;
+  }
+
+  .kubera-entry .ant-otp .ant-otp-input {
+    height: 40px;
+    font-size: 17px;
+  }
+}
+
 .preview-figures {
   max-width: 560px;
 }

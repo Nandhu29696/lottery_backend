@@ -6,6 +6,7 @@ import { db } from '../../db/knex.js';
 import { auditRepository } from '../../db/repositories/system.repository.js';
 import { logActivity } from '../../logging/activity.js';
 import type { Principal } from '../auth/tokens.service.js';
+import { autoDeclareSettings, setAutoDeclare } from './auto-results.settings.js';
 
 /**
  * Where each lottery's result comes from (CUSTOMER_AGENT_SHOP_PLAN.md plan P3 / R5,
@@ -70,9 +71,10 @@ export async function sourceOf(kind: DrawKind, subCategoryId: number, trx?: Knex
 
 /** Every lottery with its result source (for the settings screen). */
 export async function listSources() {
-  const [categories, rows] = await Promise.all([
+  const [categories, rows, auto] = await Promise.all([
     db('ticket_category').whereIn('category', ['1', '3']).select('id', 'category', 'sub_category').orderBy('id'),
     db('api_result_sources').select('*') as Promise<SourceRow[]>,
+    autoDeclareSettings(),
   ]);
   const byKey = new Map(rows.map((r) => [`${r.draw_kind}:${r.sub_category_id}`, r]));
   return (categories as { id: number; category: string; sub_category: string }[]).map((c) => {
@@ -87,6 +89,9 @@ export async function listSources() {
       officialUrl: row?.official_url ?? null,
       isDefault: !row,
       updatedAt: row?.updated_at ?? null,
+      // owner 2026-12-14: declared by the worker after sales close (server-drawn lotteries only)
+      autoDeclare:
+        (row?.source ?? DEFAULT_SOURCE[kind]) === 'random' && (auto.get(`${kind}:${c.id}`)?.enabled ?? false),
     };
   });
 }
@@ -95,7 +100,7 @@ export async function listSources() {
 export async function setSource(
   kind: DrawKind,
   subCategoryId: number,
-  input: { source: ResultSource; officialName?: string | null; officialUrl?: string | null },
+  input: { source: ResultSource; officialName?: string | null; officialUrl?: string | null; autoDeclare?: boolean },
   actor: Principal,
 ) {
   const category = await db('ticket_category').where('id', subCategoryId).first();
@@ -122,7 +127,14 @@ export async function setSource(
     before,
     after,
   });
-  return after;
+  // automatic results only for server-drawn lotteries: switching to official turns them off
+  const auto =
+    input.source === 'official'
+      ? await setAutoDeclare(kind, subCategoryId, false, actor)
+      : input.autoDeclare !== undefined
+        ? await setAutoDeclare(kind, subCategoryId, input.autoDeclare, actor)
+        : (await autoDeclareSettings()).get(`${kind}:${subCategoryId}`);
+  return { ...after, autoDeclare: input.source === 'random' && (auto?.enabled ?? false) };
 }
 
 const drawView = (row: DrawRow | undefined) =>
@@ -149,8 +161,16 @@ export async function drawSource(kind: DrawKind, drawId: number) {
     .where('id', drawId)
     .first();
   if (!draw) throw notFound('Draw not found');
+  const source = await sourceOf(kind, Number(draw.sub_category));
+  const date = String(draw.draw_date).slice(0, 10);
   return {
-    ...(await sourceOf(kind, Number(draw.sub_category))),
+    ...source,
+    // owner 2026-12-14: when sales close and when the result may be declared; automatic or by staff
+    salesCloseAt: `${date} ${draw.end_time}`,
+    drawAt: `${date} ${draw.draw_time}`,
+    autoDeclare:
+      source.source === 'random' &&
+      ((await autoDeclareSettings()).get(`${kind}:${draw.sub_category}`)?.enabled ?? false),
     recorded: drawView(await recordedDraw(kind, drawId)),
   };
 }
@@ -173,9 +193,16 @@ export async function drawRandomResult(kind: DrawKind, drawId: number, actor: Pr
   if (source.source !== 'random') {
     throw new AppError(409, 'RESULT_SOURCE_OFFICIAL', 'This lottery takes its result from the official draw');
   }
-  if (currentDateTime() < `${draw.draw_date} ${draw.draw_time}`) {
+  const date = String(draw.draw_date).slice(0, 10);
+  // never before sales close (owner 2026-12-14), and only after the draw time
+  if (currentDateTime() < `${date} ${draw.end_time}`) {
+    throw new AppError(409, 'SALES_OPEN', 'The number can only be drawn after sales close', {
+      salesCloseAt: `${date} ${draw.end_time}`,
+    });
+  }
+  if (currentDateTime() < `${date} ${draw.draw_time}`) {
     throw new AppError(409, 'DRAW_NOT_FINISHED', 'The number can only be drawn after the draw time', {
-      drawAt: `${draw.draw_date} ${draw.draw_time}`,
+      drawAt: `${date} ${draw.draw_time}`,
     });
   }
   const existing = await recordedDraw(kind, drawId);

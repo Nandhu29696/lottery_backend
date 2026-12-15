@@ -654,30 +654,34 @@ async function writeHold(
   return { action: 'created', count: holdCount };
 }
 
+/** Owner 2026-12-14: holds are set per game group, never across groups. */
+export const HOLD_GROUPS = ['1D', '2D', '3D4D'] as const;
+export type HoldGroup = (typeof HOLD_GROUPS)[number];
+
 /**
- * Owner 2026-12-13 ("if I put 15 it should apply for all places: 1D, 2D, 3D, 4D"): sets the same
- * hold on every position of the draw - 1D A/B/C, 2D AB/BC/AC and every 3D / 4D tier - in one
- * save; 0 removes them all. Number holds (own holds) are not touched.
+ * Sets the same hold on every position of ONE game group of the draw: 1D (A, B, C), 2D (AB, BC,
+ * AC) or 3D/4D (every 3D and 4D tier); 0 removes that group's holds. The other groups and number
+ * holds (own holds) are not touched. (Owner 2026-12-13 asked for one hold on every place; owner
+ * 2026-12-14: an action on one game type must not hold or release another, so it is per group.)
  */
-export async function setAllHolds(drawId: number, holdCount: number, actor: Principal) {
+export async function setAllHolds(drawId: number, holdCount: number, group: HoldGroup, actor: Principal) {
   const draw = await findDraw(drawId);
   if (!(await usesHolds(Number(draw.sub_category)))) throw notEnabled();
   const tiers = (await db('3d_4d_types')
     .select('id', 'game_type')
     .where('category_id', Number(draw.sub_category))
     .orderBy('id')) as { id: number; game_type: number }[];
-  const targets: { position: string; typeId: number | null }[] = [
-    ...POSITIONS_OF['1D'].map((position) => ({ position, typeId: null })),
-    ...POSITIONS_OF['2D'].map((position) => ({ position, typeId: null })),
-    // 3d_4d_types.game_type: 2 = 3D, otherwise 4D (as the board reads it)
-    ...tiers.map((t) => ({ position: Number(t.game_type) === 2 ? 'ABC' : 'ABCD', typeId: Number(t.id) })),
-  ];
+  const targets: { position: string; typeId: number | null }[] =
+    group === '3D4D'
+      ? // 3d_4d_types.game_type: 2 = 3D, otherwise 4D (as the board reads it)
+        tiers.map((t) => ({ position: Number(t.game_type) === 2 ? 'ABC' : 'ABCD', typeId: Number(t.id) }))
+      : POSITIONS_OF[group].map((position) => ({ position, typeId: null }));
   const positions = await withTransaction(async (trx) => {
     const done = [];
     for (const t of targets) done.push({ ...t, ...(await writeHold(trx, draw, t.position, t.typeId, holdCount)) });
     return done;
   });
-  const details = { count: holdCount, positions: positions.length };
+  const details = { count: holdCount, group, positions: positions.length };
   await auditRepository.record({
     actorType: actor.type,
     actorId: actor.id,
@@ -687,7 +691,7 @@ export async function setAllHolds(drawId: number, holdCount: number, actor: Prin
     after: { ...details, changed: positions.filter((p) => p.action !== 'none') },
   });
   logActivity({ action: 'risk.hold_all', entity: { type: 'lotterygames', id: drawId }, details });
-  return { count: holdCount, positions };
+  return { count: holdCount, group, positions };
 }
 
 /**

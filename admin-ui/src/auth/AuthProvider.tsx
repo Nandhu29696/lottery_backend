@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, refreshSession, session } from '../api/client';
 import { config } from '../config';
@@ -38,14 +39,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [endReason, setEndReason] = useState<EndReason | null>(null);
   const signedIn = useRef(false);
+  // owner 2026-12-14: a new sign-in never shows figures cached by the previous session
+  const queryClient = useQueryClient();
 
-  const end = useCallback((reason: EndReason) => {
-    session.setToken(null);
-    signedIn.current = false;
-    setIdentity(null);
-    setEndReason(reason);
-    setStatus('signed-out');
-  }, []);
+  const end = useCallback(
+    (reason: EndReason) => {
+      queryClient.clear();
+      session.setToken(null);
+      signedIn.current = false;
+      setIdentity(null);
+      setEndReason(reason);
+      setStatus('signed-out');
+    },
+    [queryClient],
+  );
 
   const logout = useCallback(
     async (reason: EndReason = 'logout') => {
@@ -121,19 +128,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [status, logout]);
 
-  const login = useCallback(async (username: string, password: string) => {
-    const { data } = await api<{ accessToken: string; staff: Record<string, unknown> }>('/auth/staff/login', {
-      method: 'POST',
-      body: { username, password },
-    });
-    session.setToken(data.accessToken);
-    const next = toIdentity(data.staff);
-    signedIn.current = true;
-    setIdentity(next);
-    setEndReason(null);
-    setStatus('signed-in');
-    return next;
-  }, []);
+  const login = useCallback(
+    async (username: string, password: string) => {
+      const { data } = await api<{ accessToken: string; staff: Record<string, unknown> }>('/auth/staff/login', {
+        method: 'POST',
+        body: { username, password },
+      });
+      queryClient.clear();
+      session.setToken(data.accessToken);
+      const next = toIdentity(data.staff);
+      signedIn.current = true;
+      setIdentity(next);
+      setEndReason(null);
+      setStatus('signed-in');
+      return next;
+    },
+    [queryClient],
+  );
 
   const acceptToken = useCallback((accessToken: string) => session.setToken(accessToken), []);
 

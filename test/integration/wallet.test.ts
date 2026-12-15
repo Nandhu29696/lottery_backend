@@ -311,8 +311,31 @@ describe.skipIf(!database.ok)('wallet', () => {
         .first();
       const before = await balances(ids.rich); // winnings 200, wallet 1500
 
-      const done = await v1('put', `/admin/withdrawals/${pending.id}`, 'admin').send({ decision: 'complete' });
-      expect(done.body.data).toMatchObject({ status: 'Completed', amount: '300.00', balances: { winnings: '0.00' } });
+      // owner 2026-12-14: marking paid needs a note of how it was paid
+      const noNote = await v1('put', `/admin/withdrawals/${pending.id}`, 'admin').send({ decision: 'complete' });
+      expect(noNote.status).toBe(422);
+      expect(noNote.body.error.details[0].path).toBe('note');
+      expect((await db('transactions').where('id', pending.id).first()).status).toBe('Pending');
+
+      const done = await v1('put', `/admin/withdrawals/${pending.id}`, 'admin').send({
+        decision: 'complete',
+        note: '  UPI · ref 412345678901  ',
+      });
+      expect(done.body.data).toMatchObject({
+        status: 'Completed',
+        amount: '300.00',
+        balances: { winnings: '0.00' },
+        note: 'UPI · ref 412345678901',
+      });
+      const listed = await v1('get', '/admin/withdrawals?status=Completed&limit=100', 'admin');
+      const row = listed.body.data.find((w: { id: number }) => w.id === pending.id);
+      expect(row.decision.comment).toBe('UPI · ref 412345678901');
+      const history = await v1('get', `/admin/customers/${ids.rich}/history`, 'admin');
+      expect(
+        history.body.data.events.find(
+          (e: { kind: string; reference: string }) => e.kind === 'withdrawal' && e.reference === pending.transaction_id,
+        ),
+      ).toMatchObject({ note: 'UPI · ref 412345678901' });
       const after = await balances(ids.rich);
       expect(after.amount).toBe('0.00');
       expect(Number(before.wallet) - Number(after.wallet)).toBe(100);
@@ -320,7 +343,10 @@ describe.skipIf(!database.ok)('wallet', () => {
         (await db('tbl_user_financial').where({ user_id: ids.rich, created_at: today() }).first()).today_withdrawal,
       ).toBe('300.00');
 
-      const again = await v1('put', `/admin/withdrawals/${pending.id}`, 'admin').send({ decision: 'complete' });
+      const again = await v1('put', `/admin/withdrawals/${pending.id}`, 'admin').send({
+        decision: 'complete',
+        note: 'Bank transfer',
+      });
       expect(again.body.error.code).toBe('ALREADY_PROCESSED');
       const profile = await legacy('/get_profile', { user_id: ids.rich });
       expect(profile.body).toMatchObject({ totalWithdrawal: '300.00', todayWithdrawal: '300.00' });
@@ -330,7 +356,10 @@ describe.skipIf(!database.ok)('wallet', () => {
       const pending = await db('transactions')
         .where({ user_name: String(ids.poor), status: 'Pending' })
         .first(); // 500 vs 50
-      const res = await v1('put', `/admin/withdrawals/${pending.id}`, 'admin').send({ decision: 'complete' });
+      const res = await v1('put', `/admin/withdrawals/${pending.id}`, 'admin').send({
+        decision: 'complete',
+        note: 'Bank transfer',
+      });
       expect(res.body.error).toMatchObject({
         code: 'INSUFFICIENT_BALANCE',
         details: { requested: '500.00', available: '50.00' },
@@ -350,7 +379,10 @@ describe.skipIf(!database.ok)('wallet', () => {
         amount: 13,
         status: 'Completed',
       });
-      expect((await v1('put', `/admin/withdrawals/${id}`, 'admin').send({ decision: 'complete' })).status).toBe(404);
+      expect(
+        (await v1('put', `/admin/withdrawals/${id}`, 'admin').send({ decision: 'complete', note: 'Bank transfer' }))
+          .status,
+      ).toBe(404);
     });
   });
 

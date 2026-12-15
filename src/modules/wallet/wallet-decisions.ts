@@ -20,6 +20,7 @@ export function recordWalletDecision(
   requestId: number,
   decision: WalletDecision,
   actor: Principal,
+  note?: string | null,
 ) {
   return trx('api_wallet_decisions').insert({
     kind,
@@ -28,6 +29,8 @@ export function recordWalletDecision(
     decided_by_type: actor.type,
     decided_by_id: String(actor.id),
     decided_at: currentDateTime(),
+    // owner 2026-12-14: how a withdrawal was paid (method and reference), or why it failed
+    note: note?.trim() ? note.trim().slice(0, 200) : null,
   });
 }
 
@@ -35,6 +38,8 @@ export interface DecisionView {
   decision: WalletDecision;
   decidedAt: string;
   decidedBy: { type: string; id: string; name: string | null };
+  /** owner 2026-12-14: the payment note of the decision (method and reference), null without one */
+  comment: string | null;
 }
 
 /** Decisions of many requests at once, with the approver's name. */
@@ -55,6 +60,7 @@ export async function decisionsOf(kind: WalletKind, ids: number[]): Promise<Map<
       'd.decided_at',
       'd.decided_by_type',
       'd.decided_by_id',
+      'd.note',
       db.raw('COALESCE(ad.username, st.name) AS name'),
     )) as {
     request_id: number;
@@ -62,6 +68,7 @@ export async function decisionsOf(kind: WalletKind, ids: number[]): Promise<Map<
     decided_at: string;
     decided_by_type: string;
     decided_by_id: string;
+    note: string | null;
     name: string | null;
   }[];
   return new Map(
@@ -71,6 +78,7 @@ export async function decisionsOf(kind: WalletKind, ids: number[]): Promise<Map<
         decision: r.decision,
         decidedAt: r.decided_at,
         decidedBy: { type: r.decided_by_type, id: r.decided_by_id, name: r.name },
+        comment: r.note ?? null,
       },
     ]),
   );
@@ -121,6 +129,8 @@ export interface HistoryEvent {
   account: string | null;
   decidedBy: string | null;
   decidedAt: string | null;
+  /** owner 2026-12-14: payment note of a withdrawal (method and reference) */
+  note?: string | null;
 }
 
 /**
@@ -208,6 +218,7 @@ export async function customerHistory(userId: number, from?: string, to?: string
         : null,
       decidedBy: isWithdrawal ? (who(decision) ?? (t.status === 'Pending' ? null : OLD_PANEL)) : null,
       decidedAt: decision?.decidedAt ?? null,
+      ...(isWithdrawal ? { note: decision?.comment ?? null } : {}),
     });
   }
   events.sort((a, b) => b.at.localeCompare(a.at));

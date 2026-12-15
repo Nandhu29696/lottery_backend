@@ -2,7 +2,12 @@
  * PM2 process file (production).
  *
  *   npm run build
+ *   node dist/db/migrate.js latest      # every release, BEFORE start / reload
  *   pm2 start ecosystem.config.cjs --env production
+ *
+ * Update: npm run build, node dist/db/migrate.js latest, pm2 reload chakra-api
+ * (full checklist: CUTOVER_PLAN.md section 5). Skipping the migrate step breaks
+ * any query on a new column (2026-12-14: Unknown column 'type_id', purchases 500).
  *
  * Capacity rule (PERF-06): API_INSTANCES × DB_POOL_MAX must stay below the
  * MySQL/MariaDB `max_connections` (minus connections used by the PHP admin

@@ -221,7 +221,10 @@ describe.skipIf(!database.ok)('Approvals, results and notifications', () => {
         })
       )[0],
     );
-    expect((await api('put', `/admin/withdrawals/${ids.withdrawal}`).send({ decision: 'complete' })).status).toBe(200);
+    expect(
+      (await api('put', `/admin/withdrawals/${ids.withdrawal}`).send({ decision: 'complete', note: 'UPI · ref 1' }))
+        .status,
+    ).toBe(200);
     const withdrawals = await api('get', '/admin/withdrawals?status=Completed&limit=100');
     const withdrawal = withdrawals.body.data.find((w: { id: number }) => w.id === ids.withdrawal);
     expect(withdrawal).toMatchObject({

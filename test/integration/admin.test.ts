@@ -450,6 +450,69 @@ describe.skipIf(!database.ok)('Phase 9 management API', () => {
     expect(audit.actor_type).toBe('agent');
   });
 
+  // owner 2026-12-14: a 4D tier added to the admin prices shows on the agents' tables too
+  it('a tier added to the admin prices is copied to agent tables; agent prices are kept', async () => {
+    const type = await api('post', '/admin/game-types').send({
+      subCategoryId: ids.category,
+      gameType: '4D',
+      name: 'P9 4D Platinum',
+    });
+    expect(type.status).toBe(201);
+    const platinum = type.body.data.id as number;
+    const strip = (list: Record<string, unknown>[]) =>
+      list.map((t) => ({ ...t, label: undefined, typeName: undefined }));
+    const admin = (await api('get', `/admin/price-tables/${ids.adminTable}`)).body.data;
+    const agentBefore = (await api('get', '/agent/price-tables', tokens.agent)).body.data.find(
+      (t: { subCategoryId: number }) => t.subCategoryId === ids.category,
+    );
+    try {
+      const saved = await api('put', `/admin/price-tables/${ids.adminTable}`).send({
+        price1d: admin.price1d,
+        win1d: admin.win1d,
+        price2d: admin.price2d,
+        win2d: admin.win2d,
+        tiers3d: strip(admin.tiers3d),
+        tiers4d: [
+          ...strip(admin.tiers4d),
+          { typeId: platinum, ticketPrice: '60', winAbcd: '200000', winBcd: '2000', winCd: '200', winD: '20' },
+        ],
+      });
+      expect(saved.status).toBe(200);
+      // read again, as after a reload
+      const reread = (await api('get', `/admin/price-tables/${ids.adminTable}`)).body.data;
+      expect(reread.tiers4d.map((t: { typeName: string }) => t.typeName)).toEqual(['P9 4D Gold', 'P9 4D Platinum']);
+
+      const agentAfter = (await api('get', `/agent/price-tables/${agentBefore.id}`, tokens.agent)).body.data;
+      const copied = agentAfter.tiers4d.find((t: { typeId: number }) => t.typeId === platinum);
+      expect(copied).toMatchObject({ ticketPrice: '60', winAbcd: '200000', label: 'P9 4D Platinum' });
+      // the agent's own prices are not touched
+      expect(agentAfter.price1d).toBe(agentBefore.price1d);
+      expect(agentAfter.tiers4d[0]).toEqual(agentBefore.tiers4d[0]);
+      expect(agentAfter.tiers3d).toEqual(agentBefore.tiers3d);
+      const audit = await db('api_audit_log')
+        .where({ action: 'admin.price_table.update', entity_id: String(ids.adminTable) })
+        .orderBy('id', 'desc')
+        .first();
+      expect(JSON.stringify(audit)).toContain('sharedWithAgents');
+
+      // saving the admin table again (nothing added) does not copy it back to a table that dropped it
+      await db('4d_price_selections').where({ lottery_id: agentBefore.id, type_id: platinum }).delete();
+      const again = await api('put', `/admin/price-tables/${ids.adminTable}`).send({
+        price1d: reread.price1d,
+        win1d: reread.win1d,
+        price2d: reread.price2d,
+        win2d: reread.win2d,
+        tiers3d: strip(reread.tiers3d),
+        tiers4d: strip(reread.tiers4d),
+      });
+      expect(again.status).toBe(200);
+      expect(await db('4d_price_selections').where({ lottery_id: agentBefore.id, type_id: platinum })).toEqual([]);
+    } finally {
+      await db('4d_price_selections').where('type_id', platinum).delete();
+      await db('3d_4d_types').where('id', platinum).delete();
+    }
+  });
+
   it('commission rules: stored under the admin price-table id, tiers must be the agent own', async () => {
     const agentTable = (await api('get', '/agent/price-tables', tokens.agent)).body.data.find(
       (t: { subCategoryId: number }) => t.subCategoryId === ids.category,
@@ -703,6 +766,19 @@ describe.skipIf(!database.ok)('Phase 9 management API', () => {
       waiting.push(Number(id));
     }
     expect(await accountOf()).toMatchObject({ pendingCount: 2, pendingAmount: '400.50', acceptedToday: '0.00' });
+    // routing: waiting deposits keep room for themselves; a full account is skipped and says why
+    expect(
+      (await api('patch', `/admin/payment-accounts/${upi.body.data.id}/enabled`).send({ enabled: true })).status,
+    ).toBe(200);
+    expect(await accountOf()).toMatchObject({ status: 'receiving', availableForNew: '249599.50' });
+    await api('patch', `/admin/payment-accounts/${upi.body.data.id}`).field('dailyLimit', '400');
+    const reserved = await accountOf();
+    expect(reserved).toMatchObject({ status: 'limit_reserved', availableForNew: '0.00', enabled: true });
+    expect(reserved.statusReason).toMatch(/waiting/);
+    await api('patch', `/admin/payment-accounts/${upi.body.data.id}/enabled`).send({ enabled: false });
+    const off = await accountOf();
+    expect(off).toMatchObject({ status: 'disabled', disabledBy: expect.any(String) });
+    expect(off.disabledAt).toEqual(expect.any(String));
     await db('api_deposit_request_settings').whereIn('recharge_request_id', waiting).delete();
     await db('recharge_request').whereIn('id', waiting).delete();
     await db('api_payment_account_settings').where('account_id', upi.body.data.id).delete();

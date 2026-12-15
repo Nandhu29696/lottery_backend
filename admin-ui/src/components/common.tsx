@@ -1,10 +1,11 @@
 import { Form, Modal, Select, TimePicker, type FormInstance, type SelectProps } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../api/hooks';
 import { useAuth } from '../auth/AuthProvider';
 import { isAgent } from '../auth/identity';
 import { applyFieldErrors } from '../lib/errors';
+import { ErrorAlert } from './ErrorAlert';
 
 // ------------------------------------------------------------------ page header
 
@@ -36,21 +37,36 @@ export function FormModal<T extends object>(props: {
 }) {
   const [form] = Form.useForm<T>();
   const [busy, setBusy] = useState(false);
+  // a refusal that is not about one field (e.g. 409, 500) is shown in the dialog, never lost
+  const [formError, setFormError] = useState<unknown>(null);
+  // Fill the form when the dialog opens, and when its initial values change while nothing has been
+  // typed yet (they may arrive after opening). Callers often pass a new object on every render, so
+  // comparing by content keeps a re-render of the page from wiping what the user entered
+  // (owner 2026-12-14: the location price form lost its choices on every change).
+  const initialKey = JSON.stringify(props.initialValues ?? null);
+  const wasOpen = useRef(false);
+  const lastKey = useRef(initialKey);
   useEffect(() => {
-    if (props.open) {
+    const opening = props.open && !wasOpen.current;
+    const changed = props.open && initialKey !== lastKey.current && !form.isFieldsTouched();
+    wasOpen.current = props.open;
+    lastKey.current = initialKey;
+    if (opening) setFormError(null);
+    if (opening || changed) {
       form.resetFields();
       if (props.initialValues) form.setFieldsValue(props.initialValues as never);
     }
-  }, [props.open, props.initialValues, form]);
+  }, [props.open, initialKey, form]);
 
   const submit = async () => {
     const values = await form.validateFields();
     setBusy(true);
+    setFormError(null);
     try {
       await props.onSubmit(values);
       props.onClose();
     } catch (error) {
-      applyFieldErrors(form, error);
+      if (!applyFieldErrors(form, error)) setFormError(error);
     } finally {
       setBusy(false);
     }
@@ -67,6 +83,11 @@ export function FormModal<T extends object>(props: {
       destroyOnHidden
       width={props.width ?? 520}
     >
+      {formError ? (
+        <div style={{ marginTop: 12 }}>
+          <ErrorAlert error={formError} />
+        </div>
+      ) : null}
       <Form form={form} layout="vertical" requiredMark={false} style={{ marginTop: 12 }}>
         {props.children(form)}
       </Form>

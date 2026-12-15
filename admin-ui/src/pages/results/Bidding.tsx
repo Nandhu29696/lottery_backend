@@ -138,6 +138,7 @@ export function DigitBiddingCard({ drawId, subCategoryId }: { drawId: number; su
             onChange={(v) => setPosition(String(v))}
             options={[{ label: 'All', value: 'all' }, ...POSITIONS.map((p) => ({ label: p, value: p }))]}
           />
+          <BiddingCsvButton path={`/admin/draws/${drawId}/bidding.csv`} drawId={drawId} />
           {holdsOn ? (
             <>
               <Segmented
@@ -374,6 +375,27 @@ interface KuberaBidding {
   totalTickets: number;
 }
 
+/** The bidding of a draw as the PHP CSV (bidding_<lottery>_<date>_<time>.csv, owner 2026-12-14). */
+function BiddingCsvButton({ path, drawId }: { path: string; drawId: number }) {
+  const { message } = App.useApp();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      size="small"
+      icon={<DownloadOutlined />}
+      loading={busy}
+      onClick={() => {
+        setBusy(true);
+        download(path, undefined, `bidding_${drawId}.csv`)
+          .catch((e: unknown) => message.error(messageOf(e)))
+          .finally(() => setBusy(false));
+      }}
+    >
+      CSV
+    </Button>
+  );
+}
+
 export const KUBERA_POSITIONS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'] as const;
 
 /** Sequential blue ramp (dataviz reference, light→dark); white text from step 400 up. */
@@ -396,15 +418,18 @@ export function KuberaBiddingCard({ drawId }: { drawId: number }) {
       variant="borderless"
       title={`Bidding · ${count(data?.totalTickets ?? 0)} tickets`}
       extra={
-        <Segmented
-          size="small"
-          value={view}
-          onChange={(v) => setView(v as 'grid' | 'table')}
-          options={[
-            { label: 'Grid', value: 'grid' },
-            { label: 'Table', value: 'table' },
-          ]}
-        />
+        <Space wrap>
+          <Segmented
+            size="small"
+            value={view}
+            onChange={(v) => setView(v as 'grid' | 'table')}
+            options={[
+              { label: 'Grid', value: 'grid' },
+              { label: 'Table', value: 'table' },
+            ]}
+          />
+          <BiddingCsvButton path={`/admin/kubera-draws/${drawId}/bidding.csv`} drawId={drawId} />
+        </Space>
       }
     >
       {!data ? null : data.lines.length === 0 ? (

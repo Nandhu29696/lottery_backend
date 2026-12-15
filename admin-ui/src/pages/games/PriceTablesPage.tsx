@@ -174,6 +174,88 @@ function TierTable4({ tiers, target }: { tiers: Tier4[]; target: number }) {
 
 type Editing = { mode: 'new' } | { mode: 'edit'; table: PriceTable };
 
+/** Tier names match across tables by name (as the server does): "4D  Diamond" = "4d diamond". */
+const tierKey = (name?: string) => (name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+interface PriceRow {
+  key: string;
+  game: string;
+  customer: string;
+  admin: string | null;
+}
+
+function priceRows(customer: PriceTable, admin: PriceTable | undefined): PriceRow[] {
+  const admin3 = new Map((admin?.tiers3d ?? []).map((t) => [tierKey(t.typeName), t.ticketPrice]));
+  const admin4 = new Map((admin?.tiers4d ?? []).map((t) => [tierKey(t.typeName), t.ticketPrice]));
+  return [
+    { key: '1d', game: '1D', customer: customer.price1d, admin: admin?.price1d ?? null },
+    { key: '2d', game: '2D', customer: customer.price2d, admin: admin?.price2d ?? null },
+    ...customer.tiers3d.map((t) => ({
+      key: `3d-${t.id ?? t.typeId}`,
+      game: t.typeName ?? '3D',
+      customer: t.ticketPrice,
+      admin: admin3.get(tierKey(t.typeName)) ?? null,
+    })),
+    ...customer.tiers4d.map((t) => ({
+      key: `4d-${t.id ?? t.typeId}`,
+      game: t.typeName ?? '4D',
+      customer: t.ticketPrice,
+      admin: admin4.get(tierKey(t.typeName)) ?? null,
+    })),
+  ];
+}
+
+/**
+ * Owner 2026-12-14: an agent's price table holds the CUSTOMER price (what the agent's
+ * customers pay); the admin default table holds the ADMIN price. Shown side by side with
+ * the agent's margin per ticket (customer price − admin price), which the agent earns on
+ * top of the commission rate.
+ */
+export function PriceComparison({ customer, admin }: { customer: PriceTable; admin: PriceTable | undefined }) {
+  return (
+    <Table<PriceRow>
+      size="small"
+      rowKey="key"
+      pagination={false}
+      scroll={{ x: 'max-content' }}
+      dataSource={priceRows(customer, admin)}
+      columns={[
+        { title: 'Game', dataIndex: 'game' },
+        {
+          title: 'Customer price',
+          dataIndex: 'customer',
+          align: 'right',
+          render: (v: string) => <b className="tabular">{money(v)}</b>,
+        },
+        {
+          title: 'Admin price',
+          dataIndex: 'admin',
+          align: 'right',
+          render: (v: string | null) =>
+            v === null ? (
+              <span className="muted">not in admin prices</span>
+            ) : (
+              <span className="tabular">{money(v)}</span>
+            ),
+        },
+        {
+          title: 'Agent margin per ticket',
+          align: 'right',
+          render: (_, r) => {
+            if (r.admin === null) return <span className="muted">—</span>;
+            const margin = Number(r.customer) - Number(r.admin);
+            return (
+              <span className="tabular" style={margin < 0 ? { color: '#dc2626' } : undefined}>
+                {money(margin.toFixed(2))}
+              </span>
+            );
+          },
+        },
+      ]}
+    />
+  );
+}
+
 /**
  * Ticket prices and prizes per brand (PHP "Add New Ticket & Amount"). Admin defaults or one agent's own prices.
  * `agent`: the signed-in agent's own tables (PHP Agent → Lottery Games) — edit amounts only; the admin
@@ -186,9 +268,14 @@ export function PriceTablesPage({ agent = false }: { agent?: boolean }) {
   const { targets, adminPrizes } = usePaybackInfo();
   const base = agent ? '/agent/price-tables' : '/admin/price-tables';
   const tables = useApi<PriceTable[]>(base, agent ? undefined : { agentId: owner });
+  // owner 2026-12-14: with an agent chosen, the admin prices are shown next to the agent's customer prices
+  const adminTables = useApi<PriceTable[]>(!agent && owner ? base : null, { agentId: 0 });
+  const adminBySub = new Map((adminTables.data?.data ?? []).map((t) => [t.subCategoryId, t]));
+
   const agents = useApi<{ id: number; name: string }[]>(can(identity, ['agents.view']) ? '/admin/agents' : null, {
     limit: 100,
   });
+  const ownerName = (agents.data?.data ?? []).find((a) => a.id === owner)?.name;
   const confirm = useConfirm();
   const remove = useApiMutation((id: number) => del(`/admin/price-tables/${id}`), {
     refresh: ['/admin/price-tables'],
@@ -196,8 +283,8 @@ export function PriceTablesPage({ agent = false }: { agent?: boolean }) {
   });
 
   const ownerOptions = [
-    { value: 0, label: 'Admin defaults (customers without an agent)' },
-    ...(agents.data?.data ?? []).map((a) => ({ value: a.id, label: `Agent: ${a.name}` })),
+    { value: 0, label: 'Admin prices (customers without an agent)' },
+    ...(agents.data?.data ?? []).map((a) => ({ value: a.id, label: `Customer prices of agent ${a.name}` })),
   ];
 
   return (
@@ -206,7 +293,7 @@ export function PriceTablesPage({ agent = false }: { agent?: boolean }) {
         description={
           agent
             ? 'What a ticket costs my customers and what it wins. New lotteries and 3D / 4D tiers are added by the admin.'
-            : 'What a ticket costs and what it wins. Admin defaults apply to customers without an agent; each agent can have their own.'
+            : 'What a ticket costs and what it wins. Admin prices apply to customers without an agent and are the base of every agent; an agent can have their own customer prices, and the difference is the agent’s margin.'
         }
         actions={
           agent ? undefined : (
@@ -220,6 +307,15 @@ export function PriceTablesPage({ agent = false }: { agent?: boolean }) {
         }
       />
       {tables.error ? <ErrorAlert error={tables.error} /> : null}
+      {!agent && owner ? (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          title={`Customer prices of agent ${ownerName ?? `#${owner}`}`}
+          description="These are the prices this agent’s customers pay and the prizes they win. Each table shows the admin price next to it: the difference is the agent’s margin per ticket, earned on top of the commission rate set under Agents → Commission."
+        />
+      ) : null}
       {tables.isLoading ? (
         <Card className="panel-card" variant="borderless">
           <Skeleton active />
@@ -242,7 +338,13 @@ export function PriceTablesPage({ agent = false }: { agent?: boolean }) {
               title={
                 <Space>
                   {t.subCategoryName}
-                  {agent ? null : <Tag>{t.agentId ? `Agent #${t.agentId}` : 'Admin default'}</Tag>}
+                  {agent ? (
+                    <Tag color="blue">My customers’ prices</Tag>
+                  ) : t.agentId ? (
+                    <Tag color="blue">Customer prices · agent {ownerName ?? `#${t.agentId}`}</Tag>
+                  ) : (
+                    <Tag color="purple">Admin prices</Tag>
+                  )}
                 </Space>
               }
               extra={
@@ -274,9 +376,13 @@ export function PriceTablesPage({ agent = false }: { agent?: boolean }) {
               }
             >
               <Descriptions size="small" column={{ xs: 2, sm: 4 }} style={{ marginBottom: 12 }}>
-                <Descriptions.Item label="1D ticket">{money(t.price1d)}</Descriptions.Item>
+                <Descriptions.Item label={t.agentId ? '1D customer price' : '1D ticket'}>
+                  {money(t.price1d)}
+                </Descriptions.Item>
                 <Descriptions.Item label="1D wins">{money(t.win1d)}</Descriptions.Item>
-                <Descriptions.Item label="2D ticket">{money(t.price2d)}</Descriptions.Item>
+                <Descriptions.Item label={t.agentId ? '2D customer price' : '2D ticket'}>
+                  {money(t.price2d)}
+                </Descriptions.Item>
                 <Descriptions.Item label="2D wins">{money(t.win2d)}</Descriptions.Item>
                 <Descriptions.Item label="1D payback">
                   <PaybackBadge
@@ -297,6 +403,16 @@ export function PriceTablesPage({ agent = false }: { agent?: boolean }) {
                   />
                 </Descriptions.Item>
               </Descriptions>
+              {!agent && t.agentId ? (
+                <div style={{ marginBottom: 16 }}>
+                  <Typography.Text strong>Customer price and admin price</Typography.Text>
+                  {adminTables.isLoading ? (
+                    <Skeleton active paragraph={{ rows: 2 }} title={false} />
+                  ) : (
+                    <PriceComparison customer={t} admin={adminBySub.get(t.subCategoryId)} />
+                  )}
+                </div>
+              ) : null}
               <Row gutter={[16, 16]}>
                 <Col xs={24} xxl={10}>
                   <TierTable3 tiers={t.tiers3d} target={targets['3D']} />
@@ -313,7 +429,8 @@ export function PriceTablesPage({ agent = false }: { agent?: boolean }) {
         editing={editing}
         agent={agent}
         owner={owner}
-        existingBrands={(tables.data?.data ?? []).map((t) => t.subCategoryId)}
+        tables={tables.data?.data ?? []}
+        onEdit={(table) => setEditing({ mode: 'edit', table })}
         onClose={() => setEditing(null)}
       />
     </>
@@ -335,7 +452,9 @@ function PriceTableDrawer(props: {
   /** the agent's own table: amounts only, tiers fixed (agents cannot read the game types) */
   agent: boolean;
   owner: number;
-  existingBrands: number[];
+  /** this owner's tables: a brand that already has one opens it to edit (one table per brand and owner) */
+  tables: PriceTable[];
+  onEdit: (table: PriceTable) => void;
   onClose: () => void;
 }) {
   const [form] = Form.useForm<FormValues>();
@@ -346,6 +465,11 @@ function PriceTableDrawer(props: {
   const types = useApi<GameType[]>(subCategoryId && !props.agent ? '/admin/game-types' : null, { subCategoryId });
   const brands = useBrands('digits');
   const base = props.agent ? '/agent/price-tables' : '/admin/price-tables';
+  // owner 2026-12-14: the editor opens on the SAVED table (read again from the server), not on the
+  // list's copy, so tiers added in the last save always show
+  const editId = props.editing?.mode === 'edit' ? props.editing.table.id : null;
+  const saved = useApi<PriceTable>(editId ? `${base}/${editId}` : null, undefined, { staleTime: 0 });
+  const table = props.editing?.mode === 'edit' ? (saved.data?.data ?? null) : null;
   const save = useApiMutation(
     (v: FormValues) =>
       props.editing?.mode === 'edit'
@@ -357,7 +481,6 @@ function PriceTableDrawer(props: {
   /** tier names of the table being edited — shown instead of the type picker for agents */
   const tierOptions = (game: '3D' | '4D') => {
     if (!fixed) return typeOptions(game);
-    const table = props.editing?.mode === 'edit' ? props.editing.table : null;
     const tiers: { typeId: number; typeName?: string }[] = (game === '3D' ? table?.tiers3d : table?.tiers4d) ?? [];
     return tiers.map((t) => ({ value: t.typeId, label: t.typeName || 'unnamed tier' }));
   };
@@ -367,7 +490,8 @@ function PriceTableDrawer(props: {
     if (!props.editing) return undefined;
     if (props.editing.mode === 'new')
       return { price1d: '', win1d: '', price2d: '', win2d: '', tiers3d: [], tiers4d: [] };
-    const t = props.editing.table;
+    const t = table;
+    if (!t) return undefined;
     return {
       price1d: t.price1d,
       win1d: t.win1d,
@@ -376,7 +500,7 @@ function PriceTableDrawer(props: {
       tiers3d: t.tiers3d,
       tiers4d: t.tiers4d,
     };
-  }, [props.editing]);
+  }, [props.editing, table]);
 
   const typeOptions = (game: '3D' | '4D') =>
     (types.data?.data ?? []).filter((t) => t.gameType === game).map((t) => ({ value: t.id, label: t.name }));
@@ -392,9 +516,12 @@ function PriceTableDrawer(props: {
     }
   };
 
-  const brandOptions = (brands.data?.data ?? [])
-    .filter((b) => !props.existingBrands.includes(b.id))
-    .map((b) => ({ value: b.id, label: b.name }));
+  // owner 2026-12-14: every brand is listed; one that already has prices for this owner opens them
+  const tableOf = (brandId: number) => props.tables.find((t) => t.subCategoryId === brandId);
+  const brandOptions = (brands.data?.data ?? []).map((b) => ({
+    value: b.id,
+    label: tableOf(b.id) ? `${b.name} (has prices: opens them to edit)` : b.name,
+  }));
 
   return (
     <Drawer
@@ -406,17 +533,39 @@ function PriceTableDrawer(props: {
       extra={
         <Space>
           <Button onClick={props.onClose}>Cancel</Button>
-          <Button type="primary" loading={save.isPending} onClick={submit}>
+          <Button
+            type="primary"
+            loading={save.isPending}
+            disabled={props.editing?.mode === 'edit' && !table}
+            onClick={submit}
+          >
             Save prices
           </Button>
         </Space>
       }
     >
       {error ? <ErrorAlert error={error} /> : null}
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={initial} key={JSON.stringify(initial)}>
+      {saved.error ? <ErrorAlert error={saved.error} /> : null}
+      {props.editing?.mode === 'edit' && !table && !saved.error ? <Skeleton active /> : null}
+      <Form
+        hidden={props.editing?.mode === 'edit' && !table}
+        form={form}
+        layout="vertical"
+        requiredMark={false}
+        initialValues={initial}
+        key={JSON.stringify(initial)}
+      >
         {props.editing?.mode === 'new' ? (
           <Form.Item name="subCategoryId" label="Brand" rules={[{ required: true, message: 'Choose a brand' }]}>
-            <Select placeholder="Brand without a table for this owner" options={brandOptions} />
+            <Select
+              placeholder="Choose a brand"
+              showSearch={{ optionFilterProp: 'label' }}
+              options={brandOptions}
+              onChange={(id: number) => {
+                const existing = tableOf(id);
+                if (existing) props.onEdit(existing);
+              }}
+            />
           </Form.Item>
         ) : null}
         <Typography.Title level={5}>1D and 2D</Typography.Title>

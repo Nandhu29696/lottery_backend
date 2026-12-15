@@ -4,6 +4,8 @@
  * as sent by the server ("2026-11-17", "13:05:00", "2026-11-17 13:05:00").
  */
 
+import dayjs, { type Dayjs } from 'dayjs';
+
 /** "1234567" → "12,34,567" (Indian grouping: last three digits, then pairs). */
 function groupIndian(whole: string): string {
   const digits = whole.replace(/^0+(?=\d)/, '');
@@ -50,6 +52,15 @@ export function dateTime(value: string | null | undefined): string {
 /** YYYY-MM-DD of today in India time (for default filters). */
 export function todayIst(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+}
+
+/**
+ * Today → today in India time: the default of every report date range
+ * (owner 2026-12-14), whatever the time zone of the browser.
+ */
+export function todayRange(): [Dayjs, Dayjs] {
+  const today = dayjs(todayIst());
+  return [today, today];
 }
 
 /**

@@ -5,6 +5,7 @@ import {
   EditOutlined,
   EyeOutlined,
   SafetyCertificateOutlined,
+  TeamOutlined,
 } from '@ant-design/icons';
 import {
   Alert,
@@ -85,6 +86,10 @@ interface DrawSource {
   source: 'official' | 'random';
   officialName: string | null;
   officialUrl: string | null;
+  /** owner 2026-12-14: sales close, draw time, and whether the worker declares it */
+  salesCloseAt?: string;
+  drawAt?: string;
+  autoDeclare?: boolean;
   recorded: {
     method: 'official' | 'random';
     value: string;
@@ -169,8 +174,10 @@ function NumberEntry({
   onChange: (v: string) => void;
   label?: string;
 }) {
+  // owner 2026-12-14: Kubera labels A–J and their boxes share one 10-column grid, so each
+  // letter stays over its box at every width
   return (
-    <div>
+    <div className={kind === 'kubera' ? 'kubera-entry' : undefined}>
       {kind === 'kubera' ? (
         <div className="otp-labels" aria-hidden="true">
           {KUBERA_POSITIONS.map((p) => (
@@ -284,11 +291,10 @@ function WhatIfCheck({ kind, drawId }: { kind: Kind; drawId: number }) {
   const { identity } = useAuth();
   const canSeeNames = can(identity, ['results.view']);
   return (
-    <div className="what-if" style={{ marginBottom: 20 }}>
-      <div className="subsection-title">What if this number wins</div>
+    <div className="what-if">
       <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
-        See how many customers and shops would win and what it would pay, at any time, before the draw too. Nothing is
-        declared or saved.
+        Type a number to see who would win and what it would pay, at any time, before the draw too. Nothing is declared
+        or saved.
       </Typography.Paragraph>
       <NumberEntry
         kind={kind}
@@ -322,6 +328,10 @@ function WhatIfCheck({ kind, drawId }: { kind: Kind; drawId: number }) {
       {check.error ? <ErrorAlert error={check.error} /> : null}
       {w && asked ? (
         <div style={{ marginTop: 12 }}>
+          {canSeeNames ? <WhoWouldWin kind={kind} drawId={drawId} asked={asked} /> : null}
+          <div className="subsection-title" style={{ marginTop: 16 }}>
+            What it would pay
+          </div>
           <PreviewFigures
             preview={{
               checkId: '',
@@ -345,10 +355,30 @@ function WhatIfCheck({ kind, drawId }: { kind: Kind; drawId: number }) {
                 : undefined
             }
           />
-          {canSeeNames ? <WhoWouldWin kind={kind} drawId={drawId} asked={asked} /> : null}
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Owner 2026-12-14: "who would win" is its own card ABOVE the result, so it is read
+ * before a number is declared (or corrected).
+ */
+function WhoWouldWinCard({ kind, drawId, correcting }: { kind: Kind; drawId: number; correcting?: boolean }) {
+  return (
+    <Card
+      className="panel-card"
+      variant="borderless"
+      title={
+        <Space>
+          <TeamOutlined /> Who would win
+          {correcting ? <Tag color="warning">Before correcting</Tag> : null}
+        </Space>
+      }
+    >
+      <WhatIfCheck kind={kind} drawId={drawId} />
+    </Card>
   );
 }
 
@@ -462,8 +492,8 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
   const direct = d ? directCustomers(d.rows) : [];
   const shown = view === 'shops' && d && !d.shopsIncluded ? 'agents' : view;
   return (
-    <div className="who-would-win" style={{ marginTop: 16 }}>
-      <div className="subsection-title">Who would win</div>
+    <div className="who-would-win">
+      <div className="subsection-title">Winners of this number</div>
       {list.error ? <ErrorAlert error={list.error} /> : null}
       {list.isLoading ? <Skeleton active paragraph={{ rows: 3 }} /> : null}
       {d ? (
@@ -660,7 +690,10 @@ function DeclareForm(props: {
     quiet: true,
   });
   const complete = value.length === LENGTH[props.kind] && (random || reference.trim().length >= 3);
-  const notYet = props.drawAt > nowIst();
+  // never before sales close, and only after the draw time
+  const openUntil = [props.drawAt, source?.salesCloseAt ?? ''].sort().pop()!;
+  const notYet = openUntil > nowIst();
+  const salesOpen = source?.salesCloseAt ? source.salesCloseAt > nowIst() : false;
 
   const runPreview = async () => {
     setLoading(true);
@@ -714,11 +747,25 @@ function DeclareForm(props: {
     <div className="declare-form">
       {notYet && props.mode === 'declare' ? (
         <Alert
-          type="info"
+          type={salesOpen ? 'warning' : 'info'}
           showIcon
           icon={<ClockCircleOutlined />}
-          title={`The result can be declared after the draw at ${time(props.drawAt.slice(11))}.`}
+          title={
+            salesOpen
+              ? `Sales are open until ${time(source!.salesCloseAt!.slice(11))}. No result can be declared before sales close.`
+              : `Sales closed. The result can be declared after the draw at ${time(props.drawAt.slice(11))}.`
+          }
           style={{ marginBottom: 12 }}
+        />
+      ) : null}
+      {source?.autoDeclare && props.mode === 'declare' ? (
+        <Alert
+          type="success"
+          showIcon
+          icon={<SafetyCertificateOutlined />}
+          style={{ marginBottom: 12 }}
+          title={`Declared automatically at ${time(openUntil.slice(11))}`}
+          description="Automatic results are on for this lottery: once sales have closed and the draw time has passed, the server draws the number and declares it within a minute. You can still declare it yourself."
         />
       ) : null}
       {!source ? (
@@ -874,119 +921,130 @@ export function ResultPanel({ kind, drawId, drawAt }: { kind: Kind; drawId: numb
 
   if (notDeclared || !view) {
     return (
-      <Card className="panel-card" variant="borderless" title="Result">
-        {pending ? (
-          <Alert
-            type="warning"
-            showIcon
-            icon={<SafetyCertificateOutlined />}
-            style={{ marginBottom: 16 }}
-            title={`Waiting for super admin approval: ${pending.payload.winningNumber ?? Object.values(pending.payload.numbers ?? {}).join('')}`}
-            description={`Asked ${dateTime(pending.requestedAt)}. It is declared and paid when approved.`}
-          />
-        ) : null}
-        <WhatIfCheck kind={kind} drawId={drawId} />
-        {canDeclare && !pending ? (
-          <DeclareForm
-            kind={kind}
-            drawId={drawId}
-            mode="declare"
-            drawAt={drawAt}
-            onDone={() => void result.refetch()}
-          />
-        ) : !pending ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No result has been declared for this draw" />
-        ) : null}
-      </Card>
+      <>
+        <WhoWouldWinCard kind={kind} drawId={drawId} />
+        <Card className="panel-card" variant="borderless" title="Result">
+          {pending ? (
+            <Alert
+              type="warning"
+              showIcon
+              icon={<SafetyCertificateOutlined />}
+              style={{ marginBottom: 16 }}
+              title={`Waiting for super admin approval: ${pending.payload.winningNumber ?? Object.values(pending.payload.numbers ?? {}).join('')}`}
+              description={`Asked ${dateTime(pending.requestedAt)}. It is declared and paid when approved.`}
+            />
+          ) : null}
+          {canDeclare && !pending ? (
+            <DeclareForm
+              kind={kind}
+              drawId={drawId}
+              mode="declare"
+              drawAt={drawAt}
+              onDone={() => void result.refetch()}
+            />
+          ) : !pending ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No result has been declared for this draw" />
+          ) : null}
+        </Card>
+      </>
     );
   }
 
   const s = view.settlement;
   return (
-    <Card
-      className="panel-card"
-      variant="borderless"
-      title={
-        <Space>
-          Result{' '}
-          <Tag icon={<CheckCircleFilled />} color="success">
-            Declared
-          </Tag>
-        </Space>
-      }
-      extra={
-        canCorrect ? (
+    <>
+      {correcting ? <WhoWouldWinCard kind={kind} drawId={drawId} correcting /> : null}
+      <Card
+        className="panel-card"
+        variant="borderless"
+        title={
           <Space>
-            <Button icon={<EditOutlined />} onClick={() => setCorrecting((c) => !c)}>
-              {correcting ? 'Cancel' : 'Correct'}
-            </Button>
-            <Button
-              danger
-              icon={<DeleteOutlined />}
-              onClick={() =>
-                modal.confirm({
-                  title: 'Delete this result?',
-                  content:
-                    'Every payout of this result is taken back from the winners. The draw goes back to "result due".',
-                  okText: 'Delete result',
-                  okButtonProps: { danger: true },
-                  onOk: async () => {
-                    try {
-                      await remove.mutateAsync(undefined);
-                    } catch (e) {
-                      modal.error({ title: 'Not deleted', content: messageOf(e) });
-                    }
-                  },
-                })
-              }
-            >
-              Delete
-            </Button>
+            Result{' '}
+            <Tag icon={<CheckCircleFilled />} color="success">
+              Declared
+            </Tag>
           </Space>
-        ) : null
-      }
-    >
-      <ResultBalls kind={kind} result={view.result} />
-      <RecordedSource kind={kind} drawId={drawId} />
-      {correcting ? (
+        }
+        extra={
+          canCorrect ? (
+            <Space>
+              <Button icon={<EditOutlined />} onClick={() => setCorrecting((c) => !c)}>
+                {correcting ? 'Cancel' : 'Correct'}
+              </Button>
+              <Button
+                danger
+                icon={<DeleteOutlined />}
+                onClick={() =>
+                  modal.confirm({
+                    title: 'Delete this result?',
+                    content:
+                      'Every payout of this result is taken back from the winners. The draw goes back to "result due".',
+                    okText: 'Delete result',
+                    okButtonProps: { danger: true },
+                    onOk: async () => {
+                      try {
+                        await remove.mutateAsync(undefined);
+                      } catch (e) {
+                        modal.error({ title: 'Not deleted', content: messageOf(e) });
+                      }
+                    },
+                  })
+                }
+              >
+                Delete
+              </Button>
+            </Space>
+          ) : null
+        }
+      >
+        <ResultBalls kind={kind} result={view.result} />
+        <RecordedSource kind={kind} drawId={drawId} />
+        {correcting ? (
+          <div className="subsection">
+            <div className="subsection-title">Correct the result</div>
+            <DeclareForm
+              kind={kind}
+              drawId={drawId}
+              mode="correct"
+              drawAt={drawAt}
+              onDone={() => setCorrecting(false)}
+            />
+          </div>
+        ) : null}
+        {s ? (
+          <div className="result-stats">
+            <div>
+              <span>Paid in winnings</span>
+              <b>{money(s.totalWinnings)}</b>
+            </div>
+            <div>
+              <span>Agent win commission</span>
+              <b>{money(s.totalAgentCommission)}</b>
+            </div>
+            <div>
+              <span>Winning tickets</span>
+              <b>{count(s.winningLines)}</b>
+            </div>
+            <div>
+              <span>Customers who won</span>
+              <b>{count(s.winningUsers)}</b>
+            </div>
+          </div>
+        ) : (
+          <Alert
+            type="info"
+            showIcon
+            title="This result was declared in the old system; its payout record is not available here."
+          />
+        )}
         <div className="subsection">
-          <div className="subsection-title">Correct the result</div>
-          <DeclareForm kind={kind} drawId={drawId} mode="correct" drawAt={drawAt} onDone={() => setCorrecting(false)} />
+          <div className="subsection-title">
+            Winners {s ? <span className="muted">· paid {dateTime(s.settledAt)}</span> : null}
+          </div>
+          <DrawWinners kind={kind} drawId={drawId} />
         </div>
-      ) : null}
-      {s ? (
-        <div className="result-stats">
-          <div>
-            <span>Paid in winnings</span>
-            <b>{money(s.totalWinnings)}</b>
-          </div>
-          <div>
-            <span>Agent win commission</span>
-            <b>{money(s.totalAgentCommission)}</b>
-          </div>
-          <div>
-            <span>Winning tickets</span>
-            <b>{count(s.winningLines)}</b>
-          </div>
-          <div>
-            <span>Customers who won</span>
-            <b>{count(s.winningUsers)}</b>
-          </div>
-        </div>
-      ) : (
-        <Alert
-          type="info"
-          showIcon
-          title="This result was declared in the old system; its payout record is not available here."
-        />
-      )}
-      <div className="subsection">
-        <div className="subsection-title">
-          Winners {s ? <span className="muted">· paid {dateTime(s.settledAt)}</span> : null}
-        </div>
-        <DrawWinners kind={kind} drawId={drawId} />
-      </div>
-    </Card>
+      </Card>
+    </>
   );
 }
 

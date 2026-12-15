@@ -349,10 +349,21 @@ async function planForKuberaDraw(trx: Knex.Transaction, draw: KuberaLotterygames
 // Public operations
 // ---------------------------------------------------------------------------
 
-function assertDrawFinished(drawDate: string, drawTime: string) {
-  if (currentDateTime() < `${drawDate} ${drawTime}`) {
+/**
+ * A result is declared only after sales have closed (draw_date end_time) and the
+ * draw time has passed (owner 2026-12-14: never before sales close).
+ */
+function assertDrawFinished(draw: { draw_date: string; end_time: string; draw_time: string }) {
+  const date = String(draw.draw_date).slice(0, 10);
+  const salesCloseAt = `${date} ${draw.end_time}`;
+  const drawAt = `${date} ${draw.draw_time}`;
+  if (currentDateTime() < salesCloseAt) {
+    throw new AppError(409, 'SALES_OPEN', 'Results can only be declared after sales close', { salesCloseAt, drawAt });
+  }
+  if (currentDateTime() < drawAt) {
     throw new AppError(409, 'DRAW_NOT_FINISHED', 'Results can only be declared after the draw time', {
-      drawAt: `${drawDate} ${drawTime}`,
+      drawAt,
+      salesCloseAt,
     });
   }
 }
@@ -369,7 +380,7 @@ async function declareDigitResultUnmetered(
     async (trx) => {
       const draw = await trx<LotterygamesRow>('lotterygames').where('id', drawId).forUpdate().first();
       if (!draw) throw notFound('Draw not found');
-      assertDrawFinished(draw.draw_date, draw.draw_time);
+      assertDrawFinished(draw);
       if (await digitResultsRepository.findByDraw(drawId, trx)) {
         throw new AppError(409, 'RESULT_EXISTS', 'A result is already declared for this draw; correct it instead');
       }
@@ -504,7 +515,7 @@ async function declareKuberaResultUnmetered(
     async (trx) => {
       const draw = await trx<KuberaLotterygamesRow>('kubera_lotterygames').where('id', drawId).forUpdate().first();
       if (!draw) throw notFound('Draw not found');
-      assertDrawFinished(draw.draw_date, draw.draw_time);
+      assertDrawFinished(draw);
       if (await kuberaResultsRepository.findByDraw(drawId, trx)) {
         throw new AppError(409, 'RESULT_EXISTS', 'A result is already declared for this draw; correct it instead');
       }
@@ -631,9 +642,9 @@ async function deleteKuberaResultUnmetered(drawId: number, actor: Principal) {
  */
 export async function assertCanDeclare(kind: DrawKind, drawId: number): Promise<void> {
   const table = kind === 'digits' ? 'lotterygames' : 'kubera_lotterygames';
-  const draw = await db(table).select('draw_date', 'draw_time').where('id', drawId).first();
+  const draw = await db(table).select('draw_date', 'end_time', 'draw_time').where('id', drawId).first();
   if (!draw) throw notFound('Draw not found');
-  assertDrawFinished(draw.draw_date, draw.draw_time);
+  assertDrawFinished(draw);
   const existing =
     kind === 'digits'
       ? await digitResultsRepository.findByDraw(drawId)

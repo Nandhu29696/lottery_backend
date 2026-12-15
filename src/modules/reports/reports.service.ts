@@ -4,6 +4,7 @@ import { addDays, currentDateTime, today } from '../../common/time.js';
 import { env } from '../../config/env.js';
 import { db } from '../../db/knex.js';
 import { agentNewCustomers } from '../admin/customer-joins.service.js';
+import { inactiveCustomersAlert } from '../admin/inactive-customers.service.js';
 import {
   commissionPayable,
   dailyTrend,
@@ -76,7 +77,8 @@ export async function adminDashboardFor(access: { permissions: readonly string[]
   const has = (p: string) => access.permissions.includes(p);
   const withMoney = has('dashboard.finance');
   const day = today();
-  const result: Record<string, unknown> = {};
+  // owner 2026-12-14: the India date every "today" figure is for, shown on the dashboard
+  const result: Record<string, unknown> = { date: day };
 
   if (has('dashboard.operations') && has('dashboard.finance')) Object.assign(result, await adminDashboard());
 
@@ -126,6 +128,9 @@ export async function adminDashboardFor(access: { permissions: readonly string[]
       commissionPayable: await commissionPayable(),
     };
   }
+
+  // owner 2026-12-14: customers with no activity for more than 15 days
+  if (has('customers.view')) result.inactiveCustomers = await inactiveCustomersAlert();
 
   if (has('approvals.decide')) {
     result.approvals = {
@@ -197,7 +202,8 @@ export async function agentCommissionByDraw(agentId: number, from: string, to: s
         >)
       : Promise.resolve([]);
   // sales: what the customers this commission was earned on paid for their tickets in that draw
-  const salesOf = (table: string, category: number, ids: number[]) =>
+  // digit lines keep the price of one ticket, Kubera lines the line total (owner 2026-12-14: tickets × price)
+  const salesOf = (table: string, category: number, ids: number[], lineSales: string) =>
     ids.length
       ? (db(`${table} as l`)
           .join(
@@ -212,15 +218,15 @@ export async function agentCommissionByDraw(agentId: number, from: string, to: s
           )
           .whereIn('l.ticket_id', ids)
           .groupBy('l.ticket_id')
-          .select('l.ticket_id', db.raw('SUM(l.amount) AS sales')) as Promise<
+          .select('l.ticket_id', db.raw(`SUM(${lineSales}) AS sales`)) as Promise<
           { ticket_id: number; sales: string | null }[]
         >)
       : Promise.resolve([]);
   const [digitDraws, kuberaDraws, digitSales, kuberaSales] = await Promise.all([
     drawsOf('lotterygames', idsOf(1)),
     drawsOf('kubera_lotterygames', idsOf(3)),
-    salesOf('digits_prizeselection', 1, idsOf(1)),
-    salesOf('kubera_prizeselection', 3, idsOf(3)),
+    salesOf('digits_prizeselection', 1, idsOf(1), 'l.amount * l.count'),
+    salesOf('kubera_prizeselection', 3, idsOf(3), 'l.amount'),
   ]);
   const draws = new Map<string, { draw_date: string; draw_time: string; lottery: string | null }>([
     ...digitDraws.map((d) => [`1|${d.id}`, d] as const),
@@ -301,7 +307,12 @@ export async function kuberaBidding(drawId: number, filter: BiddingFilter) {
   if (filter.agentId) query.where('s.agent_id', filter.agentId);
   const rows = (await query) as { selected_position: string; number: string; count: string; amount: string }[];
   return {
-    draw: { id: draw.id, drawDate: draw.draw_date, drawTime: draw.draw_time },
+    draw: {
+      id: draw.id,
+      subCategoryId: Number(draw.sub_category),
+      drawDate: draw.draw_date,
+      drawTime: draw.draw_time,
+    },
     lines: rows.map((r) => ({
       position: r.selected_position,
       number: r.number,
@@ -312,11 +323,15 @@ export async function kuberaBidding(drawId: number, filter: BiddingFilter) {
   };
 }
 
-/** RFC 4180 CSV (formula-injection safe: cells starting with = + - @ are prefixed with '). */
+/**
+ * RFC 4180 CSV (formula-injection safe: cells starting with = + - @ are prefixed with ').
+ * Plain numbers (e.g. a negative balance "-120.00") and a lone "-" are not formulas and stay
+ * as they are, so spreadsheets read them as numbers.
+ */
 export function toCsv(header: string[], rows: (string | number | null)[][]): string {
   const cell = (value: string | number | null) => {
     let text = value === null ? '' : String(value);
-    if (/^[=+\-@]/.test(text)) text = `'${text}`;
+    if (/^[=+\-@]/.test(text) && !/^-(\d+(\.\d+)?)?$/.test(text)) text = `'${text}`;
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   return [header, ...rows].map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';

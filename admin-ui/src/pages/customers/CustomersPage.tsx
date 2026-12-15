@@ -9,6 +9,7 @@ import {
   Drawer,
   Form,
   Input,
+  Segmented,
   Select,
   Skeleton,
   Space,
@@ -16,6 +17,7 @@ import {
   Tooltip,
 } from 'antd';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { download } from '../../api/client';
 import { del, patch, useApi, useApiMutation } from '../../api/hooks';
 import { useAuth } from '../../auth/AuthProvider';
@@ -25,7 +27,7 @@ import { DataTable } from '../../components/DataTable';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { useConfirm } from '../../components/useConfirm';
 import { messageOf } from '../../lib/errors';
-import { money } from '../../lib/format';
+import { dateTime, money } from '../../lib/format';
 import { CustomerHistory } from '../approvals/ApprovalsPages';
 import { AmountInput } from '../games/PriceTablesPage';
 
@@ -40,6 +42,73 @@ export interface Customer {
   agentReferralCode: string | null;
   profileImageUrl: string | null;
 }
+/** GET /admin/inactive-customers: no wallet transaction or app sign-in for more than `days` days */
+export interface InactiveCustomer {
+  id: number;
+  name: string;
+  mobile: string;
+  agentId: number | null;
+  agentName: string | null;
+  lastActivityAt: string | null;
+  lastActivity: string | null;
+  daysInactive: number | null;
+}
+export const INACTIVE_DAYS = 15;
+
+/** Customers quiet for more than 15 days (owner 2026-12-14), with what they last did and when. */
+function InactiveCustomersTable({ onOpen }: { onOpen: (id: number) => void }) {
+  return (
+    <>
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 16 }}
+        title={`Customers with no ticket, deposit, withdrawal or app sign-in for more than ${INACTIVE_DAYS} days. The ones who went quiet most recently are first.`}
+      />
+      <DataTable<InactiveCustomer>
+        path="/admin/inactive-customers"
+        rowKey="id"
+        query={{ days: INACTIVE_DAYS }}
+        emptyText={`Every customer was active in the last ${INACTIVE_DAYS} days`}
+        columns={[
+          {
+            title: 'Customer',
+            render: (_, c) => (
+              <span>
+                {c.name} <span className="muted">#{c.id}</span>
+              </span>
+            ),
+          },
+          { title: 'Mobile', dataIndex: 'mobile' },
+          {
+            title: 'Agent',
+            render: (_, c) => (c.agentName ? <Tag>{c.agentName}</Tag> : <Tag color="default">No agent</Tag>),
+          },
+          {
+            title: 'Last activity',
+            render: (_, c) =>
+              c.lastActivityAt ? (
+                <span>
+                  {dateTime(c.lastActivityAt)} <span className="muted">· {c.lastActivity}</span>
+                </span>
+              ) : (
+                <span className="muted">No activity recorded</span>
+              ),
+          },
+          {
+            title: 'Days quiet',
+            dataIndex: 'daysInactive',
+            align: 'right',
+            render: (v: number | null) =>
+              v === null ? <span className="muted">—</span> : <Tag color={v > 30 ? 'red' : 'orange'}>{v} days</Tag>,
+          },
+          { title: '', align: 'right', render: (_, c) => <Button onClick={() => onOpen(c.id)}>Open</Button> },
+        ]}
+      />
+    </>
+  );
+}
+
 interface CustomerDetail extends Customer {
   bankAccount: { accountHolderName: string; accountNumber: string; ifsc: string; upiId: string | null } | null;
   totalWithdrawn: string;
@@ -267,6 +336,9 @@ export function CustomersPage() {
   const [open, setOpen] = useState<number | null>(null);
   const agents = useAgents();
   const { message } = App.useApp();
+  // /customers?view=inactive (the dashboard alert links here)
+  const [params, setParams] = useSearchParams();
+  const inactive = params.get('view') === 'inactive';
 
   return (
     <>
@@ -286,62 +358,77 @@ export function CustomersPage() {
         }
       />
       <Card className="panel-card" variant="borderless">
-        <Space wrap style={{ marginBottom: 16 }}>
-          <Input.Search
-            allowClear
-            placeholder="Name or mobile"
-            onSearch={(v) => setSearch(v.trim())}
-            style={{ width: 260 }}
-          />
-          <Select
-            allowClear
-            placeholder="Any agent"
-            value={agentId}
-            onChange={setAgentId}
-            style={{ width: 220 }}
-            options={[
-              { value: 0, label: 'No agent' },
-              ...(agents.data?.data ?? []).map((a) => ({ value: a.id, label: a.name })),
-            ]}
-          />
-        </Space>
-        <DataTable<Customer>
-          path="/admin/users"
-          rowKey="id"
-          query={{ search: search || undefined, agentId }}
-          emptyText="No customers match"
-          columns={[
-            {
-              title: 'Customer',
-              render: (_, c) => (
-                <Space>
-                  <Avatar size="small" src={c.profileImageUrl ?? undefined} icon={<UserOutlined />} />
-                  <span>
-                    {c.name} <span className="muted">#{c.id}</span>
-                  </span>
-                </Space>
-              ),
-            },
-            { title: 'Mobile', dataIndex: 'mobile' },
-            {
-              title: 'Agent',
-              render: (_, c) => (c.agentName ? <Tag>{c.agentName}</Tag> : <span className="muted">—</span>),
-            },
-            {
-              title: 'Wallet',
-              dataIndex: 'wallet',
-              align: 'right',
-              render: (v: string) => <span className="tabular">{money(v)}</span>,
-            },
-            {
-              title: 'Winnings',
-              dataIndex: 'winnings',
-              align: 'right',
-              render: (v: string) => <span className="tabular">{money(v)}</span>,
-            },
-            { title: '', align: 'right', render: (_, c) => <Button onClick={() => setOpen(c.id)}>Open</Button> },
+        <Segmented
+          style={{ marginBottom: 16 }}
+          value={inactive ? 'inactive' : 'all'}
+          onChange={(v) => setParams(v === 'inactive' ? { view: 'inactive' } : {}, { replace: true })}
+          options={[
+            { value: 'all', label: 'All customers' },
+            { value: 'inactive', label: `Inactive ${INACTIVE_DAYS}+ days` },
           ]}
         />
+        {inactive ? (
+          <InactiveCustomersTable onOpen={setOpen} />
+        ) : (
+          <>
+            <Space wrap style={{ marginBottom: 16 }}>
+              <Input.Search
+                allowClear
+                placeholder="Name or mobile"
+                onSearch={(v) => setSearch(v.trim())}
+                style={{ width: 260 }}
+              />
+              <Select
+                allowClear
+                placeholder="Any agent"
+                value={agentId}
+                onChange={setAgentId}
+                style={{ width: 220 }}
+                options={[
+                  { value: 0, label: 'No agent' },
+                  ...(agents.data?.data ?? []).map((a) => ({ value: a.id, label: a.name })),
+                ]}
+              />
+            </Space>
+            <DataTable<Customer>
+              path="/admin/users"
+              rowKey="id"
+              query={{ search: search || undefined, agentId }}
+              emptyText="No customers match"
+              columns={[
+                {
+                  title: 'Customer',
+                  render: (_, c) => (
+                    <Space>
+                      <Avatar size="small" src={c.profileImageUrl ?? undefined} icon={<UserOutlined />} />
+                      <span>
+                        {c.name} <span className="muted">#{c.id}</span>
+                      </span>
+                    </Space>
+                  ),
+                },
+                { title: 'Mobile', dataIndex: 'mobile' },
+                {
+                  title: 'Agent',
+                  render: (_, c) => (c.agentName ? <Tag>{c.agentName}</Tag> : <span className="muted">—</span>),
+                },
+                {
+                  title: 'Wallet',
+                  dataIndex: 'wallet',
+                  align: 'right',
+                  render: (v: string) => <span className="tabular">{money(v)}</span>,
+                },
+                {
+                  title: 'Winnings',
+                  dataIndex: 'winnings',
+                  align: 'right',
+                  render: (v: string) => <span className="tabular">{money(v)}</span>,
+                },
+                { title: '', align: 'right', render: (_, c) => <Button onClick={() => setOpen(c.id)}>Open</Button> },
+              ]}
+            />
+          </>
+        )}
       </Card>
       <CustomerDrawer id={open} onClose={() => setOpen(null)} />
     </>

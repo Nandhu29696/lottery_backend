@@ -101,7 +101,7 @@ export function StaffPage() {
   const roles = useRoles();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<StaffMember | null>(null);
-  const confirm = useConfirm();
+  const { message } = App.useApp();
   const showPassword = useShowPassword();
   const refresh = ['/admin/staff', '/admin/roles'];
   const create = useApiMutation((body: Record<string, unknown>) => post('/admin/staff', body), {
@@ -116,7 +116,13 @@ export function StaffPage() {
         : patch(`/admin/staff/${v.member.id}`, v.body),
     { refresh, done: 'Saved', quiet: true },
   );
-  const reset = useApiMutation((id: number) => post(`/admin/staff/${id}/reset-password`, {}), { refresh, quiet: true });
+  // owner 2026-12-14: an admin may type the new password or let the server generate one
+  const [resetting, setResetting] = useState<StaffMember | null>(null);
+  const reset = useApiMutation(
+    (v: { id: number; password?: string }) =>
+      post(`/admin/staff/${v.id}/reset-password`, v.password ? { password: v.password } : {}),
+    { refresh, quiet: true },
+  );
   const roleOptions = (roles.data?.data ?? []).map((r) => ({ value: r.id, label: r.name }));
 
   return (
@@ -194,23 +200,11 @@ export function StaffPage() {
                     {m.type === 'admin' ? 'Roles' : 'Edit'}
                   </Button>
                   {m.type === 'staff' ? (
-                    <Tooltip title={'Reset password'}>
+                    <Tooltip title="Set or reset password">
                       <Button
                         icon={<KeyOutlined />}
-                        aria-label="Reset password"
-                        onClick={() =>
-                          confirm({
-                            title: `Reset the password of ${m.name}?`,
-                            content: 'A new password is generated and shown once; the person is signed out everywhere.',
-                            okText: 'Reset password',
-                            action: async () => {
-                              const r = await reset.mutateAsync(m.id);
-                              showPassword(m.username, (r.data as { generatedPassword?: string }).generatedPassword);
-                              return r;
-                            },
-                            done: 'Password reset',
-                          })
-                        }
+                        aria-label="Set or reset password"
+                        onClick={() => setResetting(m)}
                       />
                     </Tooltip>
                   ) : null}
@@ -347,6 +341,79 @@ export function StaffPage() {
             </>
           )
         }
+      </FormModal>
+
+      <FormModal<{ mode: 'generate' | 'manual'; password?: string; confirm?: string }>
+        open={resetting !== null}
+        title={resetting ? `Password of ${resetting.name} (@${resetting.username})` : ''}
+        okText="Set password"
+        initialValues={{ mode: 'generate' }}
+        onClose={() => setResetting(null)}
+        onSubmit={async (v) => {
+          const member = resetting!;
+          const r = await reset.mutateAsync({ id: member.id, password: v.mode === 'manual' ? v.password : undefined });
+          const generated = (r.data as { generatedPassword?: string }).generatedPassword;
+          if (generated) showPassword(member.username, generated);
+          else message.success(`Password set for ${member.username}`);
+          return r;
+        }}
+      >
+        {(form) => (
+          <>
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              title="The person is signed out everywhere and must choose their own password at the next sign-in."
+            />
+            <Form.Item name="mode" label="New password">
+              <Radio.Group
+                options={[
+                  { value: 'generate', label: 'Generate one (shown once)' },
+                  { value: 'manual', label: 'Type it' },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item noStyle shouldUpdate={(a, b) => a.mode !== b.mode}>
+              {() =>
+                form.getFieldValue('mode') === 'manual' ? (
+                  <>
+                    <Form.Item
+                      name="password"
+                      label="Password"
+                      extra="At least 10 characters, with a letter and a digit."
+                      rules={[
+                        { required: true },
+                        { min: 10, message: 'At least 10 characters' },
+                        { max: 72, message: 'At most 72 characters' },
+                        { pattern: /[A-Za-z]/, message: 'Use at least one letter' },
+                        { pattern: /\d/, message: 'Use at least one digit' },
+                      ]}
+                    >
+                      <Input.Password autoComplete="new-password" />
+                    </Form.Item>
+                    <Form.Item
+                      name="confirm"
+                      label="Type it again"
+                      dependencies={['password']}
+                      rules={[
+                        { required: true },
+                        ({ getFieldValue }) => ({
+                          validator: (_, value) =>
+                            !value || value === getFieldValue('password')
+                              ? Promise.resolve()
+                              : Promise.reject(new Error('The two passwords differ')),
+                        }),
+                      ]}
+                    >
+                      <Input.Password autoComplete="new-password" />
+                    </Form.Item>
+                  </>
+                ) : null
+              }
+            </Form.Item>
+          </>
+        )}
       </FormModal>
     </>
   );

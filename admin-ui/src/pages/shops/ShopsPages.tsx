@@ -38,7 +38,7 @@ import { FormModal, fromDate, PageHeader, useBrands } from '../../components/com
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { useConfirm } from '../../components/useConfirm';
 import { messageOf } from '../../lib/errors';
-import { count, date, dateTime, money, time } from '../../lib/format';
+import { count, date, dateTime, money, time, todayRange } from '../../lib/format';
 import { PAGE_SIZE, clientPaging } from '../../components/paging';
 
 /*
@@ -946,7 +946,7 @@ export function ShopSalesPage() {
   const { message } = App.useApp();
   const [view, setView] = useState<View>('shop');
   const [game, setGame] = useState<'all' | 'digits' | 'kubera'>('all');
-  const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(6, 'day'), dayjs()]);
+  const [range, setRange] = useState<[Dayjs, Dayjs]>(todayRange);
   const [shopId, setShopId] = useState<number | undefined>();
   const [agentId, setAgentId] = useState<number | undefined>();
   const [regionId, setRegionId] = useState<number | undefined>();

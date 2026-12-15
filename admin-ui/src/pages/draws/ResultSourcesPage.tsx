@@ -1,5 +1,5 @@
 import { EditOutlined, GlobalOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Form, Input, Segmented, Tag } from 'antd';
+import { Alert, Button, Card, Form, Input, Segmented, Switch, Tag } from 'antd';
 import { Table } from '../../components/ExcelTable';
 import { useState } from 'react';
 import { put, useApi, useApiMutation } from '../../api/hooks';
@@ -25,7 +25,10 @@ interface SourceRow {
   officialUrl: string | null;
   isDefault: boolean;
   updatedAt: string | null;
+  /** owner 2026-12-14: the worker declares the drawn number after sales close and the draw time */
+  autoDeclare: boolean;
 }
+type SourceForm = { source: 'official' | 'random'; officialName?: string; officialUrl?: string; autoDeclare?: boolean };
 
 const SOURCE_VIEW = {
   official: { label: 'Official draw', icon: <GlobalOutlined />, color: 'blue' },
@@ -38,11 +41,12 @@ export function ResultSourcesPage() {
   const sources = useApi<SourceRow[]>('/admin/result-sources');
   const [editing, setEditing] = useState<SourceRow | null>(null);
   const save = useApiMutation(
-    (v: { source: 'official' | 'random'; officialName?: string; officialUrl?: string }) =>
+    (v: SourceForm) =>
       put(`/admin/result-sources/${editing!.kind}/${editing!.subCategoryId}`, {
         source: v.source,
         officialName: v.source === 'official' ? v.officialName?.trim() || null : null,
         officialUrl: v.source === 'official' ? v.officialUrl?.trim() || null : null,
+        autoDeclare: v.source === 'random' ? Boolean(v.autoDeclare) : false,
       }),
     { refresh: ['/admin/result-sources'], done: 'Result source saved', quiet: true },
   );
@@ -96,6 +100,17 @@ export function ResultSourcesPage() {
                 ),
             },
             {
+              title: 'Declared by',
+              render: (_, r) =>
+                r.source === 'official' ? (
+                  <span className="muted">Staff, with the official reference</span>
+                ) : r.autoDeclare ? (
+                  <Tag color="green">Automatically after sales close</Tag>
+                ) : (
+                  <span>Staff</span>
+                ),
+            },
+            {
               title: 'Changed',
               className: 'nowrap',
               dataIndex: 'updatedAt',
@@ -118,7 +133,7 @@ export function ResultSourcesPage() {
           ]}
         />
       </Card>
-      <FormModal<{ source: 'official' | 'random'; officialName?: string; officialUrl?: string }>
+      <FormModal<SourceForm>
         open={editing !== null}
         title={editing ? `Result source · ${editing.lottery}` : ''}
         initialValues={
@@ -127,6 +142,7 @@ export function ResultSourcesPage() {
                 source: editing.source,
                 officialName: editing.officialName ?? undefined,
                 officialUrl: editing.officialUrl ?? undefined,
+                autoDeclare: editing.autoDeclare,
               }
             : undefined
         }
@@ -159,11 +175,22 @@ export function ResultSourcesPage() {
                     </Form.Item>
                   </>
                 ) : (
-                  <Alert
-                    type="warning"
-                    showIcon
-                    title="Only for house games: the server draws every result of this lottery, once per draw."
-                  />
+                  <>
+                    <Alert
+                      type="warning"
+                      showIcon
+                      style={{ marginBottom: 16 }}
+                      title="Only for house games: the server draws every result of this lottery, once per draw."
+                    />
+                    <Form.Item
+                      name="autoDeclare"
+                      label="Declare automatically"
+                      valuePropName="checked"
+                      extra="Once sales have closed and the draw time has passed, the server draws the number and declares it, with the same checks and payouts as a staff declaration. Only draws of today and yesterday are declared. Each declaration is in the audit log."
+                    >
+                      <Switch checkedChildren="On" unCheckedChildren="Off" />
+                    </Form.Item>
+                  </>
                 )
               }
             </Form.Item>

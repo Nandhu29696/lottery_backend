@@ -39,9 +39,17 @@ const SOURCE = {
 /** Customers without an agent (NULL or 0) are one group with key 0, named "Admin" like PHP. */
 const AGENT_KEY = 'CASE WHEN s.agent_id IS NULL OR s.agent_id = 0 THEN 0 ELSE s.agent_id END';
 
-const SUMS = [
+/**
+ * Sales of a line: digit lines keep the price of ONE ticket in `amount`, so their
+ * sales are amount × count; Kubera lines already keep the line total. PHP added the
+ * digit unit prices without the count and undercounted sales; owner 2026-12-14:
+ * report tickets × price.
+ */
+export const LINE_SALES = { digits: 'd.amount * d.count', kubera: 'd.amount' } as const;
+
+const sums = (game: Game) => [
   db.raw('COALESCE(SUM(d.count), 0) AS count'),
-  db.raw('COALESCE(SUM(d.amount), 0) AS sales'),
+  db.raw(`COALESCE(SUM(${LINE_SALES[game]}), 0) AS sales`),
   db.raw('COALESCE(SUM(d.winning_amount), 0) AS winnings'),
 ];
 
@@ -100,7 +108,7 @@ function lines(game: Game, filter: ReportFilter, options: { scope?: 'all' | 'per
 }
 
 async function totalsOf(game: Game, filter: ReportFilter) {
-  return figures((await lines(game, filter).select(SUMS).first()) as SumRow | undefined);
+  return figures((await lines(game, filter).select(sums(game)).first()) as SumRow | undefined);
 }
 
 const time = (value: unknown) => (value === null || value === undefined ? null : String(value));
@@ -123,7 +131,7 @@ export async function ticketReport(game: Game, filter: ReportFilter, page: Pagin
       db.raw('MAX(l.end_time) AS end_time'),
       'd.selected_position',
       'd.number',
-      ...SUMS,
+      ...sums(game),
     )
     .groupBy('l.id', 'd.selected_position', 'd.number');
 
@@ -276,7 +284,7 @@ export async function customerTickets(
 
   const [rows, totalsRow, count] = await Promise.all([
     page ? list.clone().offset(toOffset(page).offset).limit(toOffset(page).limit) : list.clone().limit(50_000),
-    query.clone().select(SUMS).first(),
+    query.clone().select(sums(game)).first(),
     query.clone().count({ n: '*' }).first(),
   ]);
   const total = Number((count as { n?: number | string } | undefined)?.n ?? 0);
@@ -331,7 +339,7 @@ export async function buyersReport(game: Game | 'all', filter: ReportFilter) {
             db.raw('MAX(s.mobileNo) AS customer_mobile'),
             db.raw('COUNT(*) AS line_count'),
             db.raw('MAX(d.created_at) AS last_bought'),
-            ...SUMS,
+            ...sums(g),
           )
           .groupBy('d.user_id') as Promise<
           (SumRow & {
@@ -408,7 +416,7 @@ export async function buyersReport(game: Game | 'all', filter: ReportFilter) {
 export async function agentHistory(game: Game, filter: ReportFilter) {
   const rows: Record<string, unknown>[] = await lines(game, filter)
     .leftJoin('agents as a', 'a.id', 's.agent_id')
-    .select(db.raw(`${AGENT_KEY} AS agent_key`), db.raw('MAX(a.name) AS agent_name'), ...SUMS)
+    .select(db.raw(`${AGENT_KEY} AS agent_key`), db.raw('MAX(a.name) AS agent_name'), ...sums(game))
     .groupByRaw(AGENT_KEY)
     .orderByRaw(AGENT_KEY);
   return {
@@ -436,33 +444,40 @@ async function groupedFigures(game: Game, filter: ReportFilter, view: GroupView,
     .select(
       db.raw(`${key} AS group_key`),
       db.raw('MAX(a.name) AS agent_name'),
+      // owner 2026-12-14: the customer's agent, from the customer record (users.agent_id)
+      db.raw('MAX(a.id) AS agent_id'),
+      db.raw('MAX(a.referral_code) AS agent_code'),
       db.raw('MAX(s.user_name) AS customer_name'),
       db.raw('MAX(s.mobileNo) AS customer_mobile'),
-      ...SUMS,
+      ...sums(game),
     )
     .groupByRaw(key)
     .orderByRaw(key);
-  return (await query) as (SumRow & {
-    group_key: number | string;
-    agent_name: string | null;
-    customer_name: string | null;
-    customer_mobile: string | null;
-  })[];
+  return (await query) as (SumRow & GroupRow)[];
 }
 
-function groupLabel(
-  view: GroupView,
-  row: {
-    group_key: number | string;
-    agent_name: string | null;
-    customer_name: string | null;
-    customer_mobile: string | null;
-  },
-) {
+interface GroupRow {
+  group_key: number | string;
+  agent_name: string | null;
+  agent_id: number | string | null;
+  agent_code: string | null;
+  customer_name: string | null;
+  customer_mobile: string | null;
+}
+
+function groupLabel(view: GroupView, row: GroupRow) {
   const id = Number(row.group_key);
-  return view === 'agent'
-    ? { agentId: id, agentName: id === 0 ? 'Admin' : (row.agent_name ?? `Agent ${id}`) }
-    : { userId: id, customerName: row.customer_name, customerMobile: row.customer_mobile };
+  if (view === 'agent') return { agentId: id, agentName: id === 0 ? 'Admin' : (row.agent_name ?? `Agent ${id}`) };
+  const agentId = row.agent_id ? Number(row.agent_id) : null;
+  return {
+    userId: id,
+    customerName: row.customer_name,
+    customerMobile: row.customer_mobile,
+    // owner 2026-12-14: which agent the customer belongs to; null = no agent (admin prices)
+    agentId,
+    agentName: agentId ? (row.agent_name ?? `Agent ${agentId}`) : null,
+    agentCode: agentId ? row.agent_code : null,
+  };
 }
 
 /**
@@ -495,7 +510,7 @@ export async function paymentsReport(game: Game, filter: ReportFilter, view: Gro
 export async function accountsReport(game: Game, filter: ReportFilter, view: GroupView) {
   const key = groupKey(view);
   const breakdownQuery = lines(game, filter)
-    .select(db.raw(`${key} AS group_key`), ...SUMS)
+    .select(db.raw(`${key} AS group_key`), ...sums(game))
     .groupByRaw(key);
   if (game === 'digits') {
     breakdownQuery
@@ -550,7 +565,7 @@ export async function accountsReport(game: Game, filter: ReportFilter, view: Gro
 export async function gameWiseReport(game: Game, filter: ReportFilter, breakdown: boolean) {
   const rows = await lines(game, filter)
     .leftJoin('ticket_category as tc', 'tc.id', 'l.sub_category')
-    .select('l.sub_category', 'l.draw_time', db.raw('MAX(tc.sub_category) AS category_name'), ...SUMS)
+    .select('l.sub_category', 'l.draw_time', db.raw('MAX(tc.sub_category) AS category_name'), ...sums(game))
     .groupBy('l.sub_category', 'l.draw_time')
     .orderByRaw('l.sub_category + 0')
     .orderBy('l.draw_time');
@@ -558,7 +573,7 @@ export async function gameWiseReport(game: Game, filter: ReportFilter, breakdown
   const parts = new Map<string, Record<string, unknown>[]>();
   if (breakdown) {
     const query = lines(game, filter)
-      .select('l.sub_category', 'l.draw_time', ...SUMS)
+      .select('l.sub_category', 'l.draw_time', ...sums(game))
       .groupBy('l.sub_category', 'l.draw_time');
     if (game === 'digits') {
       query

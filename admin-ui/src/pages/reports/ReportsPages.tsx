@@ -11,7 +11,7 @@ import { BrandSelect, fromDate, PageHeader } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { clientPaging, useServerPaging } from '../../components/paging';
 import { messageOf } from '../../lib/errors';
-import { count, date, money, time } from '../../lib/format';
+import { count, date, money, time, todayRange } from '../../lib/format';
 
 /**
  * The PHP "Accounts" menu (phase A2 API): tickets, history, payments, accounts
@@ -35,8 +35,9 @@ interface Filters {
   drawTime?: string;
 }
 
-function useFilters(initialDays = 30) {
-  return useState<Filters>({ game: 'digits', range: [dayjs().subtract(initialDays - 1, 'day'), dayjs()] });
+/** Every report opens on today, India time (owner 2026-12-14); the range stays editable. */
+function useFilters() {
+  return useState<Filters>({ game: 'digits', range: todayRange() });
 }
 
 const toQuery = (f: Filters) => ({
@@ -583,7 +584,7 @@ export function TicketsReportPage() {
   const [view, setView] = useState<'numbers' | TicketView>('numbers');
   // owner 2026-12-08: result chips on the each-ticket views
   const [status, setStatus] = useState<ResultFilter>();
-  const [f, setF] = useFilters(7);
+  const [f, setF] = useFilters();
   const { page, limit, pagination, reset } = useServerPaging();
   const path = `/admin/reports/${f.game === 'digits' ? 'digit' : 'kubera'}-tickets`;
   const report = useApi<{ rows: TicketRow[]; totals: Figures }>(
@@ -702,7 +703,7 @@ interface AgentRow extends Figures {
 }
 
 export function HistoryReportPage() {
-  const [f, setF] = useFilters(30);
+  const [f, setF] = useFilters();
   const path = `/admin/reports/${f.game === 'digits' ? 'digit' : 'kubera'}-history`;
   const report = useApi<{ rows: AgentRow[]; totals: Figures }>(path, toQuery(f), { placeholderData: (p) => p });
   return (
@@ -734,8 +735,10 @@ export function HistoryReportPage() {
 // ------------------------------------------------------------------ payments / accounts (per agent or customer)
 
 interface GroupRow extends Figures {
-  agentId?: number;
-  agentName?: string;
+  /** per agent: the agent (0 = Admin); per customer: the customer's agent, null when none */
+  agentId?: number | null;
+  agentName?: string | null;
+  agentCode?: string | null;
   userId?: number;
   customerName?: string | null;
   customerMobile?: string | null;
@@ -743,20 +746,35 @@ interface GroupRow extends Figures {
   breakdown?: (Figures & { gameType?: string; tierName?: string; position?: string; rate?: string })[];
 }
 
-const groupColumn = (view: 'agent' | 'customer'): TableColumnsType<GroupRow>[number] =>
+const groupColumns = (view: 'agent' | 'customer'): TableColumnsType<GroupRow> =>
   view === 'agent'
-    ? { title: 'Agent', render: (_, r) => (r.agentId === 0 ? <Tag>Admin</Tag> : r.agentName) }
-    : {
-        title: 'Customer',
-        render: (_, r) => (
-          <span>
-            {r.customerName ?? '—'}{' '}
-            <span className="muted">
-              #{r.userId} · {r.customerMobile}
+    ? [{ title: 'Agent', render: (_, r) => (r.agentId === 0 ? <Tag>Admin</Tag> : r.agentName) }]
+    : [
+        {
+          title: 'Customer',
+          render: (_, r) => (
+            <span>
+              {r.customerName ?? '—'}{' '}
+              <span className="muted">
+                #{r.userId} · {r.customerMobile}
+              </span>
             </span>
-          </span>
-        ),
-      };
+          ),
+        },
+        {
+          // owner 2026-12-14: which agent each customer belongs to (from the customer record)
+          title: 'Agent',
+          render: (_, r) =>
+            r.agentId ? (
+              <span>
+                {r.agentName}
+                {r.agentCode ? <span className="muted"> · {r.agentCode}</span> : null}
+              </span>
+            ) : (
+              <Tag>No agent</Tag>
+            ),
+        },
+      ];
 
 type Part = NonNullable<GroupRow['breakdown']>[number];
 
@@ -785,7 +803,7 @@ const breakdownTable = (r: GroupRow) => (
 );
 
 function GroupedReport({ kind }: { kind: 'payments' | 'accounts' }) {
-  const [f, setF] = useFilters(30);
+  const [f, setF] = useFilters();
   const [view, setView] = useState<'agent' | 'customer'>('agent');
   const path = `/admin/reports/${kind}`;
   const query = { ...toQuery(f), game: f.game, view };
@@ -819,7 +837,7 @@ function GroupedReport({ kind }: { kind: 'payments' | 'accounts' }) {
         />
         {report.error ? <ErrorAlert error={report.error} /> : <Totals totals={report.data?.data.totals} />}
         <Table<GroupRow>
-          rowKey={(r) => String(r.agentId ?? r.userId)}
+          rowKey={(r) => String(view === 'agent' ? r.agentId : r.userId)}
           loading={report.isFetching}
           dataSource={report.data?.data.rows ?? []}
           pagination={clientPaging}
@@ -831,7 +849,7 @@ function GroupedReport({ kind }: { kind: 'payments' | 'accounts' }) {
               : undefined
           }
           columns={[
-            groupColumn(view),
+            ...groupColumns(view),
             ...figureColumns<GroupRow>(),
             ...(kind === 'payments'
               ? [
@@ -863,7 +881,7 @@ interface GameWiseRow extends Figures {
 }
 
 export function GameWiseReportPage() {
-  const [f, setF] = useFilters(30);
+  const [f, setF] = useFilters();
   const query = { ...toQuery(f), game: f.game, breakdown: 'true' };
   const report = useApi<{ rows: GameWiseRow[]; totals: Figures }>('/admin/reports/game-wise', query, {
     placeholderData: (p) => p,

@@ -502,28 +502,53 @@ describe.skipIf(!database.ok)('holds per number (Kerala / Dear)', () => {
     }
   });
 
-  // owner 2026-12-13: "if I put 15 it should apply for all places (1D, 2D, 3D, 4D)"
-  it('hold all sets one hold on every position and tier; number holds are kept; 0 removes them', async () => {
+  // owner 2026-12-14: "hold all" works on ONE game group (1D, 2D or 3D/4D) and never touches the others
+  it('hold all sets one hold on every position of one game only; number holds are kept; 0 removes them', async () => {
     const before = await db('hold_bids').where('ticket_id', drawId).select('position', 'type_id', 'count');
     const board = async () => (await get(`/admin/hold-tickets?drawId=${drawId}`)).body.data;
     const tiers = await db('3d_4d_types').where('category_id', KERALA);
     await put(`/admin/draws/${drawId}/number-holds`, { position: 'A', typeId: null, number: '7', count: 1 });
     try {
-      const res = await put(`/admin/draws/${drawId}/holds/all`, { count: 15 });
-      expect(res.status).toBe(200);
-      expect(res.body.data.positions).toHaveLength(6 + tiers.length);
-      const sections = (await board()).sections as { positions: string[]; holds: Record<string, number | null> }[];
-      expect(sections).toHaveLength(2 + tiers.length);
-      for (const s of sections) for (const p of s.positions) expect(s.holds[p]).toBe(15);
+      type Section = { game: string; positions: string[]; holds: Record<string, number | null> };
+      const holdsOf = async (games: string[]) =>
+        ((await board()).sections as Section[])
+          .filter((s) => games.includes(s.game))
+          .flatMap((s) => s.positions.map((p) => s.holds[p] ?? null));
+
+      // start from no position holds, so each game's holds can be checked on their own
+      await db('hold_bids').where('ticket_id', drawId).delete();
+      // without a game nothing is changed
+      expect((await put(`/admin/draws/${drawId}/holds/all`, { count: 15 })).status).toBe(422);
+      expect(await db('hold_bids').where('ticket_id', drawId)).toEqual([]);
+
+      const one = await put(`/admin/draws/${drawId}/holds/all`, { count: 15, game: '1D' });
+      expect(one.status).toBe(200);
+      expect(one.body.data.positions).toHaveLength(3);
+      expect(await holdsOf(['1D'])).toEqual([15, 15, 15]);
+      expect((await holdsOf(['2D', '3D', '4D'])).every((h) => h === null)).toBe(true);
+
+      const two = await put(`/admin/draws/${drawId}/holds/all`, { count: 8, game: '2D' });
+      expect(two.body.data.positions).toHaveLength(3);
+      expect(await holdsOf(['1D'])).toEqual([15, 15, 15]); // 1D untouched
+      expect(await holdsOf(['2D'])).toEqual([8, 8, 8]);
+
+      const big = await put(`/admin/draws/${drawId}/holds/all`, { count: 5, game: '3D4D' });
+      expect(big.body.data.positions).toHaveLength(tiers.length);
+      expect((await holdsOf(['3D', '4D'])).every((h) => h === 5)).toBe(true);
+      expect(await holdsOf(['1D', '2D'])).toEqual([15, 15, 15, 8, 8, 8]);
       expect((await board()).numberHolds).toEqual([expect.objectContaining({ position: 'A', number: '7', count: 1 })]);
 
-      expect((await put(`/admin/draws/${drawId}/holds/all`, { count: -1 })).status).toBe(422);
-      expect((await put(`/admin/draws/${shurabiDraw}/holds/all`, { count: 15 })).body.error.code).toBe(
+      expect((await put(`/admin/draws/${drawId}/holds/all`, { count: -1, game: '1D' })).status).toBe(422);
+      expect((await put(`/admin/draws/${drawId}/holds/all`, { count: 1, game: '5D' })).status).toBe(422);
+      expect((await put(`/admin/draws/${shurabiDraw}/holds/all`, { count: 15, game: '1D' })).body.error.code).toBe(
         'HOLDS_NOT_ENABLED',
       );
 
-      expect((await put(`/admin/draws/${drawId}/holds/all`, { count: 0 })).status).toBe(200);
-      expect(await db('hold_bids').where('ticket_id', drawId)).toEqual([]);
+      // releasing 2D leaves 1D and 3D/4D held
+      expect((await put(`/admin/draws/${drawId}/holds/all`, { count: 0, game: '2D' })).status).toBe(200);
+      expect(await holdsOf(['2D'])).toEqual([null, null, null]);
+      expect(await holdsOf(['1D'])).toEqual([15, 15, 15]);
+      expect((await holdsOf(['3D', '4D'])).every((h) => h === 5)).toBe(true);
       expect((await board()).numberHolds).toHaveLength(1);
     } finally {
       await put(`/admin/draws/${drawId}/number-holds`, { position: 'A', typeId: null, number: '7', count: null });

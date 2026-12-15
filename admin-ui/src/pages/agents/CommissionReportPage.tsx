@@ -1,11 +1,11 @@
 import { Card, DatePicker, Segmented, Select, Space, Tag, Tooltip } from 'antd';
 import { Table } from '../../components/ExcelTable';
-import dayjs, { type Dayjs } from 'dayjs';
+import type { Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { useApi } from '../../api/hooks';
 import { BrandSelect, fromDate, PageHeader } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
-import { count, money } from '../../lib/format';
+import { count, money, todayRange } from '../../lib/format';
 import { clientPaging } from '../../components/paging';
 
 interface Line {
@@ -59,7 +59,7 @@ const price = (v: string | null) =>
 /** Commission earned per draw, position and tier (PHP Agent Management → Commission Earned / Earned History). */
 export function CommissionReportPage({ agent = false, embedded = false }: { agent?: boolean; embedded?: boolean }) {
   const [kind, setKind] = useState<'digits' | 'kubera'>('digits');
-  const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(29, 'day'), dayjs()]);
+  const [range, setRange] = useState<[Dayjs, Dayjs]>(todayRange);
   const [agentId, setAgentId] = useState<number | undefined>();
   const [subCategoryId, setSub] = useState<number | undefined>();
   const agents = useApi<{ id: number; name: string }[]>(agent ? null : '/admin/agents');

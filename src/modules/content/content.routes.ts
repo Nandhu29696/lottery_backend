@@ -22,7 +22,9 @@ const upiSchema = z
     slot: z.string().openapi({ example: '06:00 PM - 08:00 PM' }),
     dailyLimit: z.string(),
     acceptedToday: z.string(),
-    remainingToday: z.string(),
+    remainingToday: z
+      .string()
+      .openapi({ description: 'What new deposits may still add today (limit less approved and waiting deposits)' }),
   })
   .openapi('PaymentAccount');
 
@@ -88,6 +90,6 @@ contentRouter.get('/payment-accounts/current', authenticate, requireRole('custom
     slot: account.slot,
     dailyLimit: account.dailyLimit,
     acceptedToday: account.acceptedToday,
-    remainingToday: account.remainingToday,
+    remainingToday: account.availableForNew,
   });
 });

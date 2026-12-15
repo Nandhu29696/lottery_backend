@@ -10,7 +10,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { fromDate, PageHeader } from '../../components/common';
 import { DataTable } from '../../components/DataTable';
 import { ErrorAlert } from '../../components/ErrorAlert';
-import { count, date, money, time } from '../../lib/format';
+import { count, date, money, time, todayRange } from '../../lib/format';
 import { messageOf } from '../../lib/errors';
 import { CommissionsTab } from '../agents/AgentsPage';
 import { CommissionReportPage } from '../agents/CommissionReportPage';
@@ -160,7 +160,7 @@ interface AssignedShopReport {
 /** Reports for shops explicitly assigned by the super admin. */
 export function MyShopReportPage() {
   const { message } = App.useApp();
-  const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(6, 'day'), dayjs()]);
+  const [range, setRange] = useState<[Dayjs, Dayjs]>(todayRange);
   const [shopId, setShopId] = useState<number | undefined>();
   const shops = useApi<AssignedShop[]>('/agent/shops', undefined, { staleTime: 60_000 });
   const query = { from: fromDate(range[0]), to: fromDate(range[1]), shopId };

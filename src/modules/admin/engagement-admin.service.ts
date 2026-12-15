@@ -10,7 +10,7 @@ import { withTransaction } from '../../db/transaction.js';
 import type { Principal } from '../auth/tokens.service.js';
 import { uploadUrl } from '../content/content.service.js';
 import { audit, invalidField } from './admin-common.js';
-import { listPaymentAccountsWithUsage, pendingDepositsByAccount } from '../wallet/payment-accounts.service.js';
+import { listPaymentAccountsWithUsage, type PaymentAccountStatus } from '../wallet/payment-accounts.service.js';
 
 /**
  * Banners, UPI payment accounts, notifications and support requests
@@ -142,19 +142,70 @@ const upiView = (u: UpiDetailsRow) => ({
   qrCodeUrl: u.upi_qr_code ? uploadUrl(env.UPLOAD_DIR_QR, u.upi_qr_code) : null,
 });
 
+/** Last time staff switched each account off (from the audit log), with who did it. */
+async function lastDisabledBy(ids: number[]) {
+  if (!ids.length) return new Map<number, { by: string | null; at: string }>();
+  const latest = db('api_audit_log')
+    .where('action', 'admin.payment_account.disable')
+    .where('entity_type', 'upi_details')
+    .whereIn(
+      'entity_id',
+      ids.map((id) => String(id)),
+    )
+    .groupBy('entity_id')
+    .max({ id: 'id' })
+    .as('latest');
+  const rows = (await db('api_audit_log as l')
+    .join(latest, 'latest.id', 'l.id')
+    .leftJoin('admin as a', function joinAdmin() {
+      this.on('a.id', '=', 'l.actor_id').andOn('l.actor_type', '=', db.raw('?', ['admin']));
+    })
+    .select('l.entity_id', 'l.created_at', 'a.username')) as {
+    entity_id: string;
+    created_at: Date | string;
+    username: string | null;
+  }[];
+  return new Map(
+    rows.map((r) => [
+      Number(r.entity_id),
+      {
+        by: r.username ?? null,
+        at: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      },
+    ]),
+  );
+}
+
+const STATUS_REASON: Record<PaymentAccountStatus, string> = {
+  receiving: 'Customers can be sent to this account.',
+  disabled: 'Switched off by staff.',
+  limit_reached: 'Approved deposits today reached the daily limit. It takes new deposits again tomorrow.',
+  limit_reserved:
+    'Deposits waiting for approval would fill the rest of the daily limit, so new customers are sent to another account. The waiting deposits can still be approved.',
+};
+
 export async function listPaymentAccounts() {
-  const [accounts, pending] = await Promise.all([listPaymentAccountsWithUsage(), pendingDepositsByAccount()]);
-  return accounts.map((account) => ({
-    ...upiView(account as UpiDetailsRow),
-    enabled: account.enabled === 1,
-    dailyLimit: account.dailyLimit,
-    acceptedToday: account.acceptedToday,
-    remainingToday: account.remainingToday,
-    limitReached: account.limitReached,
-    // owner 2026-12-08: deposits waiting for approval (not counted in acceptedToday)
-    pendingCount: pending.get(account.id)?.count ?? 0,
-    pendingAmount: pending.get(account.id)?.amount ?? '0.00',
-  }));
+  const accounts = await listPaymentAccountsWithUsage();
+  const disabled = await lastDisabledBy(accounts.filter((a) => a.enabled !== 1).map((a) => a.id));
+  return accounts.map((account) => {
+    const off = account.status === 'disabled' ? disabled.get(account.id) : undefined;
+    return {
+      ...upiView(account as UpiDetailsRow),
+      enabled: account.enabled === 1,
+      dailyLimit: account.dailyLimit,
+      acceptedToday: account.acceptedToday,
+      remainingToday: account.remainingToday,
+      limitReached: account.limitReached,
+      // owner 2026-12-08: deposits waiting for approval (not counted in acceptedToday)
+      pendingCount: account.pendingCount,
+      pendingAmount: account.pendingAmount,
+      availableForNew: account.availableForNew,
+      status: account.status,
+      statusReason: STATUS_REASON[account.status],
+      disabledBy: off?.by ?? null,
+      disabledAt: off?.at ?? null,
+    };
+  });
 }
 
 async function storeQr(file: Express.Multer.File) {
