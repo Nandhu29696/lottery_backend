@@ -5,6 +5,7 @@ import type { DrawResultsRow, KuberaDrawResultsRow, TicketCategoryRow } from '..
 
 export interface PublicDrawRow {
   id: number;
+  drawDate: string;
   gameId: number;
   gameName: string;
   drawTime: string;
@@ -13,12 +14,37 @@ export interface PublicDrawRow {
 const DIGITS_CATEGORY = '1';
 const KUBERA_CATEGORY = '3';
 
-const drawsOn = (table: 'lotterygames' | 'kubera_lotterygames', date: string, trx?: Executor) =>
+/** Days to read (both included) and optionally one game. */
+export interface PublicDrawFilter {
+  from: string;
+  to: string;
+  gameId?: number;
+}
+
+const drawsOf = (
+  table: 'lotterygames' | 'kubera_lotterygames',
+  { from, to, gameId }: PublicDrawFilter,
+  trx?: Executor,
+) =>
   exec(trx)(`${table} as d`)
     .join('ticket_category as tc', 'tc.id', 'd.sub_category')
-    .select('d.id', 'tc.id as gameId', 'tc.sub_category as gameName', 'd.draw_time as drawTime')
-    .where('d.draw_date', date)
-    .orderBy([{ column: 'tc.id' }, { column: 'd.draw_time' }, { column: 'd.id' }]) as Promise<PublicDrawRow[]>;
+    .select(
+      'd.id',
+      'd.draw_date as drawDate',
+      'tc.id as gameId',
+      'tc.sub_category as gameName',
+      'd.draw_time as drawTime',
+    )
+    .whereBetween('d.draw_date', [from, to])
+    .modify((q) => {
+      if (gameId) void q.where('tc.id', gameId);
+    })
+    .orderBy([
+      { column: 'tc.id' },
+      { column: 'd.draw_date' },
+      { column: 'd.draw_time' },
+      { column: 'd.id' },
+    ]) as Promise<PublicDrawRow[]>;
 
 export const publicResultsRepository = {
   /** Digit and Kubera lotteries (state tickets are not sold and have no results). */
@@ -29,11 +55,11 @@ export const publicResultsRepository = {
       .orderBy('id');
   },
 
-  listDigitDraws: (date: string, trx?: Executor) => drawsOn('lotterygames', date, trx),
-  listKuberaDraws: (date: string, trx?: Executor) => drawsOn('kubera_lotterygames', date, trx),
+  listDigitDraws: (filter: PublicDrawFilter, trx?: Executor) => drawsOf('lotterygames', filter, trx),
+  listKuberaDraws: (filter: PublicDrawFilter, trx?: Executor) => drawsOf('kubera_lotterygames', filter, trx),
 
   // The results tables have no index on game_name (text): one IN list means one scan for the
-  // whole day, where a join on the numeric draw id would scan the table once per draw.
+  // whole period, where a join on the numeric draw id would scan the table once per draw.
   async digitResultsOf(drawIds: number[], trx?: Executor): Promise<DrawResultsRow[]> {
     if (drawIds.length === 0) return [];
     return exec(trx)<DrawResultsRow>('draw_results').whereIn('game_name', drawIds.map(legacyRef)).orderBy('id');

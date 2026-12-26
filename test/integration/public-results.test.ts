@@ -42,7 +42,12 @@ describe.skipIf(!database.ok)('public results: data', () => {
   it('returns every digit game of a day with only public fields', async () => {
     at('2026-10-30 12:00:00');
     const res = await get('/results?date=2026-07-31');
-    expect(res.body.meta).toEqual({ date: '2026-07-31', today: '2026-10-30', minDate: '2011-10-30' });
+    expect(res.body.meta).toEqual({
+      date: '2026-07-31',
+      today: '2026-10-30',
+      minDate: '2011-10-30',
+      now: '2026-10-30T12:00:00.000+05:30',
+    });
     const digits = (res.body.data as PublicGameResults[]).filter((g) => g.type === 'digits');
     expect(digits.map((g) => [g.id, g.draws.length])).toEqual([
       [6, 1],
@@ -70,6 +75,31 @@ describe.skipIf(!database.ok)('public results: data', () => {
     expect(draw?.number).toBeNull();
     expect(draw?.positions).toMatchObject({ A: '6', B: '1' });
     expect(Object.keys(draw?.positions ?? {})).toHaveLength(10);
+  });
+
+  it('returns a week or month of one game by day', async () => {
+    at('2026-10-30 12:00:00');
+    const month = await get('/chart?gameId=8&period=month&date=2026-07-31');
+    expect(month.body.meta).toMatchObject({ from: '2026-07-01', to: '2026-07-31' });
+    const last = month.body.data.at(-1);
+    expect(last.date).toBe('2026-07-31');
+    expect(last.draws.map((d: { number: string }) => d.number)).toEqual(['6611', '9753', '8935', '5418', '0283']);
+
+    const week = await get('/chart?gameId=2&period=week&date=2025-10-25');
+    expect(week.body.meta).toMatchObject({ from: '2025-10-20', to: '2025-10-26' });
+    const day = week.body.data.find((d: { date: string }) => d.date === '2025-10-25');
+    expect(day.draws).toHaveLength(21);
+    expect(day.draws.find((d: { drawTime: string }) => d.drawTime === '13:17:00').positions).toMatchObject({ A: '6' });
+  });
+
+  it('keeps the running month up to today and never lets it be stored', async () => {
+    at('2026-10-29 12:00:00');
+    const res = await get('/chart?gameId=8&period=month');
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body.data.at(-1).date <= '2026-10-29').toBe(true);
+    expect((await get('/chart?gameId=999999&period=month')).body.data).toEqual([]);
+    expect((await get('/chart?gameId=8&period=year')).status).toBe(422);
+    expect((await get('/chart?gameId=8&period=week&date=2026-10-30')).status).toBe(422);
   });
 
   it('answers the oldest allowed date, and today by default', async () => {

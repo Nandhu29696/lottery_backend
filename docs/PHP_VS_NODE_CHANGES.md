@@ -397,6 +397,7 @@ These are the screens of the PHP admin panel, now also available as `/api/v1/adm
 | 7.119 | Report and dashboard dates | Reports open on a past range or all dates | Owner 2026-12-14: every report opens on today (India time) and stays editable; the dashboard shows the date its figures are for and reloads on a new day | v1 admin | ✅ |
 | 7.120 | Hold tickets by game | "Hold all" holds every game | Owner 2026-12-14: holds are shown and set per game (1D, 2D, 3D / 4D); "Hold all" and its release need a game and touch only that game | v1 admin | ✅ |
 | 7.121 | Public results API | None: results only per day and per game type, one request each | Owner 2026-12-25: `GET /api/v1/public/games` and `GET /api/v1/public/results?date=&gameId=` give the results of every game for the results websites (`results-websites/`), without sign-in, up to 15 years back; only game names, draw times and declared numbers | v1 public | ✅ |
+| 7.122 | Public result chart and server time | None | Owner 2026-12-26: `GET /api/v1/public/chart?gameId=&period=week\|month&date=` gives one game's results by day; `meta.now` (server time) in both result answers drives the websites' countdown; answers that include today are `no-store` and at most 5 seconds old | v1 public | ✅ |
 
 ## 8. Scheduled jobs
 
