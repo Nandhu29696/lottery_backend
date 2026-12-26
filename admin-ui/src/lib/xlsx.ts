@@ -97,9 +97,14 @@ const sheetName = (name: string) =>
 /** A cell as text (for the column widths). */
 const shown = (c: Cell) => (c === null ? '' : typeof c === 'object' ? c.value.toFixed(2) : String(c));
 
-/** A one-sheet .xlsx file: the header row in bold (frozen, with filters), then the rows. */
-export function xlsxBlob(title: string, header: string[], rows: Cell[][]): Blob {
-  const widths = header.map((h, i) =>
+/**
+ * A one-sheet .xlsx file: the header row in bold (frozen, with filters), then the rows.
+ * With an empty header the sheet is `rows` as they are, those in `bold` (from 0) as headings.
+ */
+export function xlsxBlob(title: string, header: string[], rows: Cell[][], bold: number[] = []): Blob {
+  const columns = header.length ? header : rows.reduce((a, r) => (r.length > a.length ? r : a), []).map(() => '');
+  const headings = new Set(header.length ? [0] : bold);
+  const widths = columns.map((h, i) =>
     Math.min(60, Math.max(8, h.length + 2, ...rows.slice(0, 500).map((r) => shown(r[i] ?? null).length + 2))),
   );
   const cell = (value: Cell, ref: string, style = 0) => {
@@ -109,17 +114,19 @@ export function xlsxBlob(title: string, header: string[], rows: Cell[][]): Blob 
     if (typeof value === 'number' && Number.isFinite(value)) return `<c r="${ref}"${s}><v>${value}</v></c>`;
     return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xml(String(value))}</t></is></c>`;
   };
-  const sheetRows = [header as Cell[], ...rows]
+  const sheetRows = [...(header.length ? [header as Cell[]] : []), ...rows]
     .map(
       (r, ri) =>
-        `<row r="${ri + 1}">${r.map((v, ci) => cell(v, `${columnName(ci)}${ri + 1}`, ri === 0 ? 1 : 0)).join('')}</row>`,
+        `<row r="${ri + 1}">${r.map((v, ci) => cell(v, `${columnName(ci)}${ri + 1}`, headings.has(ri) ? 1 : 0)).join('')}</row>`,
     )
     .join('');
   const last = `${columnName(Math.max(0, header.length - 1))}${rows.length + 1}`;
   const sheet =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-    '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+    (header.length
+      ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+      : '') +
     `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` +
     `<sheetData>${sheetRows}</sheetData>` +
     (header.length ? `<autoFilter ref="A1:${last}"/>` : '') +

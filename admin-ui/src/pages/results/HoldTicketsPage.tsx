@@ -16,7 +16,6 @@ import {
   Tooltip,
 } from 'antd';
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { download } from '../../api/client';
 import { put, useApi, useApiMutation } from '../../api/hooks';
 import { useAuth } from '../../auth/AuthProvider';
 import { can } from '../../auth/identity';
@@ -24,6 +23,8 @@ import { FormModal } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { messageOf } from '../../lib/errors';
 import { count, date, time } from '../../lib/format';
+import { holdFileRows, holdTotals, type HoldFileKind, type HoldSection } from '../../lib/holdFiles';
+import { saveBlob, xlsxBlob } from '../../lib/xlsx';
 
 /**
  * HOLD_PLAN.md: the old shop admin's "Hold Tickets" page. No date to pick — a lottery opens
@@ -37,22 +38,6 @@ import { count, date, time } from '../../lib/format';
  * it replaces the position hold for that number only; 0 keeps nothing; numbers with their own hold
  * are outlined and listed above the board.
  */
-
-interface HoldSection {
-  game: '1D' | '2D' | '3D' | '4D';
-  typeId: number | null;
-  typeName: string | null;
-  positions: string[];
-  holds: Record<string, number | null>;
-  rows: {
-    number: string;
-    held: Record<string, number | null>;
-    sold: Record<string, number | null>;
-    extra: Record<string, number | null>;
-    /** the number's own hold per position (null = it uses the position hold) */
-    own: Record<string, number | null>;
-  }[];
-}
 
 interface NumberHold {
   position: string;
@@ -160,19 +145,34 @@ export function HoldTicketsPage() {
   );
   const result = data.data?.data;
   const draw = result?.draw ?? null;
-  const save = (file: 'hold-tickets' | 'extra-tickets', fallback: string) =>
-    download(`/admin/draws/${draw!.id}/${file}.csv`, undefined, fallback).catch((e: unknown) =>
-      message.error(messageOf(e)),
-    );
   const allSections = result?.sections ?? [];
-  const sections = game === 'all' ? allSections : allSections.filter((x) => groupOf(x.game) === game);
-  const groupTotals = sections.reduce(
-    (t, x) => {
-      const n = sectionTotals(x);
-      return { sold: t.sold + n.sold, extra: t.extra + n.extra };
-    },
-    { sold: 0, extra: 0 },
-  );
+  const ofGame = (all: HoldSection[]) => (game === 'all' ? all : all.filter((x) => groupOf(x.game) === game));
+  const sections = ofGame(allSections);
+  const totals = holdTotals(sections);
+  // owner 2026-12-26: held and extra tickets as two Excel files, of the game shown
+  const [saving, setSaving] = useState<HoldFileKind | null>(null);
+  const save = async (kind: HoldFileKind) => {
+    setSaving(kind);
+    try {
+      // the file has the tickets of this moment, not of when the page was opened
+      const fresh = (await data.refetch({ throwOnError: true })).data?.data;
+      if (!fresh?.draw) return;
+      const { lottery: name, drawDate, drawTime } = fresh.draw;
+      const file = holdFileRows(
+        kind,
+        { lottery: name, date: date(drawDate), time: time(drawTime) },
+        ofGame(fresh.sections),
+      );
+      const title = `${kind === 'held' ? 'hold' : 'extra'}_tickets`;
+      const stamp = `${drawDate}_${drawTime.replace(/:/g, '-')}`;
+      const suffix = game === 'all' ? '' : `_${game}`;
+      saveBlob(xlsxBlob(title, [], file.rows, file.bold), `${title}${suffix}_${stamp}.xlsx`);
+    } catch (e) {
+      message.error(messageOf(e));
+    } finally {
+      setSaving(null);
+    }
+  };
   const numberHolds = (result?.numberHolds ?? []).filter(
     (h) => game === 'all' || sections.some((x) => x.positions.includes(h.position) && x.typeId === h.typeId),
   );
@@ -227,18 +227,20 @@ export function HoldTicketsPage() {
             <Button
               type="primary"
               icon={<DownloadOutlined />}
-              disabled={!draw}
-              onClick={() => save('hold-tickets', 'hold_tickets.csv')}
+              disabled={!draw || data.isPlaceholderData}
+              loading={saving === 'held'}
+              onClick={() => void save('held')}
             >
-              Hold Tickets
+              Hold Tickets ({count(totals.held)})
             </Button>
             <Button
               icon={<DownloadOutlined />}
-              disabled={!draw}
-              onClick={() => save('extra-tickets', 'extra_tickets.csv')}
+              disabled={!draw || data.isPlaceholderData}
+              loading={saving === 'extra'}
+              onClick={() => void save('extra')}
               style={draw ? { background: '#16a34a', borderColor: '#16a34a', color: '#fff' } : undefined}
             >
-              Extra Tickets
+              Extra Tickets ({count(totals.extra)})
             </Button>
             {canHold ? (
               <Button disabled={!draw || !allSections.length} onClick={() => setHoldingAll(true)}>
@@ -294,8 +296,14 @@ export function HoldTicketsPage() {
                 }
               />
               {game === 'all' ? null : <Tag>{GROUP_LABEL[game]}</Tag>}
-              <b>{count(game === 'all' ? (result?.totalTickets ?? 0) : groupTotals.sold)}</b> tickets sold ·{' '}
-              <b>{count(game === 'all' ? (result?.totalExtra ?? 0) : groupTotals.extra)}</b> extra
+              <b>{count(totals.sold)}</b> tickets sold · <b>{count(totals.held)}</b> held · <b>{count(totals.extra)}</b>{' '}
+              extra
+              {totals.noHold ? (
+                <Tooltip title="Sold on positions without a hold: in neither the Hold nor the Extra file">
+                  {' '}
+                  · <b>{count(totals.noHold)}</b> no hold
+                </Tooltip>
+              ) : null}
             </span>
           </div>
           <HoldBoard
