@@ -158,15 +158,13 @@ export function HoldTicketsPage() {
       const fresh = (await data.refetch({ throwOnError: true })).data?.data;
       if (!fresh?.draw) return;
       const { lottery: name, drawDate, drawTime } = fresh.draw;
-      const file = holdFileRows(
-        kind,
-        { lottery: name, date: date(drawDate), time: time(drawTime) },
-        ofGame(fresh.sections),
-      );
+      const file = holdFileRows(kind, { date: date(drawDate), time: time(drawTime) }, ofGame(fresh.sections));
       const title = `${kind === 'held' ? 'hold' : 'extra'}_tickets`;
       const stamp = `${drawDate}_${drawTime.replace(/:/g, '-')}`;
       const suffix = game === 'all' ? '' : `_${game}`;
-      saveBlob(xlsxBlob(title, [], file.rows, file.bold), `${title}${suffix}_${stamp}.xlsx`);
+      // the sheets have only the draw date and time, so the file name says the lottery
+      const of = `_${name.trim().toLowerCase().replace(/\W+/g, '_')}`;
+      saveBlob(xlsxBlob(title, [], file.rows, file.bold), `${title}${of}${suffix}_${stamp}.xlsx`);
     } catch (e) {
       message.error(messageOf(e));
     } finally {
@@ -343,7 +341,8 @@ export function HoldTicketsPage() {
         open={holdingAll}
         title="Hold all positions of one game"
         okText="Save hold"
-        initialValues={game === 'all' ? undefined : { game }}
+        // owner 2026-12-27: 1D is chosen on opening, unless the page already shows one game
+        initialValues={{ game: game === 'all' ? '1D' : game }}
         onClose={() => setHoldingAll(false)}
         onSubmit={async (v) => {
           const r = await holdAll.mutateAsync({ count: v.count, game: v.game });
@@ -374,11 +373,11 @@ export function HoldTicketsPage() {
                     extra={
                       g
                         ? `Sets this hold on ${GROUP_POSITIONS[g]} of this draw. Numbers with their own hold keep it. 0 removes the ${GROUP_LABEL[g]} position holds.`
-                        : 'Choose the game first.'
+                        : 'Choose the game above; only that game is changed.'
                     }
                     rules={[{ required: true }]}
                   >
-                    <InputNumber min={0} style={{ width: 200 }} disabled={!g} />
+                    <InputNumber min={0} style={{ width: 200 }} />
                   </Form.Item>
                 );
               }}
@@ -577,9 +576,12 @@ function HoldCell({
   const own = row?.own?.[position] ?? null;
   const hold = own ?? section.holds[position] ?? 0;
   const atHold = hold > 0 && (row?.held[position] ?? 0) >= hold;
-  const text = value === null || value === undefined ? '–' : count(value);
+  const nil = value === null || value === undefined;
+  // owner 2026-12-27: a number held before any sale shows its hold (0 kept of 5), so it is seen to be saved
+  const waiting = nil && view === 'held' && own !== null;
+  const text = waiting ? `0/${count(own)}` : nil ? '–' : count(value);
   // owner 2026-12-10: long numbers (1,018) a size smaller so they stay inside the cell
-  const cls = `hold-cell${value === null || value === undefined ? ' hold-nil' : ''}${extra > 0 ? ' hold-extra' : atHold ? ' hold-full' : ''}${text.length > 3 ? ' hold-long' : ''}${own !== null ? ' hold-own' : ''}${onPick ? ' hold-pickable' : ''}`;
+  const cls = `hold-cell${nil && !waiting ? ' hold-nil' : ''}${extra > 0 ? ' hold-extra' : atHold ? ' hold-full' : ''}${text.length > 3 ? ' hold-long' : ''}${own !== null ? ' hold-own' : ''}${onPick ? ' hold-pickable' : ''}`;
   const ownText = own !== null ? ` · own hold ${count(own)}` : '';
   const tip =
     sold !== null

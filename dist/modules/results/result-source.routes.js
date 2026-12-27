@@ -19,6 +19,12 @@ const sourceBody = z
     source: z.enum(['official', 'random']),
     officialName: z.string().trim().min(2).max(100).nullish(),
     officialUrl: z.string().trim().url().max(255).nullish(),
+    /** random lotteries only: declare the server-drawn number after sales close and the draw time */
+    autoDeclare: z.boolean().optional(),
+})
+    .refine((b) => !(b.autoDeclare && b.source === 'official'), {
+    path: ['autoDeclare'],
+    message: 'Automatic results are only for lotteries whose number the server draws',
 })
     .openapi('ResultSourceRequest');
 documentRoutes('Admin: result sources', [
@@ -30,7 +36,7 @@ documentRoutes('Admin: result sources', [
     {
         method: 'put',
         path: '/api/v1/admin/result-sources/{kind}/{subCategoryId}',
-        summary: 'Set where a lottery’s result comes from (super admin)',
+        summary: 'Set where a lottery’s result comes from (super admin); for server-drawn lotteries, whether the worker declares it automatically after sales close and the draw time',
         params: sourceParam,
         body: sourceBody,
     },

@@ -11,7 +11,7 @@ import { adminArea, dateInput, documentRoutes, drawTimeQuery, idParam, invalidFi
 import { listAgents } from '../admin/agents-admin.service.js';
 import { toCsv } from '../reports/reports.service.js';
 import { assignShopToAgent } from './agent-shop.service.js';
-import { deleteShopPriceOverride, listShopPriceOverrides, saveShopPriceOverride } from './shop-pricing.service.js';
+import { deleteShopPriceOverride, listShopPriceOverrides, listShopPriceTargets, saveShopPriceOverride, } from './shop-pricing.service.js';
 import { SUMMARY_GROUPS, shopBills, shopSalesSummary, shopTicketLines } from './shop-reports.service.js';
 import { deleteRegionOrArea, deleteShop, setShopArchived, openShopDevice, findArea, findRegion, listAreas, listRegions, listShops, registerShop, saveArea, saveRegion, SHOP_STATUS, updateShop, } from './shops.service.js';
 /**
@@ -62,6 +62,7 @@ const shopPriceBody = z.object({
         .regex(/^\d{1,8}(\.\d{1,2})?$/, 'Enter a non-negative price with at most 2 decimals')
         .refine((v) => Number(v) > 0, 'Price must be greater than zero'),
 });
+const priceTargetsQuery = z.object({ subCategoryId: z.coerce.number().int().positive() });
 const listQuery = paginationQuery.extend({
     q: z.string().trim().max(50).optional(),
     regionId: z.coerce.number().int().positive().optional(),
@@ -225,6 +226,12 @@ documentRoutes('Shops', [
         summary: 'Shop, area and region ticket price overrides',
     },
     {
+        method: 'get',
+        path: '/api/v1/admin/shop-price-targets',
+        summary: 'What a location price can be set for in one lottery: 1D, 2D or Kubera and each 3D / 4D tier, with the default price',
+        query: priceTargetsQuery,
+    },
+    {
         method: 'put',
         path: '/api/v1/admin/shop-price-overrides',
         summary: 'Create or update a location-specific shop ticket price',
@@ -328,6 +335,9 @@ shopAdminRouter.patch('/admin/shops/:id/agent', ...adminArea, async (req, res) =
 });
 shopAdminRouter.get('/admin/shop-price-overrides', ...adminArea, async (_req, res) => {
     sendOk(res, await listShopPriceOverrides());
+});
+shopAdminRouter.get('/admin/shop-price-targets', ...adminArea, async (req, res) => {
+    sendOk(res, await listShopPriceTargets(validate(priceTargetsQuery, req.query).subCategoryId));
 });
 shopAdminRouter.put('/admin/shop-price-overrides', ...adminArea, async (req, res) => {
     sendOk(res, await saveShopPriceOverride(validate(shopPriceBody, req.body), principalOf(req)));

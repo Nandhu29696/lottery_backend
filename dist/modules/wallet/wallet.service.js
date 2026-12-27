@@ -319,7 +319,7 @@ export function listWithdrawals(filter) {
  * (PHP accepted any transaction in any state, so completing twice deducted twice).
  * Completing takes the amount from winnings first, then from the wallet.
  */
-export async function decideWithdrawal(id, decision, actor) {
+export async function decideWithdrawal(id, decision, actor, note) {
     const result = await withTransaction(async (trx) => {
         const txn = await trx('transactions').where('id', id).forUpdate().first();
         if (!txn || txn.transaction_type !== TRANSACTION_TYPE.WITHDRAWAL)
@@ -354,7 +354,7 @@ export async function decideWithdrawal(id, decision, actor) {
         }
         const status = decision === 'complete' ? 'Completed' : 'Failed';
         await transactionsRepository.updateStatusIf(id, 'Pending', status, trx);
-        await recordWalletDecision(trx, 'withdrawal', id, decision === 'complete' ? 'completed' : 'failed', actor);
+        await recordWalletDecision(trx, 'withdrawal', id, decision === 'complete' ? 'completed' : 'failed', actor, note);
         await auditRepository.record({
             actorType: actor.type,
             actorId: actor.id,
@@ -362,9 +362,9 @@ export async function decideWithdrawal(id, decision, actor) {
             entityType: 'transactions',
             entityId: id,
             before: { status: txn.status },
-            after: { status, amount: amount.toFixed(2), userId, balances },
+            after: { status, amount: amount.toFixed(2), userId, balances, note: note?.trim() || null },
         }, trx);
-        return { id, userId, status, amount: amount.toFixed(2), balances };
+        return { id, userId, status, amount: amount.toFixed(2), balances, note: note?.trim() || null };
     }, { label: 'wallet.withdraw.decide' });
     logActivity({ action: `wallet.withdraw.${decision}`, entity: { type: 'transactions', id }, details: result });
     return result;

@@ -68,7 +68,22 @@ const historyQuery = z.object({
     to: dateQ.optional().openapi({ description: 'Last day; default today' }),
 });
 const depositDecision = z.object({ decision: z.enum(['accept', 'reject']) }).openapi('DepositDecision');
-const withdrawalDecision = z.object({ decision: z.enum(['complete', 'fail']) }).openapi('WithdrawalDecision');
+const withdrawalDecision = z
+    .object({
+    decision: z.enum(['complete', 'fail']),
+    /** owner 2026-12-14: how it was paid (method and reference); required to mark paid, optional reason to fail */
+    note: z.string().trim().max(200).optional(),
+})
+    .superRefine((v, ctx) => {
+    if (v.decision === 'complete' && (v.note ?? '').length < 3) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['note'],
+            message: 'Say how the withdrawal was paid (for example "UPI · ref 412345678901")',
+        });
+    }
+})
+    .openapi('WithdrawalDecision');
 const depositStatusName = (s, expiresAt) => s === 1 ? 'accepted' : s === 2 ? 'rejected' : expiresAt && expiresAt <= currentDateTime() ? 'expired' : 'pending';
 const adminDepositQuery = paginationQuery.extend({
     status: z.enum(['pending', 'accepted', 'rejected', 'expired']).optional(),
@@ -442,7 +457,7 @@ walletRouter.get('/admin/withdrawals', async (req, res) => {
 });
 walletRouter.put('/admin/withdrawals/:id', async (req, res) => {
     const { id } = validate(idParam, req.params);
-    const { decision } = validate(withdrawalDecision, req.body);
-    sendOk(res, await decideWithdrawal(id, decision, principalOf(req)));
+    const { decision, note } = validate(withdrawalDecision, req.body);
+    sendOk(res, await decideWithdrawal(id, decision, principalOf(req), note));
 });
 //# sourceMappingURL=wallet.routes.js.map

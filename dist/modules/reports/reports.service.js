@@ -4,6 +4,7 @@ import { addDays, currentDateTime, today } from '../../common/time.js';
 import { env } from '../../config/env.js';
 import { db } from '../../db/knex.js';
 import { agentNewCustomers } from '../admin/customer-joins.service.js';
+import { inactiveCustomersAlert } from '../admin/inactive-customers.service.js';
 import { commissionPayable, dailyTrend, latestPendingApprovals, todaysDraws, todayTotals, TREND_DAYS, } from './dashboard.service.js';
 /** Admin / agent dashboards and the draw risk reports (bidding, holds). */
 const count = async (query) => Number((await query)?.n ?? 0);
@@ -62,7 +63,8 @@ export async function adminDashboardFor(access, days = TREND_DAYS.default) {
     const has = (p) => access.permissions.includes(p);
     const withMoney = has('dashboard.finance');
     const day = today();
-    const result = {};
+    // owner 2026-12-14: the India date every "today" figure is for, shown on the dashboard
+    const result = { date: day };
     if (has('dashboard.operations') && has('dashboard.finance'))
         Object.assign(result, await adminDashboard());
     if (has('dashboard.operations')) {
@@ -110,6 +112,9 @@ export async function adminDashboardFor(access, days = TREND_DAYS.default) {
             commissionPayable: await commissionPayable(),
         };
     }
+    // owner 2026-12-14: customers with no activity for more than 15 days
+    if (has('customers.view'))
+        result.inactiveCustomers = await inactiveCustomersAlert();
     if (has('approvals.decide')) {
         result.approvals = {
             pending: await count(db('api_approval_requests').where('status', 'pending').count({ n: '*' }).first()),
@@ -162,7 +167,8 @@ export async function agentCommissionByDraw(agentId, from, to) {
             .select('g.id', 'g.draw_date', 'g.draw_time', 'c.sub_category as lottery')
         : Promise.resolve([]);
     // sales: what the customers this commission was earned on paid for their tickets in that draw
-    const salesOf = (table, category, ids) => ids.length
+    // digit lines keep the price of one ticket, Kubera lines the line total (owner 2026-12-14: tickets × price)
+    const salesOf = (table, category, ids, lineSales) => ids.length
         ? db(`${table} as l`)
             .join(db('agent_commission_earned')
             .where({ agent_id: agentId, category })
@@ -173,13 +179,13 @@ export async function agentCommissionByDraw(agentId, from, to) {
         })
             .whereIn('l.ticket_id', ids)
             .groupBy('l.ticket_id')
-            .select('l.ticket_id', db.raw('SUM(l.amount) AS sales'))
+            .select('l.ticket_id', db.raw(`SUM(${lineSales}) AS sales`))
         : Promise.resolve([]);
     const [digitDraws, kuberaDraws, digitSales, kuberaSales] = await Promise.all([
         drawsOf('lotterygames', idsOf(1)),
         drawsOf('kubera_lotterygames', idsOf(3)),
-        salesOf('digits_prizeselection', 1, idsOf(1)),
-        salesOf('kubera_prizeselection', 3, idsOf(3)),
+        salesOf('digits_prizeselection', 1, idsOf(1), 'l.amount * l.count'),
+        salesOf('kubera_prizeselection', 3, idsOf(3), 'l.amount'),
     ]);
     const draws = new Map([
         ...digitDraws.map((d) => [`1|${d.id}`, d]),
@@ -248,7 +254,12 @@ export async function kuberaBidding(drawId, filter) {
         query.where('s.agent_id', filter.agentId);
     const rows = (await query);
     return {
-        draw: { id: draw.id, drawDate: draw.draw_date, drawTime: draw.draw_time },
+        draw: {
+            id: draw.id,
+            subCategoryId: Number(draw.sub_category),
+            drawDate: draw.draw_date,
+            drawTime: draw.draw_time,
+        },
         lines: rows.map((r) => ({
             position: r.selected_position,
             number: r.number,
@@ -258,11 +269,15 @@ export async function kuberaBidding(drawId, filter) {
         totalTickets: rows.reduce((n, r) => n + Number(r.count), 0),
     };
 }
-/** RFC 4180 CSV (formula-injection safe: cells starting with = + - @ are prefixed with '). */
+/**
+ * RFC 4180 CSV (formula-injection safe: cells starting with = + - @ are prefixed with ').
+ * Plain numbers (e.g. a negative balance "-120.00") and a lone "-" are not formulas and stay
+ * as they are, so spreadsheets read them as numbers.
+ */
 export function toCsv(header, rows) {
     const cell = (value) => {
         let text = value === null ? '' : String(value);
-        if (/^[=+\-@]/.test(text))
+        if (/^[=+\-@]/.test(text) && !/^-(\d+(\.\d+)?)?$/.test(text))
             text = `'${text}`;
         return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     };

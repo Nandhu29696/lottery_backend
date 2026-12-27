@@ -7,8 +7,9 @@ import { ErrorResponse, registry } from '../../docs/openapi.js';
 import { principalOf } from '../../middleware/auth.js';
 import { agentOnly } from '../admin/admin-common.js';
 import { accessOfRequest, adminArea } from '../access/guard.js';
-import { adminDashboardFor, agentDashboardFor, kuberaBidding, toCsv } from './reports.service.js';
-import { checkWinning, digitBidding, extraTickets, extraTicketsFile, HOLD_POSITIONS, holdTicketsCsv, holdTicketsView, setAllHolds, setHold, setNumberHold, } from './holds.service.js';
+import { adminDashboardFor, agentDashboardFor, kuberaBidding } from './reports.service.js';
+import { digitBiddingCsv, kuberaBiddingCsv, lotteryName } from './report-csv.js';
+import { checkWinning, digitBidding, extraTickets, extraTicketsFile, HOLD_POSITIONS, holdTicketsCsv, holdTicketsView, setAllHolds, HOLD_GROUPS, setHold, setNumberHold, } from './holds.service.js';
 /** /api/v1/admin reports and /api/v1/agent dashboard. */
 const drawParam = z.object({ drawId: z.coerce.number().int().positive() });
 const filterQuery = z.object({
@@ -23,7 +24,13 @@ const holdBody = z
 })
     .openapi('HoldRequest');
 /** Owner 2026-12-13: the same hold on every position and tier of the draw (0 removes them all). */
-const allHoldsBody = z.object({ count: z.number().int().min(0) }).openapi('AllHoldsRequest');
+const allHoldsBody = z
+    .object({
+    count: z.number().int().min(0),
+    /** owner 2026-12-14: the game group the hold is for; other groups are never touched */
+    game: z.enum(HOLD_GROUPS, { error: 'Choose the game: 1D, 2D or 3D4D' }),
+})
+    .openapi('AllHoldsRequest');
 /** Owner 2026-12-11: one number's own hold (replaces the position hold); null removes it. */
 const numberHoldBody = z
     .object({
@@ -68,7 +75,7 @@ for (const [method, path, summary, request] of [
     [
         'get',
         '/api/v1/admin/draws/{drawId}/bidding.csv',
-        'Bidding report as CSV',
+        'Bidding as the PHP CSV (bidding_<lottery>_<date>_<time>.csv): one board per position and 3D / 4D type',
         { params: drawParam, query: filterQuery },
     ],
     [
@@ -80,7 +87,7 @@ for (const [method, path, summary, request] of [
     [
         'put',
         '/api/v1/admin/draws/{drawId}/holds/all',
-        'Set the same hold on every position of this draw: 1D A/B/C, 2D AB/BC/AC and every 3D / 4D tier (0 removes them all; number holds are kept)',
+        'Set the same hold on every position of ONE game of this draw: 1D A/B/C, 2D AB/BC/AC, or 3D4D (every 3D / 4D tier); 0 removes that game’s holds; other games and number holds are kept',
         { params: drawParam, body: { content: { 'application/json': { schema: allHoldsBody } } } },
     ],
     [
@@ -125,6 +132,12 @@ for (const [method, path, summary, request] of [
         'Kubera tickets sold per position and number',
         { params: drawParam, query: filterQuery },
     ],
+    [
+        'get',
+        '/api/v1/admin/kubera-draws/{drawId}/bidding.csv',
+        'Kubera bidding as the PHP CSV (bidding_<lottery>_<date>_<time>.csv)',
+        { params: drawParam, query: filterQuery },
+    ],
 ]) {
     registry.registerPath({
         method,
@@ -150,15 +163,21 @@ reportsRouter.get('/admin/draws/:drawId/bidding', ...admin, async (req, res) => 
     const { drawId } = validate(drawParam, req.params);
     sendOk(res, await digitBidding(drawId, validate(filterQuery, req.query)));
 });
+/** Owner 2026-12-14: the bidding files follow the PHP layout (report-csv.ts). */
+function sendCsvFile(res, file) {
+    res.status(200).type('text/csv; charset=utf-8').attachment(file.fileName).send(file.csv);
+}
 reportsRouter.get('/admin/draws/:drawId/bidding.csv', ...admin, async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
     const report = await digitBidding(drawId, validate(filterQuery, req.query));
-    const csv = toCsv(['number', 'position', 'type_id', 'type_name', 'count'], report.lines.map((l) => [l.number, l.position, l.typeId, l.typeName, l.count]));
-    res
-        .status(200)
-        .type('text/csv; charset=utf-8')
-        .setHeader('Content-Disposition', `attachment; filename="bidding_draw_${drawId}.csv"`)
-        .send(csv);
+    const draw = { drawDate: String(report.draw.drawDate), drawTime: String(report.draw.drawTime) };
+    sendCsvFile(res, digitBiddingCsv(await lotteryName(report.draw.subCategoryId), draw, report.lines));
+});
+reportsRouter.get('/admin/kubera-draws/:drawId/bidding.csv', ...admin, async (req, res) => {
+    const { drawId } = validate(drawParam, req.params);
+    const report = await kuberaBidding(drawId, validate(filterQuery, req.query));
+    const draw = { drawDate: String(report.draw.drawDate), drawTime: String(report.draw.drawTime) };
+    sendCsvFile(res, kuberaBiddingCsv(await lotteryName(report.draw.subCategoryId), draw, report.lines));
 });
 reportsRouter.put('/admin/draws/:drawId/holds', ...admin, async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
@@ -167,7 +186,8 @@ reportsRouter.put('/admin/draws/:drawId/holds', ...admin, async (req, res) => {
 });
 reportsRouter.put('/admin/draws/:drawId/holds/all', ...admin, async (req, res) => {
     const { drawId } = validate(drawParam, req.params);
-    sendOk(res, await setAllHolds(drawId, validate(allHoldsBody, req.body).count, principalOf(req)));
+    const body = validate(allHoldsBody, req.body);
+    sendOk(res, await setAllHolds(drawId, body.count, body.game, principalOf(req)));
 });
 reportsRouter.put('/admin/draws/:drawId/number-holds', ...admin, async (req, res) => {
     const { drawId } = validate(drawParam, req.params);

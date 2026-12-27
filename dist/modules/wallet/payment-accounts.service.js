@@ -1,7 +1,22 @@
 import { conflict } from '../../common/errors.js';
 import { legacyMoney } from '../../common/money.js';
 import { currentDateTime, today } from '../../common/time.js';
+import { env } from '../../config/env.js';
 import { db } from '../../db/knex.js';
+/** Routing status from the figures of one account (exported for tests). */
+export function paymentAccountStatus(a) {
+    const limit = legacyMoney(a.dailyLimit);
+    const accepted = legacyMoney(a.acceptedToday);
+    const left = limit.minus(accepted).minus(a.pendingAmount);
+    const availableForNew = (left.lessThan(0) ? legacyMoney(0) : left).toFixed(2);
+    if (a.enabled !== 1)
+        return { status: 'disabled', availableForNew };
+    if (accepted.greaterThanOrEqualTo(limit))
+        return { status: 'limit_reached', availableForNew };
+    if (left.lessThan(env.DEPOSIT_MIN_AMOUNT))
+        return { status: 'limit_reserved', availableForNew };
+    return { status: 'receiving', availableForNew };
+}
 export async function listPaymentAccountsWithUsage(date = today(), executor = db) {
     const usage = executor('api_deposit_account_acceptances')
         .select('account_id')
@@ -14,10 +29,18 @@ export async function listPaymentAccountsWithUsage(date = today(), executor = db
         .leftJoin(usage, 'usage.account_id', 'u.id')
         .select('u.id', 'u.name', 'u.upi_id', 'u.time_slot', 'u.upi_qr_code', 's.enabled', 's.daily_limit as dailyLimit', 'usage.acceptedToday')
         .orderBy('u.id'));
+    const pending = await pendingDepositsByAccount(executor);
     return rows.map((row) => {
         const dailyLimit = legacyMoney(row.dailyLimit ?? '100000.00');
         const acceptedToday = legacyMoney(row.acceptedToday ?? 0);
         const remaining = dailyLimit.minus(acceptedToday);
+        const waiting = pending.get(Number(row.id)) ?? { count: 0, amount: '0.00' };
+        const routing = paymentAccountStatus({
+            enabled: Number(row.enabled ?? 0),
+            dailyLimit: dailyLimit.toFixed(2),
+            acceptedToday: acceptedToday.toFixed(2),
+            pendingAmount: waiting.amount,
+        });
         return {
             id: Number(row.id),
             name: String(row.name),
@@ -29,6 +52,11 @@ export async function listPaymentAccountsWithUsage(date = today(), executor = db
             acceptedToday: acceptedToday.toFixed(2),
             remainingToday: (remaining.lessThan(0) ? legacyMoney(0) : remaining).toFixed(2),
             limitReached: acceptedToday.greaterThanOrEqualTo(dailyLimit),
+            pendingCount: waiting.count,
+            pendingAmount: waiting.amount,
+            availableForNew: routing.availableForNew,
+            routable: routing.status === 'receiving',
+            status: routing.status,
         };
     });
 }

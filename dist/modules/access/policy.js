@@ -101,6 +101,7 @@ export const ADMIN_ROUTE_POLICIES = [
     p('DELETE', '/admin/kubera-draws/:id', ['schedule.manage']),
     // Customers (PATCH: name/mobile/agent need customers.edit, wallet needs customers.wallet — checked in the handler)
     p('GET', '/admin/users', ['customers.view']),
+    p('GET', '/admin/inactive-customers', ['customers.view']),
     p('GET', '/admin/users.csv', ['customers.view']),
     p('GET', '/admin/users/:id', ['customers.view']),
     p('PATCH', '/admin/users/:id', ['customers.edit', 'customers.wallet']),
@@ -188,6 +189,7 @@ export const ADMIN_ROUTE_POLICIES = [
     p('POST', '/admin/shops/:id/restore', ['shops.manage']),
     p('POST', '/admin/shops/:id/reset-device', ['shops.manage']),
     p('GET', '/admin/shop-price-overrides', ['shops.view', 'shops.manage', 'reports.finance']),
+    p('GET', '/admin/shop-price-targets', ['shops.view', 'shops.manage', 'reports.finance']),
     p('PUT', '/admin/shop-price-overrides', ['shops.manage']),
     p('DELETE', '/admin/shop-price-overrides/:id', ['shops.manage']),
     p('GET', '/admin/shop-reports/summary', ['shops.view', 'reports.finance']),

@@ -37,12 +37,15 @@ export function upiSlotFor(time) {
 }
 const randomOf = (items) => items[Math.floor(Math.random() * items.length)];
 /**
- * Pick an enabled account below its daily cap, preferring the current slot.
+ * Pick an account that can take new deposits, preferring the current slot:
+ * enabled, and with room left after today's approved deposits and the ones
+ * still waiting for approval (so the limit is not passed). When every account
+ * of the slot is full or off, another slot's account is used.
  */
 export async function pickUpiAccount() {
     const accounts = await listPaymentAccountsWithUsage();
     const slot = upiSlotFor(currentTime());
-    const available = accounts.filter((a) => a.enabled === 1 && !a.limitReached);
+    const available = accounts.filter((a) => a.routable);
     const account = randomOf(available.filter((a) => a.time_slot === slot)) ?? randomOf(available);
     if (!account)
         return null;

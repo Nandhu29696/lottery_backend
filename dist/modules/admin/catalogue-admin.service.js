@@ -382,6 +382,64 @@ const mainColumns = (input) => ({
     '2D_price': input.price2d,
     '2D_amount': input.win2d,
 });
+/**
+ * Owner 2026-12-14 (new 4D tier not showing): a tier ADDED to the admin defaults is copied, with
+ * the admin's prices and label, into every agent table of the same lottery that does not have
+ * that tier yet, so agents and their customers see it at once (an agent's customers buy only
+ * from the agent's table). Existing agent prices are never changed, and only tiers added in this
+ * save are copied, so a tier removed from one agent's table on purpose is not brought back.
+ * A new agent already starts with a copy of the admin tables (copyAdminPriceTables).
+ */
+async function shareNewAdminTiers(adminTableId, subCategoryId, added, trx) {
+    if (!added.three.length && !added.four.length)
+        return { tables: 0, tiers: 0 };
+    const agentTables = await trx('3d_lottery')
+        .where('category', String(subCategoryId))
+        .where('agent_id', '>', 0)
+        .select('id', 'agent_id');
+    if (!agentTables.length)
+        return { tables: 0, tiers: 0 };
+    const [admin3d, admin4d] = await Promise.all([
+        added.three.length
+            ? trx('3d_price_selections')
+                .where({ lottery_id: String(adminTableId), agent_id: 0 })
+                .whereIn('type_id', added.three)
+            : [],
+        added.four.length
+            ? trx('4d_price_selections')
+                .where({ lottery_id: adminTableId, agent_id: 0 })
+                .whereIn('type_id', added.four)
+            : [],
+    ]);
+    const ids = agentTables.map((t) => t.id);
+    const [have3d, have4d] = await Promise.all([
+        trx('3d_price_selections').whereIn('lottery_id', ids.map(String)).select('lottery_id', 'type_id'),
+        trx('4d_price_selections').whereIn('lottery_id', ids).select('lottery_id', 'type_id'),
+    ]);
+    const has = (rows) => new Set(rows.map((r) => `${Number(r.lottery_id)}|${Number(r.type_id)}`));
+    const has3d = has(have3d);
+    const has4d = has(have4d);
+    const rows3d = [];
+    const rows4d = [];
+    for (const table of agentTables) {
+        for (const { id: _id, ...r } of admin3d)
+            if (!has3d.has(`${table.id}|${r.type_id}`))
+                rows3d.push({ ...r, lottery_id: String(table.id), agent_id: table.agent_id });
+        for (const { id: _id, ...r } of admin4d)
+            if (!has4d.has(`${table.id}|${r.type_id}`))
+                rows4d.push({ ...r, lottery_id: table.id, agent_id: table.agent_id });
+    }
+    if (rows3d.length)
+        await trx('3d_price_selections').insert(rows3d);
+    if (rows4d.length)
+        await trx('4d_price_selections').insert(rows4d);
+    return { tables: agentTables.length, tiers: rows3d.length + rows4d.length };
+}
+/** Tier types added by a save: sent without a row id. */
+const addedTiers = (input) => ({
+    three: input.tiers3d.filter((t) => !t.id).map((t) => t.typeId),
+    four: input.tiers4d.filter((t) => !t.id).map((t) => t.typeId),
+});
 /** PHP add_3d: one table per (sub-category, owner). */
 export async function createPriceTable(input, actor) {
     return catalogueChange(async (trx) => {
@@ -405,8 +463,11 @@ export async function createPriceTable(input, actor) {
             created_at: currentDateTime(),
         });
         await writeTiers(Number(id), input.subCategoryId, input.agentId, input, types, trx);
+        const shared = input.agentId === 0
+            ? await shareNewAdminTiers(Number(id), input.subCategoryId, addedTiers(input), trx)
+            : undefined;
         const [after] = await priceTableViews([(await trx('3d_lottery').where('id', id).first())], trx);
-        await audit(actor, 'admin.price_table.create', { type: '3d_lottery', id: Number(id) }, { after }, trx);
+        await audit(actor, 'admin.price_table.create', { type: '3d_lottery', id: Number(id) }, { after, ...(shared?.tiers ? { sharedWithAgents: shared } : {}) }, trx);
         return after;
     });
 }
@@ -430,8 +491,9 @@ export async function updatePriceTable(id, input, actor, ownerAgentId) {
         }
         await trx('3d_lottery').where('id', id).update(mainColumns(input));
         await writeTiers(id, subCategoryId, table.agent_id, input, types, trx);
+        const shared = table.agent_id === 0 ? await shareNewAdminTiers(id, subCategoryId, addedTiers(input), trx) : undefined;
         const [after] = await priceTableViews([(await trx('3d_lottery').where('id', id).first())], trx);
-        await audit(actor, actor.type === 'agent' ? 'agent.price_table.update' : 'admin.price_table.update', { type: '3d_lottery', id }, { before, after }, trx);
+        await audit(actor, actor.type === 'agent' ? 'agent.price_table.update' : 'admin.price_table.update', { type: '3d_lottery', id }, { before, after, ...(shared?.tiers ? { sharedWithAgents: shared } : {}) }, trx);
         return after;
     });
 }

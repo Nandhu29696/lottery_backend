@@ -2,6 +2,7 @@ import { DateTime } from 'luxon';
 import { legacyMoney } from '../../common/money.js';
 import { currentDateTime, today } from '../../common/time.js';
 import { db } from '../../db/knex.js';
+import { LINE_SALES } from './accounts-reports.service.js';
 /**
  * Figures for the role dashboards of the web panel (ADMIN_PANEL_PLAN.md A4):
  * the daily trend, today's draws as a work queue, pending approvals and the
@@ -20,11 +21,12 @@ export async function dailyTrend(days, options) {
     const first = DateTime.fromISO(last)
         .minus({ days: days - 1 })
         .toISODate();
-    const perGame = async (lines, draws, key) => {
+    // digit lines keep the price of one ticket, Kubera lines the line total (owner 2026-12-14: tickets × price)
+    const perGame = async (lines, draws, key, sales) => {
         const query = db(`${lines} as d`)
             .join(`${draws} as l`, 'l.id', key)
             .whereBetween('l.draw_date', [first, last])
-            .select('l.draw_date as day', db.raw('COALESCE(SUM(d.count), 0) AS tickets'), db.raw('COALESCE(SUM(d.amount), 0) AS sales'), db.raw('COALESCE(SUM(d.winning_amount), 0) AS winnings'))
+            .select('l.draw_date as day', db.raw('COALESCE(SUM(d.count), 0) AS tickets'), db.raw(`COALESCE(SUM(${sales}), 0) AS sales`), db.raw('COALESCE(SUM(d.winning_amount), 0) AS winnings'))
             .groupBy('l.draw_date');
         if (options.agentId !== undefined)
             query.join('users as s', 's.id', 'd.user_id').where('s.agent_id', options.agentId);
@@ -34,8 +36,8 @@ export async function dailyTrend(days, options) {
         ]));
     };
     const [digits, kubera] = await Promise.all([
-        perGame('digits_prizeselection', 'lotterygames', 'd.ticket_id'),
-        perGame('kubera_prizeselection', 'kubera_lotterygames', 'd.game_id'),
+        perGame('digits_prizeselection', 'lotterygames', 'd.ticket_id', LINE_SALES.digits),
+        perGame('kubera_prizeselection', 'kubera_lotterygames', 'd.game_id', LINE_SALES.kubera),
     ]);
     const points = [];
     for (let d = DateTime.fromISO(first); d.toISODate() <= last; d = d.plus({ days: 1 })) {
@@ -81,7 +83,11 @@ export async function todaysDraws(withMoney) {
         const rows = (await db(`${draws} as g`)
             .leftJoin('ticket_category as tc', 'tc.id', 'g.sub_category')
             .where('g.draw_date', day)
-            .select('g.id', 'g.draw_date', 'g.start_time', 'g.end_time', 'g.draw_time', 'tc.sub_category as lottery', db.from(`${lines} as d`).whereRaw(`${key} = g.id`).select(db.raw('COALESCE(SUM(d.count), 0)')).as('tickets'), db.from(`${lines} as d`).whereRaw(`${key} = g.id`).select(db.raw('COALESCE(SUM(d.amount), 0)')).as('sales'), db
+            .select('g.id', 'g.draw_date', 'g.start_time', 'g.end_time', 'g.draw_time', 'tc.sub_category as lottery', db.from(`${lines} as d`).whereRaw(`${key} = g.id`).select(db.raw('COALESCE(SUM(d.count), 0)')).as('tickets'), db
+            .from(`${lines} as d`)
+            .whereRaw(`${key} = g.id`)
+            .select(db.raw(`COALESCE(SUM(${LINE_SALES[kind]}), 0)`))
+            .as('sales'), db
             .from(`${results} as r`)
             .whereRaw('r.game_name = CAST(g.id AS CHAR)')
             .select(db.raw('COUNT(*)'))

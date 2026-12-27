@@ -42,23 +42,15 @@ export function holdTotals(sections: HoldSection[]) {
 /** The rows of one file, and which of them are headings. */
 export function holdFileRows(
   kind: HoldFileKind,
-  draw: { lottery: string; date: string; time: string },
+  draw: { date: string; time: string },
   sections: HoldSection[],
 ): { rows: Cell[][]; bold: number[] } {
-  const total = holdTotals(sections);
+  // owner 2026-12-27: both files start with the draw date and time only, no ticket counts
   const rows: Cell[][] = [
-    ['Lottery', draw.lottery],
     ['Draw date', draw.date],
     ['Draw time', draw.time],
-    ['Tickets sold', total.sold],
-    [kind === 'held' ? 'Hold tickets (this file)' : 'Extra tickets (this file)', total[kind]],
-    [
-      kind === 'held' ? 'Extra tickets (other file)' : 'Hold tickets (other file)',
-      total[kind === 'held' ? 'extra' : 'held'],
-    ],
   ];
-  const bold = [4];
-  if (total.noHold) rows.push(['No hold set (in neither file)', total.noHold]);
+  const bold: number[] = [];
 
   for (const s of sections) {
     const width = s.game === '1D' ? 1 : 2;

@@ -9,6 +9,7 @@ import { amountInput, dateInput, documentRoutes, idParam, invalidField, optional
 import { requestWalletChange, runsDirectly } from '../access/approvals.service.js';
 import { accessOfRequest, requirePermissionIn } from '../access/guard.js';
 import { deleteUser, exportUsersCsv, getUser, listAllTransactions, listUsers, updateUser, } from './customers-admin.service.js';
+import { INACTIVE_DAYS_DEFAULT, listInactiveCustomers } from './inactive-customers.service.js';
 /** /api/v1/admin — customers and the transaction ledger (super admin). */
 const userFilter = z.object({ agentId: optionalIdQuery, search: z.string().trim().min(1).max(50).optional() });
 const userQuery = paginationQuery.extend(userFilter.shape);
@@ -25,6 +26,9 @@ const userPatch = z
     reason: z.string().trim().min(3).max(200).optional(),
 })
     .openapi('CustomerUpdate');
+const inactiveQuery = paginationQuery.extend({
+    days: z.coerce.number().int().min(1).max(365).default(INACTIVE_DAYS_DEFAULT),
+});
 const transactionQuery = paginationQuery.extend({
     userId: z.coerce.number().int().positive().optional(),
     type: z.string().trim().max(50).optional(),
@@ -60,9 +64,20 @@ documentRoutes('Admin: customers', [
         params: idParam,
     },
     { method: 'get', path: '/api/v1/admin/transactions', summary: 'All wallet transactions', query: transactionQuery },
+    {
+        method: 'get',
+        path: '/api/v1/admin/inactive-customers',
+        summary: 'Customers with no wallet transaction or app sign-in for more than `days` days (default 15), with the last activity and its date',
+        query: inactiveQuery,
+    },
 ]);
 export const customersAdminRouter = Router();
-customersAdminRouter.use(['/admin/users', '/admin/users.csv', '/admin/transactions'], ...adminArea);
+customersAdminRouter.use(['/admin/users', '/admin/users.csv', '/admin/transactions', '/admin/inactive-customers'], ...adminArea);
+customersAdminRouter.get('/admin/inactive-customers', async (req, res) => {
+    const query = validate(inactiveQuery, req.query);
+    const { customers, meta } = await listInactiveCustomers(query.days, query);
+    sendOk(res, customers, { ...meta, days: query.days });
+});
 customersAdminRouter.get('/admin/users', async (req, res) => {
     const query = validate(userQuery, req.query);
     const { users, meta } = await listUsers(query, query);

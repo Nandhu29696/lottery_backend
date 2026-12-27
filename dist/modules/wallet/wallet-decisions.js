@@ -1,7 +1,7 @@
 import { legacyMoney } from '../../common/money.js';
 import { addDays, currentDateTime, today } from '../../common/time.js';
 import { db } from '../../db/knex.js';
-export function recordWalletDecision(trx, kind, requestId, decision, actor) {
+export function recordWalletDecision(trx, kind, requestId, decision, actor, note) {
     return trx('api_wallet_decisions').insert({
         kind,
         request_id: requestId,
@@ -9,6 +9,8 @@ export function recordWalletDecision(trx, kind, requestId, decision, actor) {
         decided_by_type: actor.type,
         decided_by_id: String(actor.id),
         decided_at: currentDateTime(),
+        // owner 2026-12-14: how a withdrawal was paid (method and reference), or why it failed
+        note: note?.trim() ? note.trim().slice(0, 200) : null,
     });
 }
 /** Decisions of many requests at once, with the approver's name. */
@@ -24,13 +26,14 @@ export async function decisionsOf(kind, ids) {
     })
         .where('d.kind', kind)
         .whereIn('d.request_id', ids)
-        .select('d.request_id', 'd.decision', 'd.decided_at', 'd.decided_by_type', 'd.decided_by_id', db.raw('COALESCE(ad.username, st.name) AS name')));
+        .select('d.request_id', 'd.decision', 'd.decided_at', 'd.decided_by_type', 'd.decided_by_id', 'd.note', db.raw('COALESCE(ad.username, st.name) AS name')));
     return new Map(rows.map((r) => [
         r.request_id,
         {
             decision: r.decision,
             decidedAt: r.decided_at,
             decidedBy: { type: r.decided_by_type, id: r.decided_by_id, name: r.name },
+            comment: r.note ?? null,
         },
     ]));
 }
@@ -134,6 +137,7 @@ export async function customerHistory(userId, from, to) {
                 : null,
             decidedBy: isWithdrawal ? (who(decision) ?? (t.status === 'Pending' ? null : OLD_PANEL)) : null,
             decidedAt: decision?.decidedAt ?? null,
+            ...(isWithdrawal ? { note: decision?.comment ?? null } : {}),
         });
     }
     events.sort((a, b) => b.at.localeCompare(a.at));

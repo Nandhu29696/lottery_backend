@@ -34,11 +34,14 @@ import { shopSelfRouter } from './modules/shops/shop-self.routes.js';
 import { accountsRouter } from './modules/accounts/accounts.routes.js';
 import { kuberaActivityRouter } from './modules/reports/kubera-activity.routes.js';
 import { notificationsRouter } from './modules/notifications/notifications.routes.js';
+import { publicResultsRouter } from './modules/public-results/public-results.routes.js';
 /** /api/v1 — versioned, token-secured API. Modules are added here phase by phase. */
 export function createV1Router() {
     const router = Router();
     router.use('/auth', authRouter);
     router.use(shopLocationPublicRouter);
+    // Owner 2026-12-25: results-only API of the public websites
+    router.use(publicResultsRouter);
     // Phase A1: every /admin request is checked here (permissions of the caller's roles, policy.ts)
     router.use('/admin', ...adminGuard);
     router.use(catalogueRouter);

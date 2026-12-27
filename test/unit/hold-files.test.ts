@@ -19,31 +19,27 @@ const oneD = (soldOnB: number | null): HoldSection => ({
     },
   ],
 });
-const draw = { lottery: 'kerala lottery', date: '26 Dec 2026', time: '3:00 PM' };
+const draw = { date: '26 Dec 2026', time: '3:00 PM' };
 
 describe('hold and extra Excel files', () => {
   it('split the tickets sold into the two files', () => {
     const held = holdFileRows('held', draw, [oneD(null)]);
     const extra = holdFileRows('extra', draw, [oneD(null)]);
-    expect(held.rows).toContainEqual(['Hold tickets (this file)', 20]);
     expect(held.rows).toContainEqual(['5', 20, 'Nil', 'Nil']);
     expect(held.rows.at(-1)).toEqual(['Total', 20, 0, 0]);
-    expect(extra.rows).toContainEqual(['Extra tickets (this file)', 30]);
+    // owner 2026-12-27: only the draw date and time above the numbers, no ticket counts
+    const when = [['Draw date', '26 Dec 2026'], ['Draw time', '3:00 PM'], []];
+    expect(held.rows.slice(0, 4)).toEqual([...when, ['1D - Hold tickets']]);
+    expect(extra.rows.slice(0, 4)).toEqual([...when, ['1D - Extra tickets']]);
     expect(extra.rows).toContainEqual(['5', 30, 'Nil', 'Nil']);
     expect(extra.rows.at(-1)).toEqual(['Total', 30, 0, 0]);
     // every 1D number is listed; headings are marked
     expect(held.rows.filter((r) => /^\d$/.test(String(r[0])))).toHaveLength(10);
-    expect(held.bold.map((i) => held.rows[i]![0])).toEqual([
-      'Hold tickets (this file)',
-      '1D - Hold tickets',
-      'Number',
-      'Total',
-    ]);
+    expect(held.bold.map((i) => held.rows[i]![0])).toEqual(['1D - Hold tickets', 'Number', 'Total']);
   });
 
-  it('names the tickets that are in neither file (no hold on the position)', () => {
+  it('counts the tickets that are in neither file (no hold on the position) for the screen', () => {
     expect(holdTotals([oneD(7)])).toEqual({ sold: 57, held: 20, extra: 30, noHold: 7 });
-    expect(holdFileRows('extra', draw, [oneD(7)]).rows).toContainEqual(['No hold set (in neither file)', 7]);
   });
 
   it('lists only the sold numbers of a 3D tier', () => {
