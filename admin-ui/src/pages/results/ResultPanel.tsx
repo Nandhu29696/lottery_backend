@@ -18,6 +18,7 @@ import {
   Segmented,
   Skeleton,
   Space,
+  Table as AntTable,
   Tag,
   Typography,
   type TableColumnsType,
@@ -427,8 +428,10 @@ const agentCell = (name: string | null, code: string | null, none: string) =>
     <span className="muted">{none}</span>
   );
 
-interface DirectCustomer {
+interface WouldWinCustomer {
   key: string;
+  agentName: string | null;
+  agentCode: string | null;
   customerId: number | null;
   name: string | null;
   mobile: string | null;
@@ -438,14 +441,16 @@ interface DirectCustomer {
   amount: string;
 }
 
-/** Customers without an agent among the winning tickets, biggest win first. */
-function directCustomers(rows: WinningTicket[]): DirectCustomer[] {
-  const map = new Map<string, DirectCustomer & { paise: number; paidPaise: number }>();
+/** What each customer holds among the winning tickets, biggest win first. */
+function customersOf(rows: WinningTicket[]): WouldWinCustomer[] {
+  const map = new Map<string, WouldWinCustomer & { paise: number; paidPaise: number }>();
   for (const r of rows) {
-    if (r.source !== 'customer' || r.agentName) continue;
+    if (r.source !== 'customer') continue;
     const key = String(r.customerId ?? r.buyerMobile ?? r.key);
     const c = map.get(key) ?? {
       key,
+      agentName: r.agentName,
+      agentCode: r.agentCode,
       customerId: r.customerId,
       name: r.buyerName,
       mobile: r.buyerMobile,
@@ -471,6 +476,43 @@ function directCustomers(rows: WinningTicket[]): DirectCustomer[] {
     }));
 }
 
+const customerCell = (r: WouldWinCustomer) => (
+  <div>
+    <b>{r.name ?? (r.customerId ? `#${r.customerId}` : '—')}</b>
+    <div className="muted" style={{ fontSize: 12 }}>
+      {[r.mobile, r.customerId ? `#${r.customerId}` : null].filter(Boolean).join(' · ')}
+    </div>
+  </div>
+);
+
+/** Total row of a list: ticket lines, tickets, purchased, would win (after `lead` other columns). */
+function wouldWinTotal(
+  rows: readonly { lines: number; tickets: number; purchased: string; amount: string }[],
+  lead: number,
+) {
+  if (!rows.length) return null;
+  const sum = (of: (r: (typeof rows)[number]) => number) => rows.reduce((n, r) => n + of(r), 0);
+  const paise = (of: (r: (typeof rows)[number]) => string) =>
+    money((sum((r) => Math.round(Number(of(r)) * 100)) / 100).toFixed(2));
+  return (
+    <AntTable.Summary.Row>
+      <AntTable.Summary.Cell index={0} colSpan={lead}>
+        <b>Total</b>
+      </AntTable.Summary.Cell>
+      {[
+        count(sum((r) => r.lines)),
+        count(sum((r) => r.tickets)),
+        paise((r) => r.purchased),
+        paise((r) => r.amount),
+      ].map((v, i) => (
+        <AntTable.Summary.Cell key={i} index={lead + i} align="right">
+          <b>{v}</b>
+        </AntTable.Summary.Cell>
+      ))}
+    </AntTable.Summary.Row>
+  );
+}
+
 const listPaging = (total: number) => ({
   pageSize: 10,
   showSizeChanger: true,
@@ -486,10 +528,12 @@ const listPaging = (total: number) => ({
 function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; asked: string }) {
   const query = kind === 'digits' ? { winningNumber: asked } : { numbers: asked };
   const list = useApi<WouldWin>(`${base(kind, drawId)}/result/preview/winners`, query, { retry: false });
-  const [view, setView] = useState<'agents' | 'shops' | 'direct' | 'tickets'>('agents');
+  const [view, setView] = useState<'agents' | 'customers' | 'shops' | 'direct' | 'tickets'>('agents');
   const d = list.data?.data;
+  // owner 2026-12-28: how much each customer bought of this number, with the agent
+  const customers = d ? customersOf(d.rows) : [];
   // owner 2026-12-13: customers who bought without an agent, each on its own row
-  const direct = d ? directCustomers(d.rows) : [];
+  const direct = customers.filter((c) => !c.agentName);
   const shown = view === 'shops' && d && !d.shopsIncluded ? 'agents' : view;
   return (
     <div className="who-would-win">
@@ -513,6 +557,7 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
             onChange={(v) => setView(v as typeof view)}
             options={[
               { label: `By agent · ${count(d.byAgent.length)}`, value: 'agents' },
+              { label: `By customer · ${count(customers.length)}`, value: 'customers' },
               ...(d.shopsIncluded ? [{ label: `By shop · ${count(d.byShop.length)}`, value: 'shops' }] : []),
               { label: `No agent · ${count(direct.length)}`, value: 'direct' },
               { label: `Tickets · ${count(d.rows.length)}`, value: 'tickets' },
@@ -527,6 +572,7 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
               scroll={{ x: 'max-content' }}
               locale={{ emptyText: 'Nobody would win with this number' }}
               pagination={listPaging(d.byAgent.length)}
+              summary={() => wouldWinTotal(d.byAgent, d.shopsIncluded ? 3 : 2)}
               columns={[
                 {
                   title: 'Agent',
@@ -553,6 +599,36 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
               ]}
             />
           ) : null}
+          {shown === 'customers' ? (
+            <Table<WouldWinCustomer>
+              size="small"
+              rowKey="key"
+              excel={{ name: 'Who would win - by customer' }}
+              dataSource={customers}
+              scroll={{ x: 'max-content' }}
+              locale={{ emptyText: 'No customer would win with this number' }}
+              pagination={listPaging(customers.length)}
+              summary={() => wouldWinTotal(customers, 2)}
+              columns={[
+                { title: 'Customer', render: (_, r) => customerCell(r) },
+                { title: 'Agent', render: (_, r) => agentCell(r.agentName, r.agentCode, 'Admin (no agent)') },
+                { title: 'Ticket lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
+                { title: 'Tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
+                {
+                  title: 'Purchased',
+                  dataIndex: 'purchased',
+                  align: 'right',
+                  render: (v: string) => money(v),
+                },
+                {
+                  title: 'Would win',
+                  dataIndex: 'amount',
+                  align: 'right',
+                  render: (v: string) => <b className="good-text">{money(v)}</b>,
+                },
+              ]}
+            />
+          ) : null}
           {shown === 'shops' ? (
             <Table<WouldWinShop>
               size="small"
@@ -562,6 +638,7 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
               scroll={{ x: 'max-content' }}
               locale={{ emptyText: 'No shop would win with this number' }}
               pagination={listPaging(d.byShop.length)}
+              summary={() => wouldWinTotal(d.byShop, 2)}
               columns={[
                 {
                   title: 'Shop',
@@ -593,7 +670,7 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
             />
           ) : null}
           {shown === 'direct' ? (
-            <Table<DirectCustomer>
+            <Table<WouldWinCustomer>
               size="small"
               rowKey="key"
               excel={{ name: 'Who would win - customers without an agent' }}
@@ -601,17 +678,11 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
               scroll={{ x: 'max-content' }}
               locale={{ emptyText: 'No customer without an agent would win with this number' }}
               pagination={listPaging(direct.length)}
+              summary={() => wouldWinTotal(direct, 1)}
               columns={[
                 {
                   title: 'Customer (no agent)',
-                  render: (_, r) => (
-                    <div>
-                      <b>{r.name ?? (r.customerId ? `#${r.customerId}` : '—')}</b>
-                      <div className="muted" style={{ fontSize: 12 }}>
-                        {[r.mobile, r.customerId ? `#${r.customerId}` : null].filter(Boolean).join(' · ')}
-                      </div>
-                    </div>
-                  ),
+                  render: (_, r) => customerCell(r),
                 },
                 { title: 'Ticket lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
                 { title: 'Tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
