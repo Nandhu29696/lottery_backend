@@ -250,7 +250,7 @@ export async function checkResult(
         : await kuberaResultsRepository.findByDraw(drawId);
     if (!existing) throw notFound('No result declared for this draw');
   }
-  await precheckResultSource(kind, drawId, stored, officialReference);
+  await precheckResultSource(kind, drawId, stored, officialReference, action === 'correct' ? actor : undefined);
 
   const [payout, shop, source, lines] = await Promise.all([
     previewResult(kind, drawId, value),

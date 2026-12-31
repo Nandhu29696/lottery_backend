@@ -297,8 +297,8 @@ async function correctDigitResultUnmetered(drawId, winningNumber, actor, officia
         if (!hasNodeSettlement) {
             throw new AppError(409, 'LEGACY_SETTLEMENT', 'This result was paid by the PHP system and cannot be corrected exactly');
         }
-        // plan P3 / R5: official reference recorded, or only the number the server drew
-        await enforceResultSource(trx, 'digits', draw, winningNumber, officialReference, actor);
+        // plan P3 / R5: official reference recorded, or the number the server drew / a reason to change it
+        await enforceResultSource(trx, 'digits', draw, winningNumber, officialReference, actor, 'correct');
         const reversal = await reverseActiveSettlement(trx, 'digits', drawId, actor);
         await digitResultsRepository.updateNumber(drawId, winningNumber, trx);
         const settlement = await applyPlan(trx, 'digits', drawId, winningNumber, await planForDigitDraw(trx, draw, winningNumber), actor);
@@ -309,7 +309,7 @@ async function correctDigitResultUnmetered(drawId, winningNumber, actor, officia
             entityType: 'lotterygames',
             entityId: drawId,
             before: { winningNumber: existing.winning_numbers },
-            after: { winningNumber, reversal, settlement },
+            after: { winningNumber, reason: officialReference?.trim() || null, reversal, settlement },
         }, trx);
         return { previousNumber: existing.winning_numbers, reversal, settlement };
     }, { label: 'result.correct.digits' });
@@ -388,8 +388,8 @@ async function correctKuberaResultUnmetered(drawId, numbers, actor, officialRefe
         if (!hasNodeSettlement) {
             throw new AppError(409, 'LEGACY_SETTLEMENT', 'This result was paid by the PHP system and cannot be corrected exactly');
         }
-        // plan P3 / R5: official reference recorded, or only the number the server drew
-        await enforceResultSource(trx, 'kubera', draw, kuberaValue(numbers), officialReference, actor);
+        // plan P3 / R5: official reference recorded, or the number the server drew / a reason to change it
+        await enforceResultSource(trx, 'kubera', draw, kuberaValue(numbers), officialReference, actor, 'correct');
         const reversal = await reverseActiveSettlement(trx, 'kubera', drawId, actor);
         await kuberaResultsRepository.updateNumbers(drawId, numbers, trx);
         const settlement = await applyPlan(trx, 'kubera', drawId, kuberaValue(numbers), await planForKuberaDraw(trx, draw, numbers), actor);
@@ -399,7 +399,8 @@ async function correctKuberaResultUnmetered(drawId, numbers, actor, officialRefe
             action: 'result.correct',
             entityType: 'kubera_lotterygames',
             entityId: drawId,
-            after: { numbers, reversal, settlement },
+            before: { numbers: existing },
+            after: { numbers, reason: officialReference?.trim() || null, reversal, settlement },
         }, trx);
         return { reversal, settlement };
     }, { label: 'result.correct.kubera' });

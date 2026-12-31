@@ -440,8 +440,8 @@ async function correctDigitResultUnmetered(
           'This result was paid by the PHP system and cannot be corrected exactly',
         );
       }
-      // plan P3 / R5: official reference recorded, or only the number the server drew
-      await enforceResultSource(trx, 'digits', draw, winningNumber, officialReference, actor);
+      // plan P3 / R5: official reference recorded, or the number the server drew / a reason to change it
+      await enforceResultSource(trx, 'digits', draw, winningNumber, officialReference, actor, 'correct');
       const reversal = await reverseActiveSettlement(trx, 'digits', drawId, actor);
       await digitResultsRepository.updateNumber(drawId, winningNumber, trx);
       const settlement = await applyPlan(
@@ -460,7 +460,7 @@ async function correctDigitResultUnmetered(
           entityType: 'lotterygames',
           entityId: drawId,
           before: { winningNumber: existing.winning_numbers },
-          after: { winningNumber, reversal, settlement },
+          after: { winningNumber, reason: officialReference?.trim() || null, reversal, settlement },
         },
         trx,
       );
@@ -575,8 +575,8 @@ async function correctKuberaResultUnmetered(
           'This result was paid by the PHP system and cannot be corrected exactly',
         );
       }
-      // plan P3 / R5: official reference recorded, or only the number the server drew
-      await enforceResultSource(trx, 'kubera', draw, kuberaValue(numbers), officialReference, actor);
+      // plan P3 / R5: official reference recorded, or the number the server drew / a reason to change it
+      await enforceResultSource(trx, 'kubera', draw, kuberaValue(numbers), officialReference, actor, 'correct');
       const reversal = await reverseActiveSettlement(trx, 'kubera', drawId, actor);
       await kuberaResultsRepository.updateNumbers(drawId, numbers, trx);
       const settlement = await applyPlan(
@@ -594,7 +594,8 @@ async function correctKuberaResultUnmetered(
           action: 'result.correct',
           entityType: 'kubera_lotterygames',
           entityId: drawId,
-          after: { numbers, reversal, settlement },
+          before: { numbers: existing },
+          after: { numbers, reason: officialReference?.trim() || null, reversal, settlement },
         },
         trx,
       );

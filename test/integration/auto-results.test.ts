@@ -122,7 +122,7 @@ describe.skipIf(!database.ok)('automatic results after sales close', () => {
     expect(drawn.status).toBe(409);
     expect(drawn.body.error.code).toBe('SALES_OPEN');
 
-    setClock(fixedClock(`${DAY} 12:00:00`)); // everything still on sale
+    setClock(fixedClock(`${DAY} 10:05:00`)); // everything still on sale (Kubera closes at 10:17)
     expect(await autoDeclareDue()).toEqual([]);
     expect(await db('api_result_draws').whereIn('draw_id', [ids.closed, ids.salesOpen, ids.oddWindow])).toHaveLength(0);
   });

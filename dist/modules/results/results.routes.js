@@ -17,13 +17,9 @@ import { allTickets } from '../reports/all-tickets.service.js';
 /** /api/v1/admin — result declaration with automatic payout (admin / super_admin). */
 const drawParam = z.object({ drawId: z.coerce.number().int().positive() });
 /** Plan P3 / R5: official-source lotteries record the official draw each result comes from. */
-const officialReference = z
-    .string()
-    .trim()
-    .min(3)
-    .max(200)
-    .optional()
-    .openapi({ description: 'Official draw this result comes from (required for official-source lotteries)' });
+const officialReference = z.string().trim().min(3).max(200).optional().openapi({
+    description: 'Official draw this result comes from (required for official-source lotteries); when a server-drawn result is corrected to another number: the reason (super admin only)',
+});
 /** Approvals plan §4 (R1): the id of the pre-check of this result (POST …/result/check). */
 const checkId = z
     .string()

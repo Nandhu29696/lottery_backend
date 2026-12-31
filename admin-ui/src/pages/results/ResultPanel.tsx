@@ -96,6 +96,7 @@ interface DrawSource {
     value: string;
     officialReference: string | null;
     recordedAt: string;
+    updatedAt: string | null;
   } | null;
 }
 
@@ -735,8 +736,10 @@ function DeclareForm(props: {
   const [loading, setLoading] = useState(false);
   const sourceView = useApi<DrawSource>(`${base(props.kind, props.drawId)}/result/source`);
   const source = sourceView.data?.data;
-  const random = source?.source === 'random';
-  // random (house game): the number is the one the server drew — never typed
+  // random (house game): the number declared is the one the server drew — never typed.
+  // owner 2026-12-31: once declared, the super admin can correct it by hand, with a reason
+  const byHand = source?.source === 'random' && props.mode === 'correct';
+  const random = source?.source === 'random' && !byHand;
   const drawn = random && source?.recorded?.method === 'random' ? entryOf(source.recorded.value) : null;
   const value = random ? (drawn ?? '') : typed;
   const refresh = [
@@ -886,6 +889,15 @@ function DeclareForm(props: {
         </>
       ) : (
         <>
+          {byHand ? (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 12 }}
+              title="Change this result by hand"
+              description="For a genuine mistake only. The number the server drew stays on record, and your name, the reason and both numbers are kept in the audit log."
+            />
+          ) : null}
           <NumberEntry
             kind={props.kind}
             value={typed}
@@ -896,7 +908,9 @@ function DeclareForm(props: {
           />
           <div style={{ marginTop: 12, maxWidth: 520 }}>
             <label className="muted" style={{ fontSize: 12 }} htmlFor={`official-${props.drawId}`}>
-              Official draw this result comes from{source.officialName ? ` (${source.officialName})` : ''}
+              {byHand
+                ? 'Reason for the change'
+                : `Official draw this result comes from${source.officialName ? ` (${source.officialName})` : ''}`}
             </label>
             <Input
               id={`official-${props.drawId}`}
@@ -906,7 +920,7 @@ function DeclareForm(props: {
                 setReference(e.target.value);
                 setPreview(null);
               }}
-              placeholder="Name, number and date of the official draw"
+              placeholder={byHand ? 'Why the number is changed' : 'Name, number and date of the official draw'}
             />
             {source.officialUrl ? (
               <a href={source.officialUrl} target="_blank" rel="noreferrer noopener" style={{ fontSize: 12 }}>
@@ -955,7 +969,9 @@ function RecordedSource({ kind, drawId }: { kind: Kind; drawId: number }) {
     <div className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
       <SafetyCertificateOutlined />{' '}
       {recorded.method === 'random'
-        ? `Drawn by the server's random generator, ${dateTime(recorded.recordedAt)}`
+        ? recorded.officialReference
+          ? `Changed by hand ${dateTime(recorded.updatedAt)}: ${recorded.officialReference} · the server drew ${entryOf(recorded.value)}`
+          : `Drawn by the server's random generator, ${dateTime(recorded.recordedAt)}`
         : `Official draw: ${recorded.officialReference ?? '—'}`}
     </div>
   );

@@ -4,6 +4,8 @@ import { currentDateTime } from '../../common/time.js';
 import { db } from '../../db/knex.js';
 import { auditRepository } from '../../db/repositories/system.repository.js';
 import { logActivity } from '../../logging/activity.js';
+import { accessOf } from '../access/access.service.js';
+import { isSuperAdmin } from '../access/data-visibility.js';
 import { autoDeclareSettings, setAutoDeclare } from './auto-results.settings.js';
 const KUBERA_POSITIONS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
 const DEFAULT_SOURCE = { digits: 'official', kubera: 'random' };
@@ -184,15 +186,45 @@ export async function drawRandomResult(kind, drawId, actor) {
     return { ...drawView(row), alreadyDrawn: false };
 }
 /**
+ * Owner 2026-12-31: a declared result of a server-drawn lottery can be corrected by hand.
+ * Only the super admin (who could already do it by switching the source), and only with a
+ * reason. The number the server drew stays on record; the reason is kept next to it.
+ */
+async function assertHandCorrection(reason, actor) {
+    // by panel role: a staff account can be super admin too
+    if (!isSuperAdmin(await accessOf(actor))) {
+        throw new AppError(403, 'FORBIDDEN', 'Only the super admin can change a number drawn by the server');
+    }
+    const text = reason?.trim();
+    if (!text || text.length < 3) {
+        throw new AppError(422, 'VALIDATION_FAILED', 'Request validation failed', [
+            { path: 'officialReference', message: 'Give the reason for changing the number by hand' },
+        ]);
+    }
+    return text.slice(0, 200);
+}
+/**
  * Checks a declaration or correction against the lottery's source, inside its
  * transaction, and records the official reference. Throws when:
- *  - random: no number was drawn yet, or the value differs from the drawn number;
+ *  - random: no number was drawn yet, or the value differs from the drawn number (a
+ *    correction may differ: see assertHandCorrection);
  *  - official: no official reference is given.
  */
-export async function enforceResultSource(trx, kind, draw, value, officialReference, actor) {
+export async function enforceResultSource(trx, kind, draw, value, officialReference, actor, action = 'declare') {
     const source = await sourceOf(kind, Number(draw.sub_category), trx);
     const recorded = (await trx('api_result_draws').where({ draw_kind: kind, draw_id: draw.id }).forUpdate().first());
-    if (source.source === 'random') {
+    const drawn = recorded?.method === 'random' ? recorded : undefined;
+    if (source.source === 'random' && action === 'correct' && drawn?.value !== value) {
+        const reason = await assertHandCorrection(officialReference, actor);
+        if (drawn) {
+            await trx('api_result_draws')
+                .where('id', drawn.id)
+                .update({ official_reference: reason, updated_at: currentDateTime() });
+            return;
+        }
+        // declared by hand before the lottery became server-drawn: recorded like an official result, below
+    }
+    else if (source.source === 'random') {
         if (!recorded || recorded.method !== 'random') {
             throw new AppError(409, 'RESULT_NOT_DRAWN', 'Draw the random number for this draw first; only it can be declared');
         }
@@ -200,6 +232,12 @@ export async function enforceResultSource(trx, kind, draw, value, officialRefere
             throw new AppError(409, 'RESULT_NOT_FROM_DRAW', 'Only the number drawn by the server can be declared for this draw', {
                 drawn: recorded.value,
             });
+        }
+        // the drawn number stands (again): an earlier reason for changing it no longer applies
+        if (recorded.official_reference) {
+            await trx('api_result_draws')
+                .where('id', recorded.id)
+                .update({ official_reference: null, updated_at: currentDateTime() });
         }
         return;
     }
@@ -237,7 +275,7 @@ export async function enforceResultSource(trx, kind, draw, value, officialRefere
  * declaration is queued for approval, so a request that could never be declared
  * is refused at once. The approval runs the full check again.
  */
-export async function precheckResultSource(kind, drawId, value, officialReference) {
+export async function precheckResultSource(kind, drawId, value, officialReference, correctedBy) {
     const draw = await db(kind === 'digits' ? 'lotterygames' : 'kubera_lotterygames')
         .where('id', drawId)
         .first();
@@ -246,6 +284,10 @@ export async function precheckResultSource(kind, drawId, value, officialReferenc
     const source = await sourceOf(kind, Number(draw.sub_category));
     if (source.source === 'random') {
         const recorded = await recordedDraw(kind, drawId);
+        if (correctedBy && (recorded?.method !== 'random' || recorded.value !== value)) {
+            await assertHandCorrection(officialReference, correctedBy);
+            return;
+        }
         if (!recorded || recorded.method !== 'random') {
             throw new AppError(409, 'RESULT_NOT_DRAWN', 'Draw the random number for this draw first; only it can be declared');
         }

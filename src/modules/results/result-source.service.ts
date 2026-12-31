@@ -5,6 +5,8 @@ import { currentDateTime } from '../../common/time.js';
 import { db } from '../../db/knex.js';
 import { auditRepository } from '../../db/repositories/system.repository.js';
 import { logActivity } from '../../logging/activity.js';
+import { accessOf } from '../access/access.service.js';
+import { isSuperAdmin } from '../access/data-visibility.js';
 import type { Principal } from '../auth/tokens.service.js';
 import { autoDeclareSettings, setAutoDeclare } from './auto-results.settings.js';
 
@@ -244,9 +246,29 @@ export async function drawRandomResult(kind: DrawKind, drawId: number, actor: Pr
 }
 
 /**
+ * Owner 2026-12-31: a declared result of a server-drawn lottery can be corrected by hand.
+ * Only the super admin (who could already do it by switching the source), and only with a
+ * reason. The number the server drew stays on record; the reason is kept next to it.
+ */
+async function assertHandCorrection(reason: string | undefined, actor: Principal): Promise<string> {
+  // by panel role: a staff account can be super admin too
+  if (!isSuperAdmin(await accessOf(actor))) {
+    throw new AppError(403, 'FORBIDDEN', 'Only the super admin can change a number drawn by the server');
+  }
+  const text = reason?.trim();
+  if (!text || text.length < 3) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Request validation failed', [
+      { path: 'officialReference', message: 'Give the reason for changing the number by hand' },
+    ]);
+  }
+  return text.slice(0, 200);
+}
+
+/**
  * Checks a declaration or correction against the lottery's source, inside its
  * transaction, and records the official reference. Throws when:
- *  - random: no number was drawn yet, or the value differs from the drawn number;
+ *  - random: no number was drawn yet, or the value differs from the drawn number (a
+ *    correction may differ: see assertHandCorrection);
  *  - official: no official reference is given.
  */
 export async function enforceResultSource(
@@ -256,12 +278,23 @@ export async function enforceResultSource(
   value: string,
   officialReference: string | undefined,
   actor: Principal,
+  action: 'declare' | 'correct' = 'declare',
 ) {
   const source = await sourceOf(kind, Number(draw.sub_category), trx);
   const recorded = (await trx('api_result_draws').where({ draw_kind: kind, draw_id: draw.id }).forUpdate().first()) as
     DrawRow | undefined;
 
-  if (source.source === 'random') {
+  const drawn = recorded?.method === 'random' ? recorded : undefined;
+  if (source.source === 'random' && action === 'correct' && drawn?.value !== value) {
+    const reason = await assertHandCorrection(officialReference, actor);
+    if (drawn) {
+      await trx('api_result_draws')
+        .where('id', drawn.id)
+        .update({ official_reference: reason, updated_at: currentDateTime() });
+      return;
+    }
+    // declared by hand before the lottery became server-drawn: recorded like an official result, below
+  } else if (source.source === 'random') {
     if (!recorded || recorded.method !== 'random') {
       throw new AppError(
         409,
@@ -278,6 +311,12 @@ export async function enforceResultSource(
           drawn: recorded.value,
         },
       );
+    }
+    // the drawn number stands (again): an earlier reason for changing it no longer applies
+    if (recorded.official_reference) {
+      await trx('api_result_draws')
+        .where('id', recorded.id)
+        .update({ official_reference: null, updated_at: currentDateTime() });
     }
     return;
   }
@@ -321,6 +360,7 @@ export async function precheckResultSource(
   drawId: number,
   value: string,
   officialReference: string | undefined,
+  correctedBy?: Principal,
 ) {
   const draw = await db(kind === 'digits' ? 'lotterygames' : 'kubera_lotterygames')
     .where('id', drawId)
@@ -329,6 +369,10 @@ export async function precheckResultSource(
   const source = await sourceOf(kind, Number(draw.sub_category));
   if (source.source === 'random') {
     const recorded = await recordedDraw(kind, drawId);
+    if (correctedBy && (recorded?.method !== 'random' || recorded.value !== value)) {
+      await assertHandCorrection(officialReference, correctedBy);
+      return;
+    }
     if (!recorded || recorded.method !== 'random') {
       throw new AppError(
         409,

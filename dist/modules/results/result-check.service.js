@@ -200,7 +200,7 @@ export async function checkResult(kind, drawId, value, action, actor, officialRe
         if (!existing)
             throw notFound('No result declared for this draw');
     }
-    await precheckResultSource(kind, drawId, stored, officialReference);
+    await precheckResultSource(kind, drawId, stored, officialReference, action === 'correct' ? actor : undefined);
     const [payout, shop, source, lines] = await Promise.all([
         previewResult(kind, drawId, value),
         previewShopLines(kind, drawId, kind === 'digits' ? value : stored, db),

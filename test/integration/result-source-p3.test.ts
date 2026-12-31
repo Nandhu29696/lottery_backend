@@ -163,8 +163,26 @@ describe.skipIf(!database.ok)('Plan P3: result sources', () => {
       (await api('post', `/admin/kubera-draws/${ids.kubera}/result`).send({ numbers: other })).body.error.code,
     ).toBe('RESULT_NOT_FROM_DRAW');
     expect((await api('post', `/admin/kubera-draws/${ids.kubera}/result`).send({ numbers })).status).toBe(201);
-    // a correction to another number is refused too
-    expect((await api('put', `/admin/kubera-draws/${ids.kubera}/result`).send({ numbers: other })).status).toBe(409);
+    // owner 2026-12-31: after it is declared, the super admin may correct it by hand, with a reason
+    const put = (body: object, token = t.admin) =>
+      api('put', `/admin/kubera-draws/${ids.kubera}/result`, token).send(body);
+    const recorded = async () =>
+      (await api('get', `/admin/kubera-draws/${ids.kubera}/result/source`)).body.data.recorded;
+    const noReason = await put({ numbers: other });
+    expect(noReason.status).toBe(422);
+    expect(noReason.body.error.details[0].path).toBe('officialReference');
+    expect((await put({ numbers: other, officialReference: 'typing mistake' }, t.manager)).status).toBe(403);
+    expect((await put({ numbers: other, officialReference: 'typing mistake' })).status).toBe(200);
+    // the number the server drew stays on record, with the reason; the change is audited
+    expect(await recorded()).toMatchObject({ method: 'random', value, officialReference: 'typing mistake' });
+    const audit = await db('api_audit_log')
+      .where({ action: 'result.correct', entity_type: 'kubera_lotterygames', entity_id: String(ids.kubera) })
+      .orderBy('id', 'desc')
+      .first();
+    expect(JSON.stringify(audit)).toContain('typing mistake');
+    // back to the drawn number: no reason needed, and the old one is cleared
+    expect((await put({ numbers })).status).toBe(200);
+    expect(await recorded()).toMatchObject({ method: 'random', value, officialReference: null });
     // deleting the result keeps the drawn number: the next declaration must use it again
     expect((await api('delete', `/admin/kubera-draws/${ids.kubera}/result`)).status).toBe(200);
     expect((await api('post', `/admin/kubera-draws/${ids.kubera}/result/random-draw`)).body.data.value).toBe(value);
