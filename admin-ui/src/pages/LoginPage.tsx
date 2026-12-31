@@ -52,7 +52,7 @@ export function LoginPage() {
         <div className="flex items-center gap-2.5">
           <BrandMark size={34} />
           <div>
-            <div className="text-[15px] font-semibold tracking-tight text-slate-900">Chakrayudha</div>
+            <div className="text-[15px] font-semibold tracking-tight text-slate-900">Admin</div>
             <div className="text-xs text-slate-500">Operations console</div>
           </div>
         </div>

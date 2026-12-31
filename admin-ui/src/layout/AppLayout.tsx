@@ -178,7 +178,7 @@ function Brand({ agent }: { agent: boolean }) {
     <div className="app-brand">
       <BrandMark size={32} />
       <div className="min-w-0">
-        <div className="app-brand-name">Chakrayudha</div>
+        <div className="app-brand-name">Admin</div>
         <div className="app-brand-sub">{agent ? 'Agent workspace' : 'Operations console'}</div>
       </div>
     </div>
@@ -202,7 +202,7 @@ export function AppLayout() {
   const pageTitle = isDashboard ? 'Dashboard' : (screen?.title ?? '');
 
   useEffect(() => {
-    document.title = pageTitle ? `${pageTitle} · Chakrayudha` : 'Chakrayudha';
+    document.title = pageTitle ? `${pageTitle} · Admin` : 'Admin';
   }, [pageTitle]);
 
   if (!identity) return null;

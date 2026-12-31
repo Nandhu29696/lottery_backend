@@ -278,6 +278,19 @@ describe.skipIf(!database.ok)('Phase A5: result payout preview', () => {
     expect(Number(d.customers.purchased)).toBeGreaterThan(0);
     const agentsPaid = d.byAgent.reduce((m: number, a: { purchased: string }) => m + Number(a.purchased), 0);
     expect(agentsPaid.toFixed(2)).toBe((Number(d.customers.purchased) + Number(d.shops.purchased)).toFixed(2));
+    // owner 2026-12-31: what each one bought in the whole draw, not only the winning tickets
+    expect(d.byShop[0].drawPurchased).toBe('60.00'); // 4 winning + 2 other tickets × Rs 10
+    const lines = (await db('digits_prizeselection')
+      .where('ticket_id', ids.digit)
+      .select('user_id', 'count', 'amount')) as {
+      user_id: number;
+      count: number;
+      amount: string;
+    }[];
+    const boughtBy = (id: number) =>
+      lines.filter((l) => l.user_id === id).reduce((m, l) => m + l.count * Number(l.amount), 0);
+    expect(d.byCustomer).toHaveLength(2);
+    for (const c of d.byCustomer) expect(Number(c.drawPurchased)).toBeCloseTo(boughtBy(c.customerId), 2);
     // the same money as the payout figures
     const figures = (await api(`/admin/draws/${ids.digit}/result/preview?winningNumber=1123`)).body.data;
     expect(d.customers.amount).toBe(figures.totalWinnings);

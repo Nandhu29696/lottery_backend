@@ -392,7 +392,8 @@ interface WouldWinAgent {
   shops: number;
   lines: number;
   tickets: number;
-  purchased: string;
+  /** owner 2026-12-31: everything they bought in this draw, winning or not */
+  drawPurchased: string;
   amount: string;
 }
 interface WouldWinShop {
@@ -403,14 +404,16 @@ interface WouldWinShop {
   agentCode: string | null;
   lines: number;
   tickets: number;
-  purchased: string;
+  /** owner 2026-12-31: everything they bought in this draw, winning or not */
+  drawPurchased: string;
   amount: string;
 }
 interface WouldWin {
   shopsIncluded: boolean;
-  customers: { lines: number; people: number; purchased: string; amount: string };
-  shops: { lines: number; shops: number; purchased: string; amount: string };
+  customers: { lines: number; people: number; drawPurchased: string; amount: string };
+  shops: { lines: number; shops: number; drawPurchased: string; amount: string };
   byAgent: WouldWinAgent[];
+  byCustomer: WouldWinCustomer[];
   byShop: WouldWinShop[];
   rows: WinningTicket[];
 }
@@ -438,43 +441,9 @@ interface WouldWinCustomer {
   mobile: string | null;
   lines: number;
   tickets: number;
-  purchased: string;
+  /** owner 2026-12-31: everything they bought in this draw, winning or not */
+  drawPurchased: string;
   amount: string;
-}
-
-/** What each customer holds among the winning tickets, biggest win first. */
-function customersOf(rows: WinningTicket[]): WouldWinCustomer[] {
-  const map = new Map<string, WouldWinCustomer & { paise: number; paidPaise: number }>();
-  for (const r of rows) {
-    if (r.source !== 'customer') continue;
-    const key = String(r.customerId ?? r.buyerMobile ?? r.key);
-    const c = map.get(key) ?? {
-      key,
-      agentName: r.agentName,
-      agentCode: r.agentCode,
-      customerId: r.customerId,
-      name: r.buyerName,
-      mobile: r.buyerMobile,
-      lines: 0,
-      tickets: 0,
-      purchased: '0.00',
-      amount: '0.00',
-      paise: 0,
-      paidPaise: 0,
-    };
-    c.lines += 1;
-    c.tickets += r.count;
-    c.paise += Math.round(Number(r.winnings) * 100);
-    c.paidPaise += Math.round(Number(r.lineTotal ?? 0) * 100);
-    map.set(key, c);
-  }
-  return [...map.values()]
-    .sort((a, b) => b.paise - a.paise)
-    .map(({ paise, paidPaise, ...c }) => ({
-      ...c,
-      purchased: (paidPaise / 100).toFixed(2),
-      amount: (paise / 100).toFixed(2),
-    }));
 }
 
 const customerCell = (r: WouldWinCustomer) => (
@@ -486,9 +455,9 @@ const customerCell = (r: WouldWinCustomer) => (
   </div>
 );
 
-/** Total row of a list: ticket lines, tickets, purchased, would win (after `lead` other columns). */
+/** Total row of a list: winning lines, winning tickets, purchased in the draw, would win (after `lead` other columns). */
 function wouldWinTotal(
-  rows: readonly { lines: number; tickets: number; purchased: string; amount: string }[],
+  rows: readonly { lines: number; tickets: number; drawPurchased: string; amount: string }[],
   lead: number,
 ) {
   if (!rows.length) return null;
@@ -503,7 +472,7 @@ function wouldWinTotal(
       {[
         count(sum((r) => r.lines)),
         count(sum((r) => r.tickets)),
-        paise((r) => r.purchased),
+        paise((r) => r.drawPurchased),
         paise((r) => r.amount),
       ].map((v, i) => (
         <AntTable.Summary.Cell key={i} index={lead + i} align="right">
@@ -532,7 +501,7 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
   const [view, setView] = useState<'agents' | 'customers' | 'shops' | 'direct' | 'tickets'>('agents');
   const d = list.data?.data;
   // owner 2026-12-28: how much each customer bought of this number, with the agent
-  const customers = d ? customersOf(d.rows) : [];
+  const customers = d?.byCustomer ?? [];
   // owner 2026-12-13: customers who bought without an agent, each on its own row
   const direct = customers.filter((c) => !c.agentName);
   const shown = view === 'shops' && d && !d.shopsIncluded ? 'agents' : view;
@@ -545,10 +514,10 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
         <>
           <div className="muted" style={{ marginBottom: 8 }}>
             {count(d.customers.people)} customer{d.customers.people === 1 ? '' : 's'} · {count(d.customers.lines)}{' '}
-            ticket line{d.customers.lines === 1 ? '' : 's'} · purchased {money(d.customers.purchased)} · would win{' '}
-            {money(d.customers.amount)}
+            ticket line{d.customers.lines === 1 ? '' : 's'} · purchased in this show {money(d.customers.drawPurchased)}{' '}
+            · would win {money(d.customers.amount)}
             {d.shopsIncluded
-              ? ` — ${count(d.shops.shops)} shop${d.shops.shops === 1 ? '' : 's'} · ${count(d.shops.lines)} ticket line${d.shops.lines === 1 ? '' : 's'} · purchased ${money(d.shops.purchased)} · would win ${money(d.shops.amount)}`
+              ? ` — ${count(d.shops.shops)} shop${d.shops.shops === 1 ? '' : 's'} · ${count(d.shops.lines)} ticket line${d.shops.lines === 1 ? '' : 's'} · purchased in this show ${money(d.shops.drawPurchased)} · would win ${money(d.shops.amount)}`
               : ' — customers only (shop tickets need the shops permission)'}
           </div>
           <Segmented
@@ -583,11 +552,11 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
                 ...(d.shopsIncluded
                   ? [{ title: 'Shops', dataIndex: 'shops', align: 'right' as const, render: (n: number) => count(n) }]
                   : []),
-                { title: 'Ticket lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
-                { title: 'Tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
+                { title: 'Lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
+                { title: 'Win tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
                 {
-                  title: 'Purchased',
-                  dataIndex: 'purchased',
+                  title: 'Show purchase',
+                  dataIndex: 'drawPurchased',
                   align: 'right',
                   render: (v: string) => money(v),
                 },
@@ -613,11 +582,11 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
               columns={[
                 { title: 'Customer', render: (_, r) => customerCell(r) },
                 { title: 'Agent', render: (_, r) => agentCell(r.agentName, r.agentCode, 'Admin (no agent)') },
-                { title: 'Ticket lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
-                { title: 'Tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
+                { title: 'Lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
+                { title: 'Win tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
                 {
-                  title: 'Purchased',
-                  dataIndex: 'purchased',
+                  title: 'Show purchase',
+                  dataIndex: 'drawPurchased',
                   align: 'right',
                   render: (v: string) => money(v),
                 },
@@ -653,11 +622,11 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
                   ),
                 },
                 { title: 'Agent', render: (_, r) => agentCell(r.agentName, r.agentCode, 'No agent') },
-                { title: 'Ticket lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
-                { title: 'Tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
+                { title: 'Lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
+                { title: 'Win tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
                 {
-                  title: 'Purchased',
-                  dataIndex: 'purchased',
+                  title: 'Show purchase',
+                  dataIndex: 'drawPurchased',
                   align: 'right',
                   render: (v: string) => money(v),
                 },
@@ -685,11 +654,11 @@ function WhoWouldWin({ kind, drawId, asked }: { kind: Kind; drawId: number; aske
                   title: 'Customer (no agent)',
                   render: (_, r) => customerCell(r),
                 },
-                { title: 'Ticket lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
-                { title: 'Tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
+                { title: 'Lines', dataIndex: 'lines', align: 'right', render: (n: number) => count(n) },
+                { title: 'Win tickets', dataIndex: 'tickets', align: 'right', render: (n: number) => count(n) },
                 {
-                  title: 'Purchased',
-                  dataIndex: 'purchased',
+                  title: 'Show purchase',
+                  dataIndex: 'drawPurchased',
                   align: 'right',
                   render: (v: string) => money(v),
                 },

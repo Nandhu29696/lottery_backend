@@ -358,7 +358,7 @@ export function ShopsPage() {
           locale={{
             emptyText: archivedView
               ? 'No archived shops.'
-              : 'No shops yet. Shops register from the Sri Chakra app, or with “Register shop”.',
+              : 'No shops yet. Shops register from the shop app, or with “Register shop”.',
           }}
           columns={[
             {
