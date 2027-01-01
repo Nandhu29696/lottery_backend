@@ -7,6 +7,7 @@ import { validate } from '../../common/validate.js';
 import { CATEGORY, categoriesRepository } from '../../db/repositories/catalogue.repository.js';
 import { ErrorResponse, registry } from '../../docs/openapi.js';
 import { authenticate, principalOf } from '../../middleware/auth.js';
+import { unavailableNumbers } from '../limits/number-rules.service.js';
 import { bookingWindow, listActiveDigitGames, listBookableDigitGames, listDigitDrawTimings, } from './digit-games.service.js';
 import { findActiveKuberaGame, kuberaBookingWindow } from './kubera-games.service.js';
 import { agentIdForPrincipal } from './pricing-scope.js';
@@ -95,6 +96,16 @@ registry.registerPath({
     request: { params: subCategoryParam },
     responses: { 200: { description: 'Draws', ...json(envelope(z.array(drawSchema))) }, ...authErrors },
 });
+const blockedNumbersQuery = z.object({ drawId: z.coerce.number().int().positive().optional() });
+registry.registerPath({
+    method: 'get',
+    path: '/api/v1/digit-games/{subCategoryId}/blocked-numbers',
+    tags: ['Catalogue'],
+    summary: 'Numbers the app must not accept while typing: blocked, and (with drawId) full for that draw',
+    security: [{ bearerAuth: [] }],
+    request: { params: subCategoryParam, query: blockedNumbersQuery },
+    responses: { 200: { description: 'blocked and full: lists of { type, position, number }' }, ...authErrors },
+});
 registry.registerPath({
     method: 'get',
     path: '/api/v1/kubera-games/active',
@@ -154,6 +165,10 @@ catalogueRouter.get('/digit-games/:subCategoryId/draws', authenticate, async (re
     const { subCategoryId } = validate(subCategoryParam, req.params);
     const draws = await listDigitDrawTimings(subCategoryId);
     sendOk(res, draws.map((d) => ({ drawId: d.drawId, drawDate: d.drawDate, drawTime: d.drawTime, booking: withBooking(d) })));
+});
+catalogueRouter.get('/digit-games/:subCategoryId/blocked-numbers', authenticate, async (req, res) => {
+    const { subCategoryId } = validate(subCategoryParam, req.params);
+    sendOk(res, await unavailableNumbers(subCategoryId, validate(blockedNumbersQuery, req.query).drawId));
 });
 catalogueRouter.get('/kubera-games/active', authenticate, async (req, res) => {
     const game = await findActiveKuberaGame(await agentIdForPrincipal(principalOf(req)));

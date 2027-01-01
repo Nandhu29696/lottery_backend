@@ -63,6 +63,9 @@ by finance pass this gate and then wait for super admin approval (HTTP 202).
 | DELETE | `/admin/game-types/:id` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/number-limits` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | PUT | `/admin/number-limits` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| GET | `/admin/number-rules` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| POST | `/admin/number-rules` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
+| POST | `/admin/number-rules/remove` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/price-tables` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | GET | `/admin/price-tables/:id` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |
 | POST | `/admin/price-tables` | catalogue.manage | ✅ | — | — | — | — | 🔒 | — | — |

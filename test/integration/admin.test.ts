@@ -149,6 +149,32 @@ describe.skipIf(!database.ok)('Phase 9 management API', () => {
     expect((await api('get', '/agent/price-tables', tokens.otherAgent)).status).toBe(200);
   });
 
+  it('blocked numbers: saved per board, changed, unblocked', async () => {
+    const list = async () =>
+      ((await api('get', '/admin/number-rules')).body.data as { id: number; subCategoryId: number }[]).filter(
+        (r) => r.subCategoryId === 7,
+      );
+    await db('api_number_rules').where('sub_category_id', 7).delete();
+    const body = { subCategoryId: 7, positions: ['AB', 'BC'], numbers: ['12', '34', '12'], maxBuyers: null };
+    try {
+      expect((await api('post', '/admin/number-rules', tokens.admin).send(body)).status).toBe(403);
+      expect((await api('post', '/admin/number-rules', tokens.otherAgent).send(body)).status).toBe(403);
+      for (const bad of [{ numbers: ['123'] }, { positions: ['A', 'AB'] }, { subCategoryId: 2 }, { maxBuyers: 0 }])
+        expect((await api('post', '/admin/number-rules').send({ ...body, ...bad })).status).toBe(422);
+      expect((await api('post', '/admin/number-rules').send(body)).body.data.saved).toBe(4);
+      // saving again changes the rule, it does not add a second one
+      await api('post', '/admin/number-rules').send({ ...body, positions: ['AB'], numbers: ['12'], maxBuyers: 10 });
+      const rows = await list();
+      expect(rows).toHaveLength(4);
+      expect(rows[0]).toMatchObject({ game: '2D', position: 'AB', number: '12', maxBuyers: 10 });
+      const removed = await api('post', '/admin/number-rules/remove').send({ ids: rows.map((r) => r.id) });
+      expect(removed.body.data).toEqual({ removed: 4 });
+      expect(await list()).toEqual([]);
+    } finally {
+      await db('api_number_rules').where('sub_category_id', 7).delete();
+    }
+  });
+
   it('categories and game types: PHP duplicate rules, in-use protection', async () => {
     const created = await api('post', '/admin/categories').send({ kind: 'digits', name: CATEGORY_NAME });
     expect(created.status).toBe(201);

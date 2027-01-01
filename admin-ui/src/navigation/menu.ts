@@ -80,6 +80,13 @@ export const ADMIN_MENU: MenuGroup[] = [
         phase: 'A5',
         summary: 'Most tickets one number may sell in a draw',
       },
+      {
+        path: '/games/blocked-numbers',
+        title: 'Blocked numbers',
+        access: ['catalogue.manage'],
+        phase: 'A5',
+        summary: 'Numbers nobody can buy, or only the first people of a draw',
+      },
     ],
   },
   {

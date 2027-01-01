@@ -15,6 +15,7 @@ import { logActivity } from '../../logging/activity.js';
 import { digitTicketCommission, type DigitPricing } from './digit-pricing.js';
 import { assertWithinExposure } from '../exposure/exposure.service.js';
 import { assertWithinNumberLimit } from '../limits/number-limits.service.js';
+import { assertNumbersAllowed } from '../limits/number-rules.service.js';
 
 /**
  * Purchase transactions (plan Phase 5, PERF-01/03/04).
@@ -94,6 +95,8 @@ async function placeDigitOrderUnmetered(input: {
 
   const receipt = await withTransaction(
     async (trx) => {
+      // owner 2027-01-01: numbers staff blocked, or limited to a number of people
+      await assertNumbersAllowed(trx, draw, lines);
       // plan P3 / R3: no number may cost more than its cap (EXPOSURE_LIMIT_MODE=enforce)
       await assertWithinExposure(
         trx,

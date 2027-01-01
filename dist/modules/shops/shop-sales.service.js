@@ -10,6 +10,7 @@ import { bookingWindow } from '../catalogue/digit-games.service.js';
 import { kuberaBookingWindow } from '../catalogue/kubera-games.service.js';
 import { assertWithinExposure } from '../exposure/exposure.service.js';
 import { assertWithinNumberLimit } from '../limits/number-limits.service.js';
+import { assertNumbersAllowed } from '../limits/number-rules.service.js';
 import { digitUnitPrice, loadDigitPricing } from '../orders/digit-pricing.js';
 import { loadKuberaPricing } from '../orders/kubera-pricing.js';
 import { purchaseSlots } from '../orders/order.service.js';
@@ -205,6 +206,8 @@ export async function sellDigitBill(input) {
         if ('replay' in bill)
             return bill.replay;
         await requireActiveShop(input.shopId, trx, true);
+        // owner 2027-01-01: numbers staff blocked, or limited to a number of people
+        await assertNumbersAllowed(trx, draw, priced);
         await assertWithinExposure(trx, 'digits', draw, priced.map((l) => ({
             game: l.game,
             position: l.position,

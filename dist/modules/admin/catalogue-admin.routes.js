@@ -6,6 +6,7 @@ import { principalOf } from '../../middleware/auth.js';
 import { amountInput, documentRoutes, idParam, optionalIdQuery, adminArea } from './admin-common.js';
 import { createCategory, createGameType, createKuberaPrice, createPriceTable, deleteCategory, deleteGameType, deleteKuberaPrice, deletePriceTable, getPriceTable, listCategories, listGameTypes, listKuberaPrices, listPriceTables, renameCategory, updateGameType, updateKuberaPrice, updatePriceTable, } from './catalogue-admin.service.js';
 import { LIMIT_GAMES, listNumberLimits, setNumberLimit } from '../limits/number-limits.service.js';
+import { listNumberRules, removeNumberRules, RULE_POSITIONS, saveNumberRules } from '../limits/number-rules.service.js';
 /** /api/v1/admin — categories, 3D/4D game types, digit price tables, Kubera prices (super admin). */
 const name = z.string().trim().min(1).max(100);
 const subCategoryId = z.coerce.number().int().positive();
@@ -19,6 +20,21 @@ const numberLimitBody = z
     maxTickets: z.number().int().min(1).max(1_000_000).nullable(),
 })
     .openapi('NumberLimitUpdate');
+// owner 2027-01-01: blocked numbers; maxBuyers null = nobody can buy, n = only the first n people per draw
+const numberRulesBody = z
+    .object({
+    subCategoryId: z.number().int().positive(),
+    positions: z.array(z.enum(RULE_POSITIONS)).min(1).max(3),
+    numbers: z
+        .array(z.string().regex(/^\d{1,4}$/))
+        .min(1)
+        .max(500),
+    maxBuyers: z.number().int().min(1).max(1_000_000).nullable(),
+})
+    .openapi('NumberRulesSave');
+const numberRulesRemoveBody = z
+    .object({ ids: z.array(z.number().int().positive()).min(1).max(2000) })
+    .openapi('NumberRulesRemove');
 const categoryBody = z.object({ kind: z.enum(['digits', 'state', 'kubera']), name }).openapi('CategoryCreate');
 const categoryPatch = z.object({ name }).openapi('CategoryUpdate');
 const categoryQuery = z.object({ kind: z.enum(['digits', 'state', 'kubera']).optional() });
@@ -164,14 +180,43 @@ documentRoutes('Admin: catalogue', [
         summary: 'Set (or with maxTickets null remove) the ticket limit per number of a lottery and game; 3D / 4D take the tier (typeId)',
         body: numberLimitBody,
     },
+    { method: 'get', path: '/api/v1/admin/number-rules', summary: 'Blocked numbers and numbers limited to some people' },
+    {
+        method: 'post',
+        path: '/api/v1/admin/number-rules',
+        summary: 'Block numbers on the chosen boards (maxBuyers null), or close each after maxBuyers people per draw',
+        body: numberRulesBody,
+    },
+    {
+        method: 'post',
+        path: '/api/v1/admin/number-rules/remove',
+        summary: 'Unblock: remove the chosen rules',
+        body: numberRulesRemoveBody,
+    },
 ]);
 export const catalogueAdminRouter = Router();
-catalogueAdminRouter.use(['/admin/categories', '/admin/game-types', '/admin/price-tables', '/admin/kubera-prices', '/admin/number-limits'], ...adminArea);
+catalogueAdminRouter.use([
+    '/admin/categories',
+    '/admin/game-types',
+    '/admin/price-tables',
+    '/admin/kubera-prices',
+    '/admin/number-limits',
+    '/admin/number-rules',
+], ...adminArea);
 catalogueAdminRouter.get('/admin/number-limits', async (_req, res) => {
     sendOk(res, await listNumberLimits());
 });
 catalogueAdminRouter.put('/admin/number-limits', async (req, res) => {
     sendOk(res, await setNumberLimit(validate(numberLimitBody, req.body), principalOf(req)));
+});
+catalogueAdminRouter.get('/admin/number-rules', async (_req, res) => {
+    sendOk(res, await listNumberRules());
+});
+catalogueAdminRouter.post('/admin/number-rules', async (req, res) => {
+    sendOk(res, await saveNumberRules(validate(numberRulesBody, req.body), principalOf(req)));
+});
+catalogueAdminRouter.post('/admin/number-rules/remove', async (req, res) => {
+    sendOk(res, await removeNumberRules(validate(numberRulesRemoveBody, req.body).ids, principalOf(req)));
 });
 catalogueAdminRouter.get('/admin/categories', async (req, res) => {
     sendOk(res, await listCategories(validate(categoryQuery, req.query).kind));

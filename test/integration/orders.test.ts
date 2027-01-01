@@ -541,6 +541,89 @@ describe.skipIf(!database.ok)('purchases', () => {
       expect((await buy([{ type: '1D', position: 'C', number: '9', count: 1 }])).status).toBe(201);
     });
 
+    // owner 2027-01-01: blocked numbers, and numbers that close after n people
+    it('refuses blocked numbers, and closes a number for everyone after its number of people', async () => {
+      at('2026-10-30 11:00:00');
+      await db('api_number_rules').where('sub_category_id', 7).delete();
+      const buy = (user: keyof typeof MOBILES, position: string, number: string, count = 1) =>
+        v1('/orders/digits', user, {
+          drawId: 1722,
+          lines: [{ type: `${position.length}D`, position, number, count }],
+        });
+      const rule = (position: string, number: string, max_buyers: number | null) =>
+        db('api_number_rules').insert({
+          sub_category_id: 7,
+          position,
+          number,
+          max_buyers,
+          updated_at: '2026-10-30 11:00:00',
+        });
+      const people = async (position: string, number: string) => {
+        const c = await db('digits_prizeselection')
+          .where({ ticket_id: 1722, selected_position: position, number })
+          .countDistinct({ n: 'user_id' })
+          .first();
+        const s = await db('api_shop_digit_lines')
+          .where({ draw_id: 1722, position, number })
+          .countDistinct({ n: 'bill_id' })
+          .first();
+        return Number(c?.n) + Number(s?.n);
+      };
+      const list = async () =>
+        (
+          await request(app)
+            .get('/api/v1/digit-games/7/blocked-numbers?drawId=1722')
+            .set('Authorization', `Bearer ${tokens.plain}`)
+        ).body.data;
+      try {
+        await rule('AB', '12', null);
+        const blocked = await buy('plain', 'AB', '12');
+        expect(blocked.status).toBe(409);
+        expect(blocked.body.error).toMatchObject({
+          code: 'NUMBER_BLOCKED',
+          message: 'Cannot be purchased: 2D AB 12 is blocked',
+        });
+        expect(await wallet(ids.plain)).toBe('1000.00'); // nothing charged
+        expect((await buy('plain', 'BC', '12')).status).toBe(201); // another board still sells
+        // the old app gets the same message
+        const old = await legacyDigits({
+          userId: ids.plain,
+          drawnNo: '1',
+          ticket_id: 1722,
+          total_amount: 13,
+          prizeSelections: { Numbers: { '2D': { AB: [{ number: '12', count: 1, amount: 13 }] } } },
+        });
+        expect(old.body).toEqual({ status: false, message: 'Cannot be purchased: 2D AB 12 is blocked' });
+        // an agent's sale to a customer is refused too
+        const sale = await agentV1(
+          '/agent/sales/digits',
+          { userId: ids.agent, drawId: 1722, lines: [{ type: '2D', position: 'AB', number: '12', count: 1 }] },
+          randomUUID(),
+        );
+        expect(sale.body.error?.code).toBe('NUMBER_BLOCKED');
+
+        // two more people may buy AC 34; many tickets of one person count once
+        await rule('AC', '34', (await people('AC', '34')) + 2);
+        expect((await buy('plain', 'AC', '34', 5)).status).toBe(201);
+        expect((await list()).full).toEqual([]);
+        // the last place: two buyers at the same moment, only one gets it
+        const both = await Promise.all([buy('agent', 'AC', '34'), buy('race', 'AC', '34')]);
+        expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+        const closed = await buy('plain', 'AC', '34');
+        expect(closed.status).toBe(409);
+        expect(closed.body.error.message).toBe('Cannot be purchased: 2D AC 34 is closed for this draw');
+        expect(await list()).toEqual({
+          blocked: [{ type: '2D', position: 'AB', number: '12' }],
+          full: [{ type: '2D', position: 'AC', number: '34' }],
+        });
+        // unblocked: sells again
+        await db('api_number_rules').where('sub_category_id', 7).delete();
+        expect((await buy('plain', 'AB', '12')).status).toBe(201);
+      } finally {
+        await db('api_number_rules').where('sub_category_id', 7).delete();
+      }
+    });
+
     it('replays a retried request instead of charging twice', async () => {
       at('2026-10-30 11:00:00');
       const key = randomUUID();

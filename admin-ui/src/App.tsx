@@ -50,6 +50,7 @@ const PAGES: Record<string, ReactNode> = {
   '/games/price-tables': page(games, 'PriceTablesPage')(),
   '/games/kubera-prices': page(games, 'KuberaPricesPage')(),
   '/games/ticket-limits': page(games, 'TicketLimitsPage')(),
+  '/games/blocked-numbers': page(games, 'BlockedNumbersPage')(),
   '/draws/digits': page(games, 'DigitDrawsPage')(),
   '/draws/kubera': page(games, 'DrawsPage')({ kind: 'kubera' }),
   '/draws/result-sources': page(games, 'ResultSourcesPage')(),

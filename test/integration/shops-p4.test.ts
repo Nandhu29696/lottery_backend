@@ -396,6 +396,26 @@ describe.skipIf(!database.ok)('Plan P4: shops', () => {
     }
   });
 
+  // owner 2027-01-01: blocked numbers also stop shop bills
+  it('a blocked number is refused on a shop bill', async () => {
+    at('09:46:00');
+    const where = { sub_category_id: 7, position: 'A', number: '5' };
+    await db('api_number_rules').where(where).delete();
+    await db('api_number_rules').insert({ ...where, max_buyers: null, updated_at: '2001-01-05 09:46:00' });
+    try {
+      const refused = await shopJson('add_digit_bulk_tickets', {
+        userId: ids.shop,
+        game_id: ids.digits,
+        bill_no: (await shopApi('generate_bill_no', { user_id: ids.shop })).body.bill_no,
+        created_at: '2001-01-05 09:46:00',
+        tickets: { '1D': [{ number: '5', position: 'A', count: 1, amount: Number(price.oneD), id_3d_4d: null }] },
+      });
+      expect(refused.body).toMatchObject({ status: 0, message: 'Cannot be purchased: 1D A 5 is blocked' });
+    } finally {
+      await db('api_number_rules').where(where).delete();
+    }
+  });
+
   it('declared results pay shop tickets with the admin prizes; corrections and deletions recompute them', async () => {
     at('10:30:00');
     const drawn = await api('post', `/admin/kubera-draws/${ids.kubera}/result/random-draw`);
