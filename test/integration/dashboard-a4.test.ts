@@ -131,6 +131,43 @@ describe.skipIf(!database.ok)('Phase A4: role dashboards', () => {
     expect(data.users).toEqual(expect.any(Number)); // original flat fields still there
   });
 
+  // owner 2027-01-01: the tile showed expired requests while the Deposits screen had none waiting
+  it('pending deposits match the Waiting list; expired requests are counted apart', async () => {
+    const finance = async () => (await api('/admin/dashboard')).body.data.finance;
+    const listed = async (status: string) =>
+      (await api(`/admin/deposits?status=${status}&pageSize=1`)).body.meta.total as number;
+    const before = await finance();
+    const made: number[] = [];
+    const request = async (expires_at: string) => {
+      const [id] = await db('recharge_request').insert({
+        user_id: ids.customer,
+        name: 'A4',
+        amount: '300',
+        account_id: 0,
+        transactionId: `A4-${expires_at}`,
+        payment_proof: '',
+        is_read: 0,
+        status: 0,
+        created_at: `${today()} 00:00:00`,
+      });
+      made.push(Number(id));
+      await db('api_deposit_request_settings').insert({ recharge_request_id: id, expires_at });
+    };
+    try {
+      await request('2001-01-01 00:00:00');
+      await request('2099-01-01 00:00:00');
+      const after = await finance();
+      expect(after.pendingDeposits.count).toBe(before.pendingDeposits.count + 1);
+      expect(Number(after.pendingDeposits.amount)).toBe(Number(before.pendingDeposits.amount) + 300);
+      expect(after.expiredDeposits).toBe(before.expiredDeposits + 1);
+      expect(await listed('pending')).toBe(after.pendingDeposits.count);
+      expect(await listed('expired')).toBe(after.expiredDeposits);
+    } finally {
+      await db('api_deposit_request_settings').whereIn('recharge_request_id', made).delete();
+      await db('recharge_request').whereIn('id', made).delete();
+    }
+  });
+
   it('manager: tickets only — no money in the trend or the draw list, no approvals', async () => {
     const res = await api('/admin/dashboard', t.manager);
     expect(res.status).toBe(200);

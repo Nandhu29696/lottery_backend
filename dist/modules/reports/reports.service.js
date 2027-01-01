@@ -8,6 +8,14 @@ import { inactiveCustomersAlert } from '../admin/inactive-customers.service.js';
 import { commissionPayable, dailyTrend, latestPendingApprovals, todaysDraws, todayTotals, TREND_DAYS, } from './dashboard.service.js';
 /** Admin / agent dashboards and the draw risk reports (bidding, holds). */
 const count = async (query) => Number((await query)?.n ?? 0);
+/**
+ * Owner 2027-01-01: the dashboard counted expired deposit requests as pending, so its tile showed
+ * an amount while the Deposits screen had nothing waiting. Same rule as listDeposits.
+ */
+const undecidedDeposits = (state) => db('recharge_request as r')
+    .join('api_deposit_request_settings as e', 'e.recharge_request_id', 'r.id')
+    .where('r.status', 0)
+    .where('e.expires_at', state === 'waiting' ? '>' : '<=', currentDateTime());
 export async function adminDashboard() {
     const day = today();
     const [users, draws, results, transactions, pendingDeposits, pendingWithdrawals, admin, sales] = await Promise.all([
@@ -15,7 +23,7 @@ export async function adminDashboard() {
         count(db('lotterygames').count({ n: '*' }).first()),
         count(db('draw_results').count({ n: '*' }).first()),
         count(db('transactions').count({ n: '*' }).first()),
-        count(db('recharge_request').where('status', 0).count({ n: '*' }).first()),
+        count(undecidedDeposits('waiting').count({ n: '*' }).first()),
         count(db('transactions').where({ transaction_type: 'Withdrawal', status: 'Pending' }).count({ n: '*' }).first()),
         db('admin').select('Earned_amount').where('id', env.ADMIN_EARNINGS_ACCOUNT_ID).first(),
         db('transactions')
@@ -89,14 +97,15 @@ export async function adminDashboardFor(access, days = TREND_DAYS.default) {
         result.trend = await dailyTrend(days, { withMoney });
     if (has('dashboard.finance')) {
         const sumOf = (row) => legacyMoney(row?.total).toFixed(2);
-        const [admin, sales, deposits, withdrawals] = await Promise.all([
+        const [admin, sales, deposits, expired, withdrawals] = await Promise.all([
             db('admin').select('Earned_amount').where('id', env.ADMIN_EARNINGS_ACCOUNT_ID).first(),
             db('transactions')
                 .where({ transaction_type: 'Ticket Purchase', status: 'Completed' })
                 .whereBetween('date', [`${day} 00:00:00`, `${day} 23:59:59`])
                 .sum({ total: 'amount' })
                 .first(),
-            db('recharge_request').where('status', 0).count({ n: '*' }).sum({ total: 'amount' }).first(),
+            undecidedDeposits('waiting').count({ n: '*' }).sum({ total: 'r.amount' }).first(),
+            undecidedDeposits('expired').count({ n: '*' }).first(),
             db('transactions')
                 .where({ transaction_type: 'Withdrawal', status: 'Pending' })
                 .count({ n: '*' })
@@ -107,6 +116,7 @@ export async function adminDashboardFor(access, days = TREND_DAYS.default) {
             ticketSalesToday: sumOf(sales),
             adminEarned: legacyMoney(admin?.Earned_amount).toFixed(2),
             pendingDeposits: { count: await count(Promise.resolve(deposits)), amount: sumOf(deposits) },
+            expiredDeposits: await count(Promise.resolve(expired)),
             pendingWithdrawals: { count: await count(Promise.resolve(withdrawals)), amount: sumOf(withdrawals) },
             today: await todayTotals(true),
             commissionPayable: await commissionPayable(),

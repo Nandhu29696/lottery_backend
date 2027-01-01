@@ -385,7 +385,7 @@ function AdminDashboardView({ identity }: { identity: Identity }) {
                 <StatTile
                   label="Pending deposits"
                   value={moneyCompact(fin.pendingDeposits.amount)}
-                  sub={`${count(fin.pendingDeposits.count)} request${fin.pendingDeposits.count === 1 ? '' : 's'} to review`}
+                  sub={`${count(fin.pendingDeposits.count)} request${fin.pendingDeposits.count === 1 ? '' : 's'} to review${fin.expiredDeposits ? ` · ${count(fin.expiredDeposits)} expired` : ''}`}
                   icon={<WalletOutlined />}
                   tone="gold"
                   title={money(fin.pendingDeposits.amount)}

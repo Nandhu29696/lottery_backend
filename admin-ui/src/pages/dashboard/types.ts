@@ -44,6 +44,8 @@ export interface AdminDashboard {
     ticketSalesToday: string;
     adminEarned: string;
     pendingDeposits: { count: number; amount: string };
+    /** requests nobody decided before they expired */
+    expiredDeposits?: number;
     pendingWithdrawals: { count: number; amount: string };
     today: {
       tickets: { digits: number; kubera: number };

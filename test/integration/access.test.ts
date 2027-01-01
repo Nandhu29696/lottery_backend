@@ -275,6 +275,7 @@ describe.skipIf(!database.ok)('Phase A1: roles, permissions and approvals', () =
     const finance = (await api('get', '/admin/dashboard', t.finance)).body.data;
     expect(finance.finance).toMatchObject({
       pendingDeposits: { count: expect.any(Number), amount: expect.any(String) },
+      expiredDeposits: expect.any(Number),
     });
     expect(finance.approvals).toBeUndefined();
 
