@@ -23,7 +23,14 @@ import { FormModal } from '../../components/common';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { messageOf } from '../../lib/errors';
 import { count, date, time } from '../../lib/format';
-import { holdFileRows, holdTotals, type HoldFileKind, type HoldSection } from '../../lib/holdFiles';
+import {
+  holdFileRows,
+  holdTotals,
+  parseSplit,
+  splitExtra,
+  type HoldFileKind,
+  type HoldSection,
+} from '../../lib/holdFiles';
 import { saveBlob, xlsxBlob } from '../../lib/xlsx';
 
 /**
@@ -151,20 +158,36 @@ export function HoldTicketsPage() {
   const totals = holdTotals(sections);
   // owner 2026-12-26: held and extra tickets as two Excel files, of the game shown
   const [saving, setSaving] = useState<HoldFileKind | null>(null);
-  const save = async (kind: HoldFileKind) => {
+  // owner 2027-01-01: the extra tickets can be split into several files (null = the dialog is closed)
+  const [splitting, setSplitting] = useState(false);
+  const save = async (kind: HoldFileKind, split = '') => {
     setSaving(kind);
     try {
       // the file has the tickets of this moment, not of when the page was opened
       const fresh = (await data.refetch({ throwOnError: true })).data?.data;
       if (!fresh?.draw) return;
       const { lottery: name, drawDate, drawTime } = fresh.draw;
-      const file = holdFileRows(kind, { date: date(drawDate), time: time(drawTime) }, ofGame(fresh.sections));
+      const when = { date: date(drawDate), time: time(drawTime) };
+      const all = ofGame(fresh.sections);
+      const sizes = parseSplit(split);
       const title = `${kind === 'held' ? 'hold' : 'extra'}_tickets`;
       const stamp = `${drawDate}_${drawTime.replace(/:/g, '-')}`;
       const suffix = game === 'all' ? '' : `_${game}`;
       // the sheets have only the draw date and time, so the file name says the lottery
       const of = `_${name.trim().toLowerCase().replace(/\W+/g, '_')}`;
-      saveBlob(xlsxBlob(title, [], file.rows, file.bold), `${title}${of}${suffix}_${stamp}.xlsx`);
+      const download = (from: HoldSection[], part?: number) => {
+        const file = holdFileRows(kind, when, from, part);
+        const name = `${title}${part ? `_${part}` : ''}${of}${suffix}_${stamp}.xlsx`;
+        saveBlob(xlsxBlob(title, [], file.rows, file.bold), name);
+      };
+      if (!sizes) download(all);
+      else
+        for (const [i, part] of splitExtra(all, sizes).entries()) {
+          // browsers drop downloads started at the same moment
+          if (i) await new Promise((done) => setTimeout(done, 400));
+          download(part, i + 1);
+        }
+      setSplitting(false);
     } catch (e) {
       message.error(messageOf(e));
     } finally {
@@ -235,7 +258,7 @@ export function HoldTicketsPage() {
               icon={<DownloadOutlined />}
               disabled={!draw || data.isPlaceholderData}
               loading={saving === 'extra'}
-              onClick={() => void save('extra')}
+              onClick={() => (totals.extra ? setSplitting(true) : void save('extra'))}
               style={draw ? { background: '#16a34a', borderColor: '#16a34a', color: '#fff' } : undefined}
             >
               Extra Tickets ({count(totals.extra)})
@@ -313,6 +336,14 @@ export function HoldTicketsPage() {
           />
         </Card>
       ) : null}
+
+      <SplitModal
+        open={splitting}
+        sections={sections}
+        saving={saving === 'extra'}
+        onClose={() => setSplitting(false)}
+        onDownload={(split) => void save('extra', split)}
+      />
 
       <FormModal<{ count: number }>
         open={editing !== null}
@@ -956,5 +987,67 @@ function HoldBoard(props: {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** Extra Tickets: asks how to split them, and shows how many tickets each file gets. */
+function SplitModal(props: {
+  open: boolean;
+  sections: HoldSection[];
+  saving: boolean;
+  onClose: () => void;
+  onDownload: (split: string) => void;
+}) {
+  const [text, setText] = useState('');
+  const total = holdTotals(props.sections).extra;
+  let parts: number[] = [total];
+  let error = '';
+  try {
+    const split = props.open ? parseSplit(text) : null;
+    if (split) parts = splitExtra(props.sections, split).map((p) => holdTotals(p).extra);
+  } catch (e) {
+    error = (e as Error).message;
+  }
+  const files = `${parts.length} Excel file${parts.length === 1 ? '' : 's'}`;
+  return (
+    <Modal
+      open={props.open}
+      title={`Extra tickets (${count(total)})`}
+      okText={error ? 'Download' : `Download ${files}`}
+      okButtonProps={{ disabled: Boolean(error), icon: <DownloadOutlined /> }}
+      confirmLoading={props.saving}
+      onOk={() => props.onDownload(text)}
+      onCancel={props.onClose}
+      width={480}
+    >
+      <Form layout="vertical" requiredMark={false} style={{ marginTop: 12 }}>
+        <Form.Item
+          label="How many tickets of each number in one file?"
+          htmlFor="extra-split"
+          validateStatus={error ? 'error' : undefined}
+          help={error || undefined}
+          extra="20 = files of 20 each. 40, 30, 20 = files of those sizes; what is left is the last file. Empty = one file with all."
+        >
+          <Input
+            id="extra-split"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onPressEnter={() => !error && !props.saving && props.onDownload(text)}
+            placeholder="e.g. 20 or 40, 30, 20"
+            autoFocus
+            allowClear
+          />
+        </Form.Item>
+      </Form>
+      {error ? null : (
+        <Space wrap size={[6, 6]} aria-label="Files">
+          {parts.map((n, i) => (
+            <Tag key={i} color="green">
+              {parts.length === 1 ? 'Extra' : `Extra ${i + 1}`}: <b>{count(n)}</b> ticket{n === 1 ? '' : 's'}
+            </Tag>
+          ))}
+        </Space>
+      )}
+    </Modal>
   );
 }

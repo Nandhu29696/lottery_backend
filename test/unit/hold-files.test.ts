@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { holdFileRows, holdTotals, type HoldSection } from '../../admin-ui/src/lib/holdFiles';
+import { holdFileRows, holdTotals, parseSplit, splitExtra, type HoldSection } from '../../admin-ui/src/lib/holdFiles';
 
 /** Owner 2026-12-26: 50 tickets sold, hold 20 → one file with 20 tickets, another with 30. */
 const none = { A: null, B: null, C: null };
@@ -40,6 +40,29 @@ describe('hold and extra Excel files', () => {
 
   it('counts the tickets that are in neither file (no hold on the position) for the screen', () => {
     expect(holdTotals([oneD(7)])).toEqual({ sold: 57, held: 20, extra: 30, noHold: 7 });
+  });
+
+  // owner 2027-01-01: 110 sold, hold 20 → the other 90 in files of 20, or 40 / 30 / 20
+  it('splits the extra tickets of each number into parts that add up', () => {
+    const section: HoldSection = {
+      ...oneD(null),
+      rows: [
+        { number: '5', sold: { A: 110 }, held: { A: 20 }, extra: { A: 90 }, own: none },
+        { number: '7', sold: { A: 50 }, held: { A: 20 }, extra: { A: 30 }, own: none },
+      ],
+    };
+    const of = (text: string) =>
+      splitExtra([section], parseSplit(text)!).map((p) => p[0]!.rows.map((r) => `${r.number}:${r.extra.A}`).join(' '));
+    expect(of('20')).toEqual(['5:20 7:20', '5:20 7:10', '5:20', '5:20', '5:10']);
+    expect(of('40, 30, 20')).toEqual(['5:40 7:30', '5:30', '5:20']);
+    expect(of('40 30')).toEqual(['5:40 7:30', '5:30', '5:20']); // what is left is the last part
+    expect(of('500')).toEqual(['5:90 7:30']);
+    expect(parseSplit('  ')).toBeNull();
+    for (const bad of ['0', '20, x', '-5', '2.5']) expect(() => parseSplit(bad)).toThrow('whole numbers');
+    expect(() => of('1')).toThrow('more than 30 files');
+    const second = holdFileRows('extra', draw, splitExtra([section], parseSplit('20')!)[1]!, 2).rows;
+    expect(second[3]).toEqual(['1D - Extra tickets 2']);
+    expect(second.at(-1)).toEqual(['Total', 30, 0, 0]);
   });
 
   it('lists only the sold numbers of a 3D tier', () => {
